@@ -269,6 +269,7 @@ public partial class MainWindow : Window
     private void Log(string text)
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(() => Log(text))); return; }
+        LatestActivity.Text=text;
         Events.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + text + Environment.NewLine);
         if (Events.Text.Length > 18000) Events.Text = Events.Text[^12000..];
         Events.ScrollToEnd();
@@ -363,11 +364,21 @@ public partial class MainWindow : Window
                 if (!GameProtection.IsSampleDefaultRoute(game))
                     throw new ArgumentException("The OS default route does not point to the selected gaming adapter for all available IP families. Correct Windows network metrics/routing before streaming.");
             }
+            if (targets.Count>0 && (mode is RouteMode.Android or RouteMode.AndroidFanout))
+            {
+                if (!await VerifyPhonePairingAsync(requireCellular:true))
+                {
+                    MessageBox.Show(this,PairingSummary.Text,"Phone relay preflight",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    Config.SelectedIndex=0;
+                    return;
+                }
+            }
             if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             if (targets.Count>0 && MessageBox.Show(this,mode == RouteMode.AndroidFanout
                 ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
                 : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
                 "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this,"Stream-sys32 captures your desktop, including visible private windows. Close sensitive content and confirm that you want to start capture.","Start desktop capture",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
