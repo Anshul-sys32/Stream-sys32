@@ -170,3 +170,26 @@ foreach (var invalid in new[] { qrResponse.Replace(qrNonce,new string('b',64)),q
 Check(!PhonePairing.TryParseResponse(qrResponse,qrNonce,System.Net.IPAddress.Parse("192.168.43.2"),out _,out _,out _),"Reject claimed phone IP not matching socket peer.");
 Check(!PhonePairing.TryParseResponse(qrResponse,qrNonce,System.Net.IPAddress.Loopback,out _,out _,out _),"Reject nonlocal or loopback relay identity.");
 Console.WriteLine("QR pairing response validation smoke tests passed.");
+
+var migrationBase = new StreamingProfile(1,"obs","h264_nvenc",4500,60,"",Array.Empty<ProfileOutput>());
+var obsIni = "[Output]\nMode=Simple\n[Video]\nFPSType=0\nFPSCommon=30\nOutputCX=1080\nOutputCY=1920\n[SimpleOutput]\nVBitrate=6000\nStreamEncoder=x264\n";
+var obsService = """{"settings":{"server":"rtmps://a.rtmps.youtube.com/live2","key":"DO-NOT-IMPORT-KEY","password":"DO-NOT-IMPORT-PASS"}}""";
+var obsMigration=ExternalProfile.Obs(obsIni,obsService,null,migrationBase);
+Check(obsMigration.Profile.BitrateKbps==6000 && obsMigration.Profile.Fps==30 && obsMigration.Profile.Encoder=="libx264","OBS simple output migration.");
+Check(obsMigration.Profile.Outputs.Count==1 && obsMigration.Profile.Outputs[0].Vertical && !obsMigration.Profile.Outputs[0].Enabled,"Imported OBS destination requires explicit review.");
+Check(!ProfileCodec.Encode(obsMigration.Profile).Contains("DO-NOT-IMPORT"),"External secrets excluded.");
+var obsAdvanced=ExternalProfile.Obs("[Output]\nMode=Advanced\n[Video]\nFPSType=2\nFPSNum=30000\nFPSDen=1001\n[AdvOut]\nEncoder=obs_nvenc_h264_tex",null,"{\"bitrate\":7000}",migrationBase);
+Check(obsAdvanced.Profile.BitrateKbps==7000 && obsAdvanced.Profile.Fps==60 && obsAdvanced.Profile.Encoder=="h264_nvenc","OBS advanced bitrate and unsupported FPS fallback.");
+foreach(var unsafeServer in new[]{"rtmp://user:secret@example.com/live","rtmps://example.com/live/key","rtmp://example.com/live?key=secret","rtmp://example.com/unknownsecret","auto"})
+{
+    var j=System.Text.Json.JsonSerializer.Serialize(new {settings=new {server=unsafeServer}});
+    Check(ExternalProfile.Obs(obsIni,j,null,migrationBase).Profile.Outputs.Count==0,"Reject possibly credential-bearing external endpoint.");
+}
+var meldJson="""{"session":{"scenes":[{"name":"Gameplay"}],"video":{"fps":30},"stream":{"bitrateKbps":5500,"encoder":"h264_nvenc"},"outputs":[{"server":"rtmps://a.rtmps.youtube.com/live2","orientation":"portrait","key":"SECRET"},{"server":"rtmp://example.com/live/secret"}]}}""";
+var meldMigration=ExternalProfile.Meld(meldJson,migrationBase);
+Check(meldMigration.Profile.BitrateKbps==5500 && meldMigration.Profile.Fps==30 && meldMigration.SceneCount==1 && meldMigration.Profile.Outputs.Count==1 && meldMigration.Profile.Outputs[0].Vertical,"Supported Meld JSON subset.");
+Check(!ProfileCodec.Encode(meldMigration.Profile).Contains("SECRET"),"Meld secrets excluded.");
+Check(!meldMigration.Profile.Outputs[0].Enabled,"Meld output requires review.");
+Reject(()=>ExternalProfile.Meld("""{"scenes":[{"name":"Unsupported"}]}""",migrationBase));
+Reject(()=>ExternalProfile.Meld("""{"sources":[],"scene_order":[],"outputs":[]}""",migrationBase));
+Console.WriteLine("External profile migration tests passed.");
