@@ -83,7 +83,9 @@ public partial class MainWindow : Window
     private void AddDestination(object sender, RoutedEventArgs e) => AddRow("Account " + (rows.Count+1), "");
     private void AddRow(string name, string server)
     {
-        var panel = new StackPanel { Margin = new Thickness(0,8,0,12) };
+        var panel = new StackPanel();
+        var card = new Border { Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
+            Background = (System.Windows.Media.Brush)FindResource("FieldBrush"), BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(1) };
         var header = new DockPanel();
         var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right };
         DockPanel.SetDock(remove,Dock.Right); header.Children.Add(remove);
@@ -106,9 +108,9 @@ public partial class MainWindow : Window
         // Keep explanatory text visible; IP field is always present for clarity.
         if (ipLabel != null) ipLabel.Text = "Remote IPv4 address (required only for dedicated interface mode)";
         var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, Enabled=enabled };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(panel); key.Clear(); };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); };
         rows.Add(row);
-        Destinations.Children.Add(panel);
+        Destinations.Children.Add(card);
         ip.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ExportProfile(object sender, RoutedEventArgs e)
