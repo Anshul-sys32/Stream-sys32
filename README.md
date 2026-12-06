@@ -9,6 +9,8 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 - [Build and first-stream guide](docs/GETTING_STARTED.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Implementation progress and remaining work](docs/PROGRESS.md)
+- [Release pipeline and update instructions](docs/RELEASING.md)
+- [Stable downloads](https://github.com/Anshul-sys32/Stream-sys32/releases)
 - [Build artifacts and test results](https://github.com/Anshul-sys32/Stream-sys32/actions)
 
 The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, OAuth, advanced audio, reconnection and game-performance adaptation remain work in progress.
