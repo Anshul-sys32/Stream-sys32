@@ -89,7 +89,70 @@ public partial class MainWindow
     }
     private void CameraChoiceChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        if(CameraChoices.SelectedItem is string name){CameraDevice.Text=name;EnableCamera.IsChecked=true;}
+        if(CameraChoices.SelectedItem is string name)CameraDevice.Text=name;
+    }
+    private CameraEffect SelectedCameraEffect()=>CameraBackground.SelectedIndex switch {1=>CameraEffect.Blur,2=>CameraEffect.Remove,_=>CameraEffect.None};
+    private void CameraOptionsChanged(object sender,RoutedEventArgs e)
+    {
+        if(CameraOptions==null||CameraBackground==null||BlurOptions==null||CameraModelOptions==null)return;
+        CameraOptions.Visibility=EnableCamera.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+        BlurOptions.Visibility=SelectedCameraEffect()==CameraEffect.Blur?Visibility.Visible:Visibility.Collapsed;
+        CameraModelOptions.Visibility=SelectedCameraEffect()!=CameraEffect.None?Visibility.Visible:Visibility.Collapsed;
+        CameraModelStatus.Text=File.Exists(CameraEffects.ModelPath)?"Model installed; verified before each session.":"Install the local segmentation model once to use background effects.";
+    }
+    private async void InstallCameraModel(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        string? temp=null;
+        try
+        {
+            CameraModelStatus.Text="Downloading and verifying PP-HumanSeg…";
+            using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var http=new System.Net.Http.HttpClient();
+            using var response=await http.GetAsync("https://huggingface.co/opencv/opencv_zoo/resolve/main/models/human_segmentation_pphumanseg/human_segmentation_pphumanseg_2023mar.onnx",System.Net.Http.HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+            response.EnsureSuccessStatusCode();
+            if(response.Content.Headers.ContentLength>8_000_000)throw new IOException();
+            Directory.CreateDirectory(Path.GetDirectoryName(CameraEffects.ModelPath)!);
+            temp=CameraEffects.ModelPath+"."+Guid.NewGuid().ToString("N")+".tmp";
+            using(var input=await response.Content.ReadAsStreamAsync(timeout.Token))
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                var buffer=new byte[65536];int total=0,read;
+                while((read=await input.ReadAsync(buffer,timeout.Token))!=0)
+                {
+                    total+=read;if(total>8_000_000)throw new IOException();
+                    await output.WriteAsync(buffer.AsMemory(0,read),timeout.Token);
+                }
+            }
+            string verified=temp;
+            await Task.Run(()=>{using var model=new CameraEffects(verified);});
+            File.Move(temp,CameraEffects.ModelPath,true);
+            CameraModelStatus.Text="Model installed and checksum verified. Effects run locally.";
+        }
+        catch {CameraModelStatus.Text="Model install failed. Check your connection or import the official ONNX file.";}
+        finally {if(temp!=null)try{File.Delete(temp);}catch{} captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
+    }
+    private async void ImportCameraModel(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var picker=new OpenFileDialog{Title="Select the official unquantized PP-HumanSeg model",Filter="ONNX model (*.onnx)|*.onnx"};
+        if(picker.ShowDialog(this)!=true)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        string? temp=null;
+        try
+        {
+            var bytes=await Task.Run(()=>CameraEffects.VerifiedModel(picker.FileName));
+            Directory.CreateDirectory(Path.GetDirectoryName(CameraEffects.ModelPath)!);
+            temp=CameraEffects.ModelPath+"."+Guid.NewGuid().ToString("N")+".tmp";
+            await File.WriteAllBytesAsync(temp,bytes);
+            string verified=temp;
+            await Task.Run(()=>{using var model=new CameraEffects(verified);});
+            File.Move(temp,CameraEffects.ModelPath,true);
+            CameraModelStatus.Text="Model imported and checksum verified.";
+        }
+        catch {CameraModelStatus.Text="Import failed. Use the official unquantized PP-HumanSeg model.";}
+        finally {if(temp!=null)try{File.Delete(temp);}catch{} captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
     }
     private void RenderSceneControls()
     {
