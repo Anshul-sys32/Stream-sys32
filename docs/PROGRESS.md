@@ -22,15 +22,18 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Foreground operation and thermal shutdown | Implemented; screen-off testing outstanding |
 | CI and core smoke/media tests | Configured; check Actions for exact commit |
 | Versioned Windows/Android release pipeline and manual update check | Implemented; first signed tag release and real update installation pending; see [release guide](RELEASING.md) |
-| Full GPU scene compositor, preview, scenes and overlays | Pending |
-| WASAPI per-app audio, mixer, multitrack recording | Pending |
+| OBS program scenes and preview snapshot | Implemented; real OBS validation pending |
+| Full GPU scene compositor, live preview and native overlays | Pending |
+| OBS input mute/volume controls | Implemented; real OBS validation pending |
+| WASAPI per-app audio, native mixer, multitrack recording | Pending |
 | Stream-key vault | Implemented: optional per-user Windows Credential Manager; real Windows validation pending |
 | OAuth, chat, analytics, stream management | Pending |
 | Direct/compatibility reconnect | Implemented; bounded four retries and FLV keyframe bootstrap; live interruption testing pending |
 | Adaptive bitrate | Pending; explicit bandwidth planner implemented (estimate, not adaptive control) |
 | IPv6-protected Windows routing, USB-specific discovery, mDNS/QR | Pending |
 | Emergency stop hotkey | Implemented; opt-in session-only Ctrl+Alt+Shift+F11; Windows validation pending |
-| Replay/clipping, configurable global hotkeys, Stream Deck, remote controls | Pending |
+| OBS replay buffer control and performance snapshot | Implemented; OBS configuration and live validation pending |
+| Native replay/clipping, configurable global hotkeys, Stream Deck, remote controls | Pending |
 | External capture Android encoding, optional remote fan-out | Pending |
 | Installers, real-device and competitive gaming benchmarks | Pending |
 
@@ -62,3 +65,6 @@ Resume from these concrete gaps rather than assuming a production release.
 - Profiles offers an optional session-only emergency stop shortcut; Windows registration and behavior in games require real testing.
 - Destinations offers explicit Windows Credential Manager Save/Load/Forget. Credentials are keyed by account label and ingest server. Profiles remain credential-free. Direct/compatibility FFmpeg publishing still exposes keys to local process arguments; the vault does not remove this limitation.
 - Remaining priorities: live fault injection; adaptive rate control; discovery/QR; protected IPv6; GPU compositor/preview; WASAPI mixer; replay/clip; OAuth and platform integrations; external capture; installers and signed release validation. No production or zero-impact claim.
+
+- OBS companion now supports explicit program-scene switching, a bounded on-demand JPEG program snapshot, per-input mute and volume, OBS replay-buffer start/stop/save, and CPU/render/output statistics. All use the existing localhost WebSocket connection, no added encoder or continuous polling. Replay requires OBS's configured buffer; the save request is not proof of a completed file. Native compositor, native mixer, adaptive rate control and native replay remain distinct unfinished features.
+- Reconnect/bandwidth/hotkey CI passed ([run 47640458685](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640458685)); credential-vault revision CI passed ([run 47640639842](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640639842)); initial OBS scene/audio/preview revision CI passed ([run 47640790764](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640790764)). Check latest Actions for replay/statistics revision and subsequent changes.
