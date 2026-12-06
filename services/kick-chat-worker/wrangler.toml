@@ -1,0 +1,14 @@
+name = "stream-sys32-kick-chat"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_CHANNELS = ""
+
+[[durable_objects.bindings]]
+name = "CHAT"
+class_name = "ChatBuffer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatBuffer"]

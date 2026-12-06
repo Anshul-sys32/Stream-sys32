@@ -4,10 +4,12 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 using StreamSys32.Studio;
+using NetMQ;
+using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -15,10 +17,44 @@ internal sealed class StreamingSession
     private readonly IReadOnlyList<Target> targets;
     private readonly Action<string> status;
     private readonly CancellationTokenSource lifetime = new();
+    private int breakPort;
+    private int breakFeeds;
+    private readonly SemaphoreSlim sceneGate=new(1,1);
+    public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&!Completion.IsCompleted;
+    public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&!Completion.IsCompleted;
+    public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
+    public Task<bool> SetCameraAsync(bool enabled)=>SetOverlayAsync("camera",enabled,CanSwitchCamera);
+    private async Task<bool> SetOverlayAsync(string overlay,bool enabled,bool available)
+    {
+        if(!available||!await sceneGate.WaitAsync(0))return false;
+        try
+        {
+            int port=breakPort,count=breakFeeds;
+            bool ok=await Task.Run(()=>{
+                using var socket=new RequestSocket();
+                socket.Options.Linger=TimeSpan.Zero;
+                socket.Connect($"tcp://127.0.0.1:{port}");
+                for(int i=0;i<count;i++)
+                {
+                    if(!socket.TrySendFrame(TimeSpan.FromSeconds(2),$"overlay@{overlay}{i} enable {(enabled?1:0)}")||
+                       !socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)||!reply.StartsWith("0 ",StringComparison.Ordinal))return false;
+                }
+                return true;
+            });
+            if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
+            else status((overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
+            return ok;
+        }
+        catch {status("Scene switch failed; stopping capture.");Stop();return false;}
+        finally {sceneGate.Release();}
+    }
+    public StreamPreview Preview {get;}
+    private Feed? previewFeed;
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
+        Preview=new StreamPreview(config.Ffmpeg);
         Completion = RunAsync();
     }
     public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
@@ -48,6 +84,7 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
+        TcpListener? effectListener=null;
         try
         {
             foreach (bool vertical in new[] { false, true })
@@ -73,17 +110,98 @@ internal sealed class StreamingSession
                 var listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start(1);
                 var feed = new Feed(vertical, listener, sinks);
-                feeds.Add(feed); jobs.Add(DistributeAsync(feed, ct));
+                feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
-            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
+            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString()};
+            if(config.Display!=null)args.AddRange(config.Display.Arguments());
+            args.AddRange(new[]{"-i","desktop"});
             if (string.IsNullOrWhiteSpace(config.AudioDevice))
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
                 args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
-            foreach (var feed in feeds)
+            bool sceneGraph=config.BreakImage!=null||config.CameraDevice!=null;
+            if(sceneGraph)
             {
+                var reservation=new TcpListener(IPAddress.Loopback,0);
+                reservation.Start();
+                breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
+                reservation.Stop();
+                breakFeeds=feeds.Count;
+                int nextInput=2, cameraInput=-1, breakInput=-1;
+                if(config.CameraDevice!=null)
+                {
+                    cameraInput=nextInput++;
+                    if(config.CameraBackground==CameraEffect.None)
+                        args.AddRange(new[]{"-thread_queue_size","128","-f","dshow","-i","video="+config.CameraDevice});
+                    else
+                    {
+                        var listener=new TcpListener(IPAddress.Loopback,0);
+                        effectListener=listener;listener.Start(1);
+                        var port=((IPEndPoint)listener.LocalEndpoint).Port;
+                        if(config.PhoneEffects!=null)
+                            args.AddRange(new[]{"-thread_queue_size","8","-f","mjpeg","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        else
+                            args.AddRange(new[]{"-thread_queue_size","8","-f","rawvideo","-pixel_format","rgb24","-video_size",$"{CameraEffects.Width}x{CameraEffects.Height}","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        jobs.Add(Task.Run(async ()=>{
+                            try
+                            {
+                                if(config.PhoneEffects!=null)
+                                {
+                                    status("Camera AI: paired Android phone · local Wi-Fi/USB only.");
+                                    await config.PhoneEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,listener,ct);
+                                }
+                                else
+                                {
+                                    status("Camera AI: local PC processing.");
+                                    await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct);
+                                }
+                            }
+                            catch when(ct.IsCancellationRequested){}
+                            catch {status("Camera background processor failed; stopping capture rather than exposing the raw camera.");Stop();}
+                        }));
+                    }
+                }
+                if(config.BreakImage!=null)
+                {
+                    breakInput=nextInput++;
+                    args.AddRange(new[]{"-i",config.BreakImage});
+                }
+                var graph=new List<string>();
+                string Split(string prefix)=>feeds.Count==1?$"[{prefix}0]":",split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[{prefix}{i}]"));
+                graph.Add($"[0:v]zmq=bind_address='tcp\\://127.0.0.1\\:{breakPort}'"+Split("d"));
+                void Source(int input,string prefix)
+                {
+                    if(input>=0)graph.Add($"[{input}:v]setpts=PTS-STARTPTS"+Split(prefix));
+                }
+                Source(cameraInput,"c");Source(breakInput,"b");
+                for(int i=0;i<feeds.Count;i++)
+                {
+                    int w=feeds[i].Vertical?1080:1920,h=feeds[i].Vertical?1920:1080;
+                    string fit=$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
+                    graph.Add($"[d{i}]{fit}[base{i}]");
+                    string current=$"[base{i}]";
+                    if(cameraInput>=0)
+                    {
+                        graph.Add($"[c{i}]{fit},format=yuv420p[cam{i}]");
+                        string output=breakInput>=0?$"[cameraout{i}]":$"[out{i}]";
+                        graph.Add($"{current}[cam{i}]overlay@camera{i}=enable=0:repeatlast=1:eof_action=repeat{output}");
+                        current=output;
+                    }
+                    if(breakInput>=0)
+                    {
+                        graph.Add($"[b{i}]{fit},format=yuv420p[slide{i}]");
+                        graph.Add($"{current}[slide{i}]overlay@break{i}=enable=0:repeatlast=1:eof_action=repeat[out{i}]");
+                    }
+                }
+                args.AddRange(new[]{"-filter_complex",string.Join(";",graph)});
+            }
+            for(int i=0;i<feeds.Count;i++)
+            {
+                var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                args.AddRange(new[] {"-map","0:v:0","-map","1:a:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map","1:a:0"});
+                if(!sceneGraph)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
+                args.AddRange(new[] {
                     "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
                     "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
                     "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
@@ -96,12 +214,17 @@ internal sealed class StreamingSession
         finally
         {
             lifetime.Cancel();
+            Preview.Dispose();
+            effectListener?.Stop();
+            config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
             try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
             catch { foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Cancel(); try { await Task.WhenAll(jobs); } catch {} }
             foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Dispose();
-            lifetime.Dispose(); status("Session ended.");
+            lifetime.Dispose();
+            if(config.BreakImage!=null)try{File.Delete(config.BreakImage);}catch{}
+            status("Session ended.");
         }
     }
     private static string FeedUrl(Feed feed) => $"tcp://127.0.0.1:{((IPEndPoint)feed.Listener.LocalEndpoint).Port}";
@@ -111,12 +234,13 @@ internal sealed class StreamingSession
             using var client = await feed.Listener.AcceptTcpClientAsync(ct);
             feed.Listener.Stop();
             var input = client.GetStream();
-            if (feed.Sinks.Any(s => s.Reconnect))
+            if (ReferenceEquals(feed,previewFeed)||feed.Sinks.Any(s => s.Reconnect))
             {
                 var flv = await FlvStream.OpenAsync(input, ct);
                 foreach (var sink in feed.Sinks.Where(s => !s.Reconnect)) OfferBytes(sink, flv.Header);
                 while (!ct.IsCancellationRequested && await flv.ReadAsync(ct) is { } packet)
                 {
+                    if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)
                     {
                         if (!sink.Reconnect) { OfferBytes(sink, packet.Raw); continue; }

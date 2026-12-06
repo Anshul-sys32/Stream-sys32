@@ -20,15 +20,18 @@ class RelayService : Service() {
         @Volatile private var state = "Stopped"
         @Volatile private var pair = ""
         @Volatile private var tlsDiagnostic = ""
+        @Volatile private var aiStatus = "Camera AI: idle"
         private val count = AtomicInteger()
         private val uploaded = AtomicLong()
-        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\n$tlsDiagnostic"
+        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\n$tlsDiagnostic\n$aiStatus"
         fun pairing() = pair
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val workers = Executors.newCachedThreadPool()
     private val active = ConcurrentHashMap.newKeySet<Socket>()
     private val permits = Semaphore(16)
+    private val aiPermit = Semaphore(1)
+    private val livePermit = Semaphore(1)
     private val lifecycleLock = Any()
     @Volatile private var running = false
     @Volatile private var cell: Network? = null
@@ -71,7 +74,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; tlsDiagnostic = ""; uploaded.set(0); state = "Starting relay"; stopReason = null
+        running = true; pair = ""; tlsDiagnostic = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -178,7 +181,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -190,6 +193,34 @@ class RelayService : Service() {
                 val reply = if (cell != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
+                return
+            }
+            if (protocol == "SS32/LIVE/1") {
+                if (!livePermit.tryAcquire()) return
+                try {
+                    client.soTimeout = 15000
+                    LiveControl.serve(input, client.outputStream)
+                } finally { livePermit.release() }
+                return
+            }
+            if (protocol == "SS32/AI/1") {
+                if (!aiPermit.tryAcquire()) return
+                try {
+                    client.soTimeout = 45000
+                    val effect = line(input)
+                    val strength = line(input).toIntOrNull() ?: return
+                    aiStatus = "Camera AI: loading verified model"
+                    CameraAi.serve(input, client.outputStream, effect, strength) {
+                        aiStatus = "Camera AI: processing locally ($effect)"
+                    }
+                } catch (_: EOFException) {
+                    // Normal desktop shutdown.
+                } catch (_: Exception) {
+                    // No frame bytes, model contents or credentials in logs.
+                } finally {
+                    aiStatus = "Camera AI: idle"
+                    aiPermit.release()
+                }
                 return
             }
             if (protocol == "SS32/FANOUT/1") {
@@ -287,7 +318,7 @@ class RelayService : Service() {
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
         synchronized(lifecycleLock) {
-            running = false; cell = null; pair = ""; runCatching { server?.close() }; closeActive()
+            running = false; cell = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
         }
         if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
         if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {
@@ -295,6 +326,7 @@ class RelayService : Service() {
         }
         workers.shutdownNow()
         wake?.let { if (it.isHeld) it.release() }
+        aiStatus = "Camera AI: idle"
         state = stopReason ?: "Stopped"
         super.onDestroy()
     }

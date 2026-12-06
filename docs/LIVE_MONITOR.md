@@ -1,0 +1,27 @@
+# Live monitor and comments
+
+## Desktop
+- Select the gaming display in Capture → Display to capture. The primary monitor is the default when enumeration succeeds. All displays is still available. Move comment windows to a noncaptured monitor and verify the actual outgoing preview before going live; display layout and DPI changes may affect GDI capture.
+- Live monitor → Show preview starts an isolated decoder on the first outgoing FLV feed (landscape preferred when both layouts exist). Preview is 480×270 maximum at two frames per second, not a separate stream or proof of platform ingest. Hide preview when not needed. If neither desktop nor Android requests preview, the decoder is stopped. Preview uses CPU decoding and JPEG rendering, so it is not free. Keep preview off the captured screen to avoid recursive capture.
+- Show comments opens an account menu. Each choice opens its own standard Windows window; drag it to any monitor, snap, minimize, maximize, or resize it. Open several at once. Each has its own account-specific composer. Native chat messages are plain text and in-memory only.
+- YouTube requires a connected account and selected broadcast with an accessible live chat. Twitch requires reconnecting with chat:read and chat:edit. Kick requires reconnecting with chat:write and events:subscribe. Account tokens stay in PC memory and are not sent to Android. Chat is control-plane traffic from the PC, separate from the protected media routing; it can use the default internet route.
+- YouTube polling respects the API interval; Twitch uses authenticated TLS IRC. Twitch submission is not a guaranteed delivery acknowledgement. The UI enforces a per-room two-second send interval and 200-character limit.
+
+## Android
+Start relay and pair with the desktop. During an Android publishing session, open Overview → Live studio → Preview and scene controls or Show comments. The preview is opt-in independently of the desktop preview. Break and full-screen camera commands are explicit desired states, executed by the PC; the next snapshot reflects the authoritative state. Select an account on the comments page and send using that account's desktop authorization. Leaving the page or backgrounding the activity disables phone preview/chat demand. Android does not need independent platform login. Direct PC publishing does not connect the phone controls.
+
+SS32/LIVE/1 uses the existing paired TLS certificate fingerprint, token, private adapter, bounded JSON messages and one active control connection. Old relays do not support it. Control reconnects independently of media; it does not replay unsent chat messages. A preview failure cannot stop the streaming session. Both apps must be updated together.
+
+## Kick incoming comments
+Kick's official incoming-chat mechanism requires a public webhook. Sending uses its official user chat endpoint regardless of whether a receiver is deployed. The optional self-hosted Worker is in services/kick-chat-worker; no hosted service is provisioned automatically.
+
+1. Set ALLOWED_CHANNELS in wrangler.toml to your comma-separated numeric Kick broadcaster user IDs. Use a separate worker for your own accounts only.
+2. From that directory run `npx wrangler deploy` and `npx wrangler secret put CHAT_READER_TOKEN` (generate a strong random secret, minimum 32 characters).
+3. Set the worker HTTPS URL + /webhook in Kick developer settings and enable webhooks.
+4. On the desktop Twitch / Kick page, authorize the Kick account, select it in Imported accounts, expand Incoming Kick comments, enter the worker HTTPS origin (without /webhook) and reader token, then click Subscribe selected Kick account. If already subscribed, use the existing subscription. Reopen comments after changing reader configuration.
+5. Open the desktop or Android Kick comments screen. Incoming events must be delivered to the configured worker; verify with a test chat message.
+
+The worker validates Kick's RSA signature over the exact event ID, timestamp and raw body using the official public key endpoint; restricts broadcaster IDs; retains at most 100 messages per channel with a one-hour retention window; exposes messages only to the reader secret; and does not receive platform OAuth tokens, stream keys or preview frames. Webhook deployment, registration and live provider authorization need real-account testing. The worker is not a multi-tenant managed backend. Revoke subscriptions from Kick when no longer needed.
+
+## Validation
+Test preview enabled/disabled during streaming and Android page transitions; desktop and phone scene changes in both directions; duplicate/repeated commands; control disconnect/reconnect while publishing; both orientations; secondary monitor with mixed DPI; multiple account chat windows; rate limits, expired OAuth and canceled sends; real Kick signature verification and subscription delivery. Do not use a public broadcast for initial verification.
