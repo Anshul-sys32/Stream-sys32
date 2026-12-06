@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -81,6 +81,7 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
+        TcpListener? effectListener=null;
         try
         {
             foreach (bool vertical in new[] { false, true })
@@ -125,7 +126,20 @@ internal sealed class StreamingSession
                 if(config.CameraDevice!=null)
                 {
                     cameraInput=nextInput++;
-                    args.AddRange(new[]{"-thread_queue_size","128","-f","dshow","-i","video="+config.CameraDevice});
+                    if(config.CameraBackground==CameraEffect.None)
+                        args.AddRange(new[]{"-thread_queue_size","128","-f","dshow","-i","video="+config.CameraDevice});
+                    else
+                    {
+                        var listener=new TcpListener(IPAddress.Loopback,0);
+                        effectListener=listener;listener.Start(1);
+                        var port=((IPEndPoint)listener.LocalEndpoint).Port;
+                        args.AddRange(new[]{"-thread_queue_size","8","-f","rawvideo","-pixel_format","rgb24","-video_size",$"{CameraEffects.Width}x{CameraEffects.Height}","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        jobs.Add(Task.Run(async ()=>{
+                            try {await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct);}
+                            catch when(ct.IsCancellationRequested){}
+                            catch {status("Camera background processor failed; stopping capture rather than exposing the raw camera.");Stop();}
+                        }));
+                    }
                 }
                 if(config.BreakImage!=null)
                 {
@@ -180,6 +194,7 @@ internal sealed class StreamingSession
         finally
         {
             lifetime.Cancel();
+            effectListener?.Stop();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
             try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
