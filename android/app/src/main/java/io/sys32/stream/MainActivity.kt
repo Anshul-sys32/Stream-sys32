@@ -66,7 +66,7 @@ class MainActivity : Activity() {
     private var revealPairing = false
     private var requestedStartAt = 0L
     private var localIps = emptyList<String>()
-    private val defaultHosts = "a.rtmp.youtube.com a.rtmps.youtube.com b.rtmp.youtube.com b.rtmps.youtube.com live.twitch.tv"
+    private val defaultHosts = "a.rtmp.youtube.com a.rtmps.youtube.com b.rtmp.youtube.com b.rtmps.youtube.com live.twitch.tv ingest.global-contribute.live-video.net stream.kick.com"
 
     private val refresh = object : Runnable {
         override fun run() {
