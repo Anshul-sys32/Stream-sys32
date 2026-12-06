@@ -10,7 +10,7 @@ namespace StreamSys32.Desktop;
 public partial class MainWindow
 {
     private string? customBreakPath;
-    private bool breakActive,sceneBusy;
+    private bool breakActive,cameraActive,sceneBusy;
     private void ChooseBreakImage(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
@@ -58,22 +58,62 @@ public partial class MainWindow
         try {using var output=new FileStream(path,FileMode.CreateNew);encoder.Save(output);return path;}
         catch {try{File.Delete(path);}catch{}throw;}
     }
+    private async void DetectCameraDevices(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        CameraStatus.Text="Finding DirectShow cameras…";
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
+            var devices=System.Text.RegularExpressions.Regex.Matches(result.Output,"\\\"([^\\\"\\r\\n]{1,256})\\\"\\s*\\(video\\)")
+                .Select(m=>m.Groups[1].Value).Distinct(StringComparer.Ordinal).Take(64).ToList();
+            if(devices.Count==0&&result.Output.Contains("DirectShow video devices",StringComparison.Ordinal))
+            {
+                bool video=false;
+                foreach(var line in result.Output.Split('\n'))
+                {
+                    if(line.Contains("DirectShow video devices")){video=true;continue;}
+                    if(line.Contains("DirectShow audio devices"))video=false;
+                    if(!video||line.Contains("Alternative name"))continue;
+                    var match=System.Text.RegularExpressions.Regex.Match(line,"\\\"([^\\\"\\r\\n]{1,256})\\\"");
+                    if(match.Success&&!devices.Contains(match.Groups[1].Value)&&devices.Count<64)devices.Add(match.Groups[1].Value);
+                }
+            }
+            CameraChoices.ItemsSource=devices;
+            CameraStatus.Text=devices.Count==0?"No cameras detected. Enter the exact DirectShow device name or check Windows camera permissions.":"Select a camera from the list.";
+        }
+        catch {CameraStatus.Text="Camera detection failed. Check FFmpeg and Windows camera permissions.";}
+        finally {captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
+    }
+    private void CameraChoiceChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if(CameraChoices.SelectedItem is string name){CameraDevice.Text=name;EnableCamera.IsChecked=true;}
+    }
     private void RenderSceneControls()
     {
         bool available=session?.CanSwitchScene==true;
+        bool cameraAvailable=session?.CanSwitchCamera==true;
         SceneToggle.IsEnabled=available&&!sceneBusy;
-        SceneToggle.Content=breakActive?"Resume desktop":"Show break screen";
-        SceneStatus.Text=available?(breakActive?"Break scene selected · audio stays live":"Desktop scene · audio stays live"):"Enable break screen in Scenes before starting.";
+        CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive;
+        SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
+        CameraToggle.Content=cameraActive?"Return to desktop":"Full-screen camera";
+        SceneStatus.Text=session==null?"Enable scenes before starting.":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Desktop scene · audio stays live";
     }
-    private async void ToggleBreakScene(object sender,RoutedEventArgs e)
+    private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
+    private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);
+    private async Task SwitchSceneAsync(bool camera)
     {
         var active=session;
-        if(active?.CanSwitchScene!=true||sceneBusy)return;
+        if(active==null||sceneBusy||!(camera?active.CanSwitchCamera:active.CanSwitchScene))return;
+        if(camera&&breakActive){Log("Resume the break screen before switching camera.");return;}
         sceneBusy=true;RenderSceneControls();
         try
         {
-            bool requested=!breakActive;
-            if(await active.SetBreakAsync(requested)&&session==active)breakActive=requested;
+            bool requested=camera?!cameraActive:!breakActive;
+            bool ok=camera?await active.SetCameraAsync(requested):await active.SetBreakAsync(requested);
+            if(ok&&session==active){if(camera)cameraActive=requested;else breakActive=requested;}
         }
         finally {sceneBusy=false;RenderSceneControls();}
     }
