@@ -40,6 +40,9 @@ public sealed class YouTubeStream
     public override string ToString()=>Title+" · "+Status;
 }
 
+public sealed record ChatLine(string Id,string Author,string Text);
+public sealed record ChatPage(IReadOnlyList<ChatLine> Messages,string? NextPage,int PollMilliseconds);
+
 public sealed record YouTubeBroadcast(string Id,string Title,string Status,string StreamId)
 {
     public override string ToString()=>Title+" · "+Status;
@@ -250,6 +253,32 @@ public sealed class YouTubeOAuth : IDisposable
         request.Content.Headers.ContentType=new MediaTypeHeaderValue(mime);
         using var response=await Http.SendAsync(request,ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Thumbnail upload rejected (HTTP {(int)response.StatusCode}). Check custom thumbnail eligibility and permissions.");
+    }
+    public async Task<string> LiveChatId(string broadcastId,CancellationToken ct)
+    {
+        using var doc=await Get("liveBroadcasts?part=snippet&id="+Uri.EscapeDataString(broadcastId),ct);
+        var items=doc.RootElement.GetProperty("items");
+        if(items.GetArrayLength()!=1||!items[0].GetProperty("snippet").TryGetProperty("liveChatId",out var chat))
+            throw new InvalidOperationException("The selected broadcast has no accessible live chat.");
+        return chat.GetString()??throw new InvalidOperationException("Live chat unavailable.");
+    }
+    public async Task<ChatPage> ReadChat(string id,string? page,CancellationToken ct)
+    {
+        using var doc=await Get("liveChat/messages?part=snippet,authorDetails&maxResults=200&liveChatId="+Uri.EscapeDataString(id)+(page==null?"":"&pageToken="+Uri.EscapeDataString(page)),ct);
+        var root=doc.RootElement;
+        var messages=new List<ChatLine>();
+        foreach(var item in root.GetProperty("items").EnumerateArray())
+        {
+            var snippet=item.GetProperty("snippet");
+            if(!snippet.TryGetProperty("displayMessage",out var message)||!item.TryGetProperty("authorDetails",out var author))continue;
+            messages.Add(new ChatLine(item.GetProperty("id").GetString()??"",author.GetProperty("displayName").GetString()??"",message.GetString()??""));
+        }
+        return new ChatPage(messages,root.GetProperty("nextPageToken").GetString(),Math.Max(2000,root.GetProperty("pollingIntervalMillis").GetInt32()));
+    }
+    public async Task SendChat(string id,string message,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(message)||message.Length>200)throw new ArgumentException("Enter a message of up to 200 characters.");
+        using var doc=await Write("liveChat/messages?part=snippet",new {snippet=new {liveChatId=id,type="textMessageEvent",textMessageDetails=new {messageText=message}}},ct);
     }
     public async Task<string> ChannelTitle(CancellationToken ct)
     {
