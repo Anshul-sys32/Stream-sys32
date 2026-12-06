@@ -4,10 +4,12 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 using StreamSys32.Studio;
+using NetMQ;
+using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -15,6 +17,34 @@ internal sealed class StreamingSession
     private readonly IReadOnlyList<Target> targets;
     private readonly Action<string> status;
     private readonly CancellationTokenSource lifetime = new();
+    private int breakPort;
+    private int breakFeeds;
+    private readonly SemaphoreSlim sceneGate=new(1,1);
+    public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&!Completion.IsCompleted;
+    public async Task<bool> SetBreakAsync(bool enabled)
+    {
+        if(!CanSwitchScene||!await sceneGate.WaitAsync(0))return false;
+        try
+        {
+            int port=breakPort,count=breakFeeds;
+            bool ok=await Task.Run(()=>{
+                using var socket=new RequestSocket();
+                socket.Options.Linger=TimeSpan.Zero;
+                socket.Connect($"tcp://127.0.0.1:{port}");
+                for(int i=0;i<count;i++)
+                {
+                    if(!socket.TrySendFrame(TimeSpan.FromSeconds(2),$"overlay@break{i} enable {(enabled?1:0)}")||
+                       !socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)||!reply.StartsWith("0 ",StringComparison.Ordinal))return false;
+                }
+                return true;
+            });
+            if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
+            else status(enabled?"Break screen selected · audio remains live.":"Desktop scene selected.");
+            return ok;
+        }
+        catch {status("Scene switch failed; stopping capture.");Stop();return false;}
+        finally {sceneGate.Release();}
+    }
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
@@ -80,10 +110,35 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
                 args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
-            foreach (var feed in feeds)
+            if(config.BreakImage!=null)
             {
+                // Only local loopback is used for filter commands. No stream keys enter the graph.
+                var reservation=new TcpListener(IPAddress.Loopback,0);
+                reservation.Start();
+                breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
+                reservation.Stop();
+                breakFeeds=feeds.Count;
+                args.AddRange(new[]{"-i",config.BreakImage});
+                var graph=new List<string>();
+                graph.Add($"[0:v]zmq=bind_address='tcp\\://127.0.0.1\\:{breakPort}'"+(feeds.Count==1?"[d0]":",split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[d{i}]"))));
+                if(feeds.Count>1)graph.Add("[2:v]split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[b{i}]")));
+                for(int i=0;i<feeds.Count;i++)
+                {
+                    int w=feeds[i].Vertical?1080:1920,h=feeds[i].Vertical?1920:1080;
+                    string fit=$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
+                    graph.Add($"[d{i}]{fit}[base{i}]");
+                    graph.Add($"{(feeds.Count==1?"[2:v]":$"[b{i}]")}{fit},format=yuv420p[slide{i}]");
+                    graph.Add($"[base{i}][slide{i}]overlay@break{i}=enable=0:repeatlast=1:eof_action=repeat[out{i}]");
+                }
+                args.AddRange(new[]{"-filter_complex",string.Join(";",graph)});
+            }
+            for(int i=0;i<feeds.Count;i++)
+            {
+                var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                args.AddRange(new[] {"-map","0:v:0","-map","1:a:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+                args.AddRange(new[] {"-map",config.BreakImage==null?"0:v:0":$"[out{i}]","-map","1:a:0"});
+                if(config.BreakImage==null)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
+                args.AddRange(new[] {
                     "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
                     "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
                     "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
@@ -101,7 +156,9 @@ internal sealed class StreamingSession
             try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
             catch { foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Cancel(); try { await Task.WhenAll(jobs); } catch {} }
             foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Dispose();
-            lifetime.Dispose(); status("Session ended.");
+            lifetime.Dispose();
+            if(config.BreakImage!=null)try{File.Delete(config.BreakImage);}catch{}
+            status("Session ended.");
         }
     }
     private static string FeedUrl(Feed feed) => $"tcp://127.0.0.1:{((IPEndPoint)feed.Listener.LocalEndpoint).Port}";
