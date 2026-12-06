@@ -211,6 +211,16 @@ public partial class MainWindow : Window
         var ip = new TextBox();
         ipPanel.Children.Add(ip);
         panel.Children.Add(ipPanel);
+        var details=new StackPanel();
+        while(panel.Children.Count>1)
+        {
+            var child=panel.Children[1];
+            panel.Children.RemoveAt(1);
+            details.Children.Add(child);
+        }
+        var summary=new TextBlock {FontWeight=FontWeights.SemiBold};
+        summary.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
+        panel.Children.Add(new Expander {Header=summary,Content=details,IsExpanded=server.Length==0});
         var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled };
         remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); };
         rows.Add(row);
