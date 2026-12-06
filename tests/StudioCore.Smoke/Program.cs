@@ -260,3 +260,12 @@ Check(YouTubeOAuth.SafeIngest("rtmps://a.rtmps.youtube.com/live2"),"OAuth allows
 foreach(var bad in new[]{"rtmp://a.rtmps.youtube.com/live2","rtmps://a.rtmps.youtube.com.evil.example/live2","rtmps://a.rtmps.youtube.com/live2/secret","rtmps://a.rtmps.youtube.com/live2?key=secret","rtmps://a.rtmps.youtube.com:1935/live2"})
     Check(!YouTubeOAuth.SafeIngest(bad),"OAuth rejects unsafe ingest endpoint.");
 Console.WriteLine("YouTube OAuth PKCE, callback and ingest validation passed.");
+
+Check(PlatformOAuth.TwitchRedirect!=PlatformOAuth.KickRedirect,"Provider callbacks must use different ports.");
+Check(PlatformOAuth.SafeIngest("rtmps://ingest.global-contribute.live-video.net/app",false),"Twitch secure ingest.");
+Check(PlatformOAuth.SafeIngest("rtmps://fa723fc1b171.global-contribute.live-video.net:443/app",true),"Kick per-channel secure ingest.");
+Check(PlatformOAuth.SafeIngest("rtmps://stream.kick.com/1234567890",true),"Kick documented stream URL.");
+foreach(var unsafeUrl in new[]{"rtmp://ingest.global-contribute.live-video.net/app","rtmps://ingest.global-contribute.live-video.net.evil.example/app","rtmps://user@ingest.global-contribute.live-video.net/app","rtmps://ingest.global-contribute.live-video.net/app?key=x","rtmps://ingest.global-contribute.live-video.net:1935/app","rtmps://127.0.0.1/app","rtmps://ingest.global-contribute.live-video.net/app/key","rtmps://fa723fc1b171.global-contribute.live-video.net:444/app"})
+    Check(!PlatformOAuth.SafeIngest(unsafeUrl,false)&&!PlatformOAuth.SafeIngest(unsafeUrl,true),"Reject unsafe platform ingest.");
+Check(!PlatformOAuth.SafeIngest("rtmps://fa723fc1b171.global-contribute.live-video.net/app",false),"Twitch imports cannot use Kick channel endpoints.");
+Console.WriteLine("Platform OAuth endpoint validation passed.");
