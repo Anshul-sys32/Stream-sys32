@@ -14,6 +14,7 @@ android {
         applicationId = "io.sys32.stream"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1000 + versionParts[2] + 1
         versionName = appVersion
     }
@@ -29,4 +30,6 @@ dependencies {
     implementation("com.google.zxing:core:3.4.1")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
 }

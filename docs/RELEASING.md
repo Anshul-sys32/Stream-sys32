@@ -59,3 +59,5 @@ The Windows release is a ZIP, not an installer or an in-place updater. Close Str
 ## Validation
 
 The build workflow runs normal CI without release secrets. The tagged pipeline must be tested using a real release key and a deliberate version tag before claiming end-to-end publishing works. Test from an older installed version, verify newer release detection, try an offline check, and confirm same-certificate Android upgrades. Do not publish a test build as a stable release merely to exercise CI.
+
+The release pipeline also requires an Android API 35 emulator instrumentation run of the actual relay certificate and TLS handshake implementation, including rejection of a wrong pin. No release is published when the runtime check fails. Emulator validation does not replace physical hotspot/Windows interoperability testing.

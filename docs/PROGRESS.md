@@ -100,3 +100,5 @@ The PC-to-phone relay handshake is separate from PC QR listener TLS. The Android
 ## Session-only relay certificate revision
 
 Replaced the AndroidKeyStore-specific key manager with a fresh in-memory RSA identity, Bouncy Castle X.509 certificate construction, and the platform's standard KeyManagerFactory/SSLContext. No provider is globally installed, no certificate is added to the trust store, and no private key is written to disk. Each start creates a new fingerprint and token; users must pair again after restarting. The mandatory pinned TLS 1.2 self-test remains; startup failures distinguish identity creation and local handshake with exception class names only. Added real JVM TLS handshake and wrong-pin rejection tests. Android hardware and Windows-to-phone interoperability still need device testing.
+
+Release publication now requires Android API 35 emulator instrumentation tests using the production RelayIdentity implementation, in addition to host JVM tests and the Windows smoke tests. Actual device verification is still outstanding.

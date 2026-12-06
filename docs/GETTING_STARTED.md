@@ -31,3 +31,5 @@ Profiles → Import OBS profile reads basic.ini and optional sibling service.jso
 Android: open android/ in Android Studio with JDK 17, SDK 35, Gradle 8.9; run `./gradlew :app:assembleDebug` or `gradlew.bat :app:assembleDebug`. Windows: `dotnet run --project src/Desktop/Desktop.csproj` with .NET 8 SDK and FFmpeg. Use the existing GitHub Actions builds for Windows and Android.
 
 No zero-latency or zero-FPS-impact guarantee. Test actual Windows capture, microphone, local recording, platform ingest, hotspot pairing, relay restart, route loss, cellular upload and frame times on real devices. Native fanout uses bounded independent retries; inspect status after loss. Protected IPv6, native scene editing, replay, adaptive bitrate, platform API integrations and installer/engine bundling remain separate work. See PROGRESS.md.
+
+Relay identity is now generated in memory for each start. Stop/restart invalidates both the previous token and fingerprint. Scan or paste fresh details; do not trust/install a relay certificate globally. If startup fails, the dashboard reports identity-creation or local-handshake stage and exception types.
