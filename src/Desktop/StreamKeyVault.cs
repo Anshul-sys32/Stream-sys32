@@ -22,13 +22,13 @@ internal static class StreamKeyVault
         public uint Persist, AttributeCount;
         public IntPtr Attributes, TargetAlias, UserName;
     }
-    [DllImport("advapi32.dll", EntryPoint="CredWriteW", SetLastError=true)]
+    [DllImport("advapi32.dll", EntryPoint="CredWriteW", ExactSpelling=true, SetLastError=true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CredWrite(ref NativeCredential credential, uint flags);
-    [DllImport("advapi32.dll", EntryPoint="CredReadW", CharSet=CharSet.Unicode, SetLastError=true)]
+    [DllImport("advapi32.dll", EntryPoint="CredReadW", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CredRead(string target, uint type, uint flags, out IntPtr credential);
-    [DllImport("advapi32.dll", EntryPoint="CredDeleteW", CharSet=CharSet.Unicode, SetLastError=true)]
+    [DllImport("advapi32.dll", EntryPoint="CredDeleteW", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CredDelete(string target, uint type, uint flags);
     [DllImport("advapi32.dll")]
@@ -37,7 +37,7 @@ internal static class StreamKeyVault
     public static string Target(string label, string server)
     {
         label = label.Trim();
-        if (label.Length is < 1 or > 120 ||
+        if (label.Length is < 1 or > 120 || label.Any(char.IsControl) ||
             !Uri.TryCreate(server.Trim(), UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("rtmp" or "rtmps") ||
             uri.HostNameType != UriHostNameType.Dns || !string.IsNullOrEmpty(uri.UserInfo) ||
