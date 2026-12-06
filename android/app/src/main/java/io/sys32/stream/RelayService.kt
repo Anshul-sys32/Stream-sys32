@@ -1,0 +1,221 @@
+package io.sys32.stream
+
+import android.app.*
+import android.content.Intent
+import android.net.*
+import android.os.IBinder
+import android.os.PowerManager
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.*
+import java.net.*
+import java.security.*
+import java.security.cert.X509Certificate
+import java.util.Locale
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
+import javax.net.ssl.*
+
+class RelayService : Service() {
+    companion object {
+        private const val PORT = 9443
+        private const val CHANNEL = "relay"
+        @Volatile private var state = "Stopped"
+        @Volatile private var pair = ""
+        private val count = AtomicInteger()
+        private val uploaded = AtomicLong()
+        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB"
+        fun pairing() = pair
+    }
+    private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
+    private val workers = Executors.newCachedThreadPool()
+    private val active = ConcurrentHashMap.newKeySet<Socket>()
+    private val permits = Semaphore(16)
+    private val lifecycleLock = Any()
+    @Volatile private var running = false
+    @Volatile private var cell: Network? = null
+    @Volatile private var server: SSLServerSocket? = null
+    private var registered = false
+    private var wake: PowerManager.WakeLock? = null
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (running && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                synchronized(lifecycleLock) {
+                    if (cell != network) { closeActive(); cell = network }
+                }
+                if (pair.isNotBlank()) state = "Ready • cellular validated"
+            } else if (cell == network) onLost(network)
+        }
+        override fun onLost(network: Network) {
+            synchronized(lifecycleLock) {
+                if (cell == network) { cell = null; closeActive(); if (running) state = "Waiting for cellular data" }
+            }
+        }
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
+        if (running) return START_NOT_STICKY
+        val address = intent?.getStringExtra("address") ?: run { stopSelf(); return START_NOT_STICKY }
+        val allowed = intent.getStringExtra("hosts").orEmpty().split(Regex("\\s+"))
+            .map { it.trim().lowercase(Locale.ROOT) }.filter { it.matches(Regex("[a-z0-9.-]{1,253}")) }.toSet()
+        if (allowed.isEmpty()) { stopSelf(); return START_NOT_STICKY }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming relay", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 1, Intent(this, RelayService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
+            .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
+        running = true; pair = ""; uploaded.set(0); state = "Starting relay"
+        try {
+            wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
+                setReferenceCounted(false); acquire()
+            }
+            cm.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+            registered = true
+            workers.execute { listen(address, allowed) }
+        } catch (_: Exception) { state = "Could not start cellular relay"; stopSelf() }
+        return START_NOT_STICKY
+    }
+
+    private fun listen(address: String, allowed: Set<String>) {
+        try {
+            val local = InetAddress.getByName(address)
+            require(local is Inet4Address && local.isSiteLocalAddress)
+            val (context, fingerprint) = tlsContext()
+            val token = android.util.Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) },
+                android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+            val listener = context.serverSocketFactory.createServerSocket() as SSLServerSocket
+            listener.enabledProtocols = listener.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            listener.bind(InetSocketAddress(local, PORT))
+            synchronized(lifecycleLock) {
+                if (!running) { listener.close(); return }
+                server = listener
+                pair = "$address:$PORT\n$fingerprint\n$token"
+                state = "Listening on $address:$PORT • " + if (cell == null) "waiting for cellular" else "cellular ready"
+            }
+            while (running) {
+                val client = listener.accept() as SSLSocket
+                if (!permits.tryAcquire()) { client.close(); continue }
+                synchronized(lifecycleLock) {
+                    if (!running) { client.close(); permits.release(); return }
+                    active.add(client)
+                }
+                try { workers.execute { handle(client, token, allowed) } }
+                catch (_: RejectedExecutionException) { active.remove(client); client.close(); permits.release() }
+            }
+        } catch (_: Exception) {
+            if (running) { state = "Relay listener failed"; stopSelf() }
+        }
+    }
+    private fun tlsContext(): Pair<SSLContext, String> {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "stream-sys32-relay"
+        if (!ks.containsAlias(alias)) {
+            val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+            generator.initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(2048).setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
+                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
+                .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=Stream-sys32 Relay")).build())
+            generator.generateKeyPair()
+        }
+        val cert = ks.getCertificate(alias) as X509Certificate
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it.toInt() and 255) }
+        // Use only this key, not arbitrary keys in the application keystore.
+        val manager = object : X509ExtendedKeyManager() {
+            override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
+            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
+            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = if (keyType == "RSA") arrayOf(alias) else null
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = if (keyType == "RSA") alias else null
+            override fun getCertificateChain(name: String?) = if (name == alias) arrayOf(cert) else null
+            override fun getPrivateKey(name: String?) = if (name == alias) ks.getKey(alias, null) as PrivateKey else null
+        }
+        return SSLContext.getInstance("TLS").apply { init(arrayOf<KeyManager>(manager), null, SecureRandom()) } to fingerprint
+    }
+    private fun line(input: InputStream, max: Int = 512): String {
+        val bytes = ByteArrayOutputStream()
+        while (bytes.size() <= max) {
+            val b = input.read()
+            if (b == -1) throw EOFException()
+            if (b == 10) return bytes.toString("US-ASCII")
+            if (b !in 32..126) throw IOException("Invalid request")
+            bytes.write(b)
+        }
+        throw IOException("Request too long")
+    }
+    private fun publicAddress(ip: InetAddress): Boolean {
+        val b = ip.address
+        if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) return false
+        if (b.size == 16) return (b[0].toInt() and 0xfe) != 0xfc && (b[0].toInt() and 0xe0) == 0x20
+        val a = b[0].toInt() and 255; val second = b[1].toInt() and 255
+        return a in 1..223 && a != 127 && !(a == 100 && second in 64..127) &&
+            !(a == 198 && second in 18..19)
+    }
+    private fun handle(client: SSLSocket, token: String, allowed: Set<String>) {
+        var upstream: Socket? = null
+        var counted = false
+        try {
+            client.soTimeout = 10000
+            client.startHandshake()
+            val input = client.inputStream
+            if (line(input) != "SS32/1" || !MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) return
+            val host = line(input).lowercase(Locale.ROOT)
+            val port = line(input).toIntOrNull() ?: return
+            if (host !in allowed || port !in setOf(1935, 443)) return
+            val network = cell ?: throw IOException("No cellular network")
+            val candidates = network.getAllByName(host).filter(::publicAddress)
+            var connected: Socket? = null
+            for (ip in candidates) {
+                val candidate = network.socketFactory.createSocket()
+                try {
+                    synchronized(lifecycleLock) {
+                        if (!running || cell != network) throw IOException("Cellular lost")
+                        active.add(candidate)
+                    }
+                    candidate.connect(InetSocketAddress(ip, port), 5000)
+                    if (cell != network) throw IOException("Cellular changed")
+                    connected = candidate
+                    break
+                } catch (_: IOException) { active.remove(candidate); candidate.close() }
+            }
+            upstream = connected ?: throw IOException("Cellular connection failed")
+            client.outputStream.write("OK\n".toByteArray(Charsets.US_ASCII)); client.outputStream.flush()
+            client.soTimeout = 0; upstream.soTimeout = 0
+            count.incrementAndGet(); counted = true
+            val remote = upstream
+            val reply = workers.submit {
+                try { remote.inputStream.copyTo(client.outputStream, 32768) }
+                catch (_: IOException) {} finally { runCatching { client.close() }; runCatching { remote.close() } }
+            }
+            try {
+                val buffer = ByteArray(32768)
+                while (running && cell == network) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    remote.outputStream.write(buffer, 0, n); uploaded.addAndGet(n.toLong())
+                }
+            } finally { runCatching { remote.close() }; reply.cancel(true) }
+        } catch (_: Exception) {
+            // Never log pairing secrets, URLs or stream keys.
+        } finally {
+            upstream?.let { active.remove(it); runCatching { it.close() } }
+            active.remove(client); runCatching { client.close() }
+            if (counted) count.decrementAndGet()
+            permits.release()
+        }
+    }
+    private fun closeActive() { active.forEach { runCatching { it.close() } } }
+    override fun onDestroy() {
+        synchronized(lifecycleLock) {
+            running = false; cell = null; pair = ""; runCatching { server?.close() }; closeActive()
+        }
+        if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
+        workers.shutdownNow()
+        wake?.let { if (it.isHeld) it.release() }
+        state = "Stopped"
+        super.onDestroy()
+    }
+}
