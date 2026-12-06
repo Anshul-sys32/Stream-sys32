@@ -159,3 +159,14 @@ var compatibilityPlan = BandwidthPlan.Estimate(3,0,5840,160,false,true);
 Check(compatibilityPlan.PcUplinkMbps==18 && compatibilityPlan.CellularUplinkMbps==18,"Compatibility tunnel does not deduplicate.");
 Reject(()=>BandwidthPlan.Estimate(17,0,6000,160,true,false));
 Console.WriteLine("Bandwidth planning smoke tests passed.");
+
+var qrNonce = new string('a',64);
+var qrResponse = $"{PhonePairing.ResponseProtocol}\n{qrNonce}\n{payload}";
+var phonePeer = System.Net.IPAddress.Parse("192.168.43.1");
+Check(PhonePairing.TryParseResponse(qrResponse,qrNonce,phonePeer,out var qrAddress,out var qrPin,out var qrToken) &&
+    qrAddress==pairAddress && qrPin==pairPin && qrToken==pairToken,"QR response returns existing validated relay details.");
+foreach (var invalid in new[] { qrResponse.Replace(qrNonce,new string('b',64)),qrResponse.Replace(PhonePairing.ResponseProtocol,"camrelay/pair/1"),qrResponse.Replace("9443","443"),qrResponse+"\nextra" })
+    Check(!PhonePairing.TryParseResponse(invalid,qrNonce,phonePeer,out _,out _,out _),"Reject invalid QR pairing response.");
+Check(!PhonePairing.TryParseResponse(qrResponse,qrNonce,System.Net.IPAddress.Parse("192.168.43.2"),out _,out _,out _),"Reject claimed phone IP not matching socket peer.");
+Check(!PhonePairing.TryParseResponse(qrResponse,qrNonce,System.Net.IPAddress.Loopback,out _,out _,out _),"Reject nonlocal or loopback relay identity.");
+Console.WriteLine("QR pairing response validation smoke tests passed.");
