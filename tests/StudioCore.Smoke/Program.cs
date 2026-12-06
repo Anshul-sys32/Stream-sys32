@@ -48,3 +48,28 @@ try
 }
 catch (ArgumentException) { }
 Console.WriteLine("Account planner smoke tests passed.");
+
+var groupId = Guid.NewGuid();
+var horizontal = new AccountDestination(a.Id, yt1.Id, YouTubeFormat.CustomDualHorizontal, groupId, Guid.NewGuid());
+var vertical = new AccountDestination(c.Id, yt1.Id, YouTubeFormat.CustomDualVertical, groupId, Guid.NewGuid());
+var dualProject = project with { Destinations = new[] { a, c } };
+var dual = AccountPlanner.Plan(dualProject, registry, new[] { horizontal, vertical });
+Check(dual.Publishers.Count == 2 && dual.Encoders.Count == 2, "Linked YouTube dual formats require two encoders.");
+var auto = AccountPlanner.Plan(project with { Destinations = new[] { a } }, registry,
+    new[] { new AccountDestination(a.Id, yt1.Id, YouTubeFormat.AutomaticDual) });
+Check(auto.Publishers.Count == 1 && auto.Encoders.Count == 1, "YouTube automatic dual uses one feed.");
+var verticalOnly = AccountPlanner.Plan(project with { Destinations = new[] { c } }, registry,
+    new[] { new AccountDestination(c.Id, yt1.Id, YouTubeFormat.VerticalOnly) });
+Check(verticalOnly.Publishers.Count == 1, "Vertical only is supported.");
+void Reject(Action test)
+{
+    try { test(); }
+    catch (ArgumentException) { return; }
+    throw new Exception("Invalid dual-format plan accepted.");
+}
+Reject(() => AccountPlanner.Plan(dualProject, registry, new[] { horizontal, vertical with { StreamKeyRef = horizontal.StreamKeyRef } }));
+Reject(() => AccountPlanner.Plan(dualProject, registry, new[] { horizontal, vertical with { BroadcastGroupId = Guid.NewGuid() } }));
+Reject(() => AccountPlanner.Plan(dualProject, registry, new[] { horizontal with { AccountId = twitch.Id }, vertical with { AccountId = twitch.Id } }));
+Reject(() => AccountPlanner.Plan(project with { Destinations = new[] { a } }, registry, new[] { horizontal }));
+Reject(() => AccountPlanner.Plan(project with { Destinations = new[] { a } }, registry, new[] { new AccountDestination(a.Id, yt1.Id, YouTubeFormat.VerticalOnly) }));
+Console.WriteLine("YouTube format planner smoke tests passed.");

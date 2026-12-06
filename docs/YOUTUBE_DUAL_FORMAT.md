@@ -1,0 +1,11 @@
+# YouTube dual format
+
+Reference: https://support.google.com/youtube/answer/2474026
+
+Per YouTube channel select Horizontal only (16:9), Vertical only (9:16), Automatic dual (one horizontal feed; YouTube creates the vertical layout) or Custom dual (two independently composed feeds to two distinct RTMP(S) keys of the same YouTube Studio event). Configure format before going live; YouTube does not support adding vertical format after the broadcast starts. Confirm actual account eligibility and layout settings in Live Control Room; horizontal-only requires vertical off there. Do not create two independent broadcasts and label them as linked dual streaming. Shared chat and watch URL for official dual format; vertical feed discovery is not guaranteed.
+
+Quick Stream defaults to suggesting automatic dual when desired and supported, since it adds no second local encoder. Studio allows independent portrait layout (crop, fit, stacked, game HUD and camera repositioning) with shared capture devices. Custom dual normally needs two encoder groups. Android relay receives one feed per compatible encoder group and remuxes to individual destinations without transcoding. Keep all publishing on selected streaming path; never silently fall back to game Ethernet. Preflight bandwidth and hardware encoder capacity; do not automatically switch format during an active event.
+
+Implementation status: AccountPlanner validates explicit aspect ratios, same-account custom pairs, broadcast-group references and distinct opaque stream-key references. These references do not prove provider-side pairing or key uniqueness; actual verification is a future integration requirement. Existing unspecified formats remain compatible. No actual credential store, YouTube setup automation, UI, capture or publisher yet. Manual YouTube Studio setup first; only automate via supported documented API capabilities after verification.
+
+Example: two channels using the same custom horizontal and vertical profiles can reuse two encoding groups, but four independent publishing connections consume four feed bitrates. Automatic dual on both channels can use one encoder group and two publishing connections. At 6 Mbps per feed, custom dual on one channel is 12 Mbps before audio/overhead, automatic dual is 6 Mbps.
