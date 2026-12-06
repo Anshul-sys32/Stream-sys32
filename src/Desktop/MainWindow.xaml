@@ -1,7 +1,7 @@
 <Window x:Class="StreamSys32.Desktop.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Stream-sys32 · Studio" Icon="Assets/stream-icon.ico" Width="1320" Height="840" MinWidth="1100" MinHeight="620"
+ Title="Stream-sys32 · Studio" Icon="Assets/stream-icon.ico" Width="1320" Height="840" MinWidth="1000" MinHeight="620"
  Background="#0D141E" Foreground="#EFF6FB" FontFamily="Segoe UI" FontSize="13" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <SolidColorBrush x:Key="CanvasBrush" Color="#0D141E"/>
@@ -176,7 +176,7 @@
    </StackPanel>
   </Grid>
   <Grid Grid.Row="1">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="420"/><ColumnDefinition Width="16"/><ColumnDefinition Width="300" MinWidth="280"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="550"/><ColumnDefinition Width="16"/><ColumnDefinition Width="300" MinWidth="280"/></Grid.ColumnDefinitions>
    <TabControl x:Name="Config" SelectedIndex="0" TabStripPlacement="Left">
     <TabItem Header="Network"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
      <StackPanel>
@@ -257,7 +257,47 @@
       </StackPanel></Border>
       <Expander Header="Capture engine and diagnostics"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Connect YouTube to manage broadcasts here, or enter another platform’s ingest server and stream key. Start with an unlisted test."/><Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,14,0,8">
+    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Configure where each video feed is sent. Use the YouTube page to connect a channel and create a broadcast."/><Expander Header="YouTube horizontal + vertical setup"><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></Expander>
+    <StackPanel x:Name="Destinations"/>
+    <Button HorizontalAlignment="Left" Content="+ Add account / feed" Click="AddDestination"/>
+    <Expander Header="Advanced destination settings"><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></Expander></StackPanel></Border></ScrollViewer></TabItem>
+    <TabItem Header="Recording"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Local recording"/><TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,16" Text="Save the horizontal feed to a new Matroska file."/><CheckBox x:Name="Record" Content="Record horizontal feed to MKV"/>
+    <DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="BrowseRecording"/><TextBox x:Name="RecordPath"/></DockPanel></StackPanel></Border></ScrollViewer></TabItem>
+    <TabItem Header="Settings"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="WORKSPACE"/>
+    <TextBlock Style="{StaticResource SectionTitle}" Text="Profiles and migration"/>
+    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Move supported settings between studios without copying secrets." Margin="0,0,0,14"/>
+    <Border Background="{StaticResource FieldBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
+     <StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Move from another studio"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Import only supported settings into Stream-sys32. No other studio application is needed." Margin="0,6,0,8"/>
+      <WrapPanel><Button Content="Import OBS profile" Click="ImportObsProfile"/><Button Content="Import Meld session" Click="ImportMeldSession"/></WrapPanel>
+     </StackPanel>
+    </Border>
+    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Stream-sys32 profiles" Margin="0,0,0,4"/><WrapPanel>
+     <Button Content="Import profile" Click="ImportProfile"/>
+     <Button Content="Export profile" Click="ExportProfile"/>
+     <Button Content="Check for updates" Click="CheckForUpdates"/>
+    </WrapPanel>
+    <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
+    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
+    <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
+    <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+     <TextBlock Style="{StaticResource SectionTitle}" Text="Scenes"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Switch the outgoing video without reconnecting your destinations." Margin="0,0,0,14"/>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Desktop"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Your normal desktop capture."/>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Break screen"/>
+      <CheckBox x:Name="EnableBreak" Content="Enable break screen for the next session" Margin="0,12,0,8"/>
+      <Border Background="{StaticResource CanvasBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,8"><StackPanel><TextBlock FontSize="22" FontWeight="SemiBold" Text="BE RIGHT BACK" HorizontalAlignment="Center" Margin="0,14,0,4"/><TextBlock Foreground="{StaticResource AccentBrush}" Text="Default scene preview" HorizontalAlignment="Center" Margin="0,0,0,14"/></StackPanel></Border>
+      <TextBlock x:Name="BreakImageLabel" Text="Built-in break screen" Foreground="{StaticResource MutedBrush}"/>
+      <WrapPanel><Button Content="Choose image" Click="ChooseBreakImage"/><Button Content="Use default" Click="ResetBreakImage"/></WrapPanel>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="PNG/JPEG, up to 20 MB. Image is fitted with padding in both orientations. Audio stays live. Not a privacy guarantee; desktop capture continues behind the scene." Margin="0,8,0,0"/>
+     </StackPanel></Border>
+    </StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="YouTube"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+     <TextBlock Style="{StaticResource SectionTitle}" Text="YouTube"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Connect a channel, choose an ingest stream and prepare your broadcast. Live controls and thumbnail upload stay on the right."/>
+<Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,14,0,8">
       <StackPanel>
        <TextBlock FontWeight="SemiBold" FontSize="17" Text="YouTube account"/>
        <TextBlock x:Name="YouTubeAccountStatus" Foreground="{StaticResource MutedBrush}" Text="Connect your channel through Google. No password or stream-key copy needed." Margin="0,6,0,8"/>
@@ -290,42 +330,8 @@
        </StackPanel></Expander>
       </StackPanel>
      </Border>
-     <Button Content="Open YouTube Live Control Room" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/><Expander Header="YouTube horizontal + vertical setup"><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></Expander>
-    <StackPanel x:Name="Destinations"/>
-    <Button HorizontalAlignment="Left" Content="+ Add account / feed" Click="AddDestination"/>
-    <Expander Header="Advanced destination settings"><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></Expander></StackPanel></Border></ScrollViewer></TabItem>
-    <TabItem Header="Recording"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Local recording"/><TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,16" Text="Save the horizontal feed to a new Matroska file."/><CheckBox x:Name="Record" Content="Record horizontal feed to MKV"/>
-    <DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="BrowseRecording"/><TextBox x:Name="RecordPath"/></DockPanel></StackPanel></Border></ScrollViewer></TabItem>
-    <TabItem Header="Settings"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="WORKSPACE"/>
-    <TextBlock Style="{StaticResource SectionTitle}" Text="Profiles and migration"/>
-    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Move supported settings between studios without copying secrets." Margin="0,0,0,14"/>
-    <Border Background="{StaticResource FieldBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
-     <StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Move from another studio"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Import only supported settings into Stream-sys32. No other studio application is needed." Margin="0,6,0,8"/>
-      <WrapPanel><Button Content="Import OBS profile" Click="ImportObsProfile"/><Button Content="Import Meld session" Click="ImportMeldSession"/></WrapPanel>
-     </StackPanel>
-    </Border>
-    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Stream-sys32 profiles" Margin="0,0,0,4"/><WrapPanel>
-     <Button Content="Import profile" Click="ImportProfile"/>
-     <Button Content="Export profile" Click="ExportProfile"/>
-     <Button Content="Check for updates" Click="CheckForUpdates"/>
-    </WrapPanel>
-    <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
-    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
-    <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
-    <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
-     <TextBlock Style="{StaticResource SectionTitle}" Text="Scenes"/>
-     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Switch the outgoing video without reconnecting your destinations." Margin="0,0,0,14"/>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
-      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Desktop"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Your normal desktop capture."/>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}"><StackPanel>
-      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Break screen"/>
-      <CheckBox x:Name="EnableBreak" Content="Enable break screen for the next session" Margin="0,12,0,8"/>
-      <Border Background="{StaticResource CanvasBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,8"><StackPanel><TextBlock FontSize="22" FontWeight="SemiBold" Text="BE RIGHT BACK" HorizontalAlignment="Center" Margin="0,14,0,4"/><TextBlock Foreground="{StaticResource AccentBrush}" Text="Default scene" HorizontalAlignment="Center" Margin="0,0,0,14"/></StackPanel></Border>
-      <TextBlock x:Name="BreakImageLabel" Text="Built-in break screen" Foreground="{StaticResource MutedBrush}"/>
-      <WrapPanel><Button Content="Choose image" Click="ChooseBreakImage"/><Button Content="Use default" Click="ResetBreakImage"/></WrapPanel>
-      <TextBlock Foreground="{StaticResource MutedBrush}" Text="PNG/JPEG, up to 20 MB. Image is fitted with padding in both orientations. Audio stays live. Not a privacy guarantee; desktop capture continues behind the scene." Margin="0,8,0,0"/>
-     </StackPanel></Border>
+
+     <Button Content="Open YouTube Studio" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/>
     </StackPanel></ScrollViewer></TabItem>
    </TabControl>
    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
