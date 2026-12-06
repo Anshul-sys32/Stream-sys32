@@ -235,6 +235,22 @@ public sealed class YouTubeOAuth : IDisposable
         using var doc=await Write("liveBroadcasts/transition?part=snippet,status,contentDetails&id="+Uri.EscapeDataString(id)+"&broadcastStatus="+state,null,ct);
         return Broadcast(doc.RootElement);
     }
+    public async Task SetThumbnail(string videoId,byte[] data,CancellationToken ct)
+    {
+        if(!Regex.IsMatch(videoId,@"\A[A-Za-z0-9_-]{1,128}\z")||data.Length is <8 or >2000000)
+            throw new ArgumentException("Choose a JPEG or PNG thumbnail smaller than 2 MB.");
+        string? mime=data.AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10})?"image/png":
+            data[0]==255&&data[1]==216&&data[2]==255?"image/jpeg":null;
+        if(mime==null)throw new ArgumentException("Only JPEG and PNG images are supported.");
+        var token=accessToken;
+        if(token==null||!IsConnected)throw new InvalidOperationException("Session expired. Sign in again.");
+        using var request=new HttpRequestMessage(HttpMethod.Post,"https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId="+Uri.EscapeDataString(videoId));
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        request.Content=new ByteArrayContent(data);
+        request.Content.Headers.ContentType=new MediaTypeHeaderValue(mime);
+        using var response=await Http.SendAsync(request,ct);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Thumbnail upload rejected (HTTP {(int)response.StatusCode}). Check custom thumbnail eligibility and permissions.");
+    }
     public async Task<string> ChannelTitle(CancellationToken ct)
     {
         using var doc=await Get("channels?part=snippet&mine=true&maxResults=50",ct);
