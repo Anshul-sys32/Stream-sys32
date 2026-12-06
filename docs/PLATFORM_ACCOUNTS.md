@@ -19,3 +19,11 @@ Repeat authorization for each channel, switching browser accounts if necessary. 
 Android relay: add the exact host displayed after import to Allowed publishing hosts. Twitch's global secure ingest is preconfigured in new installations, but Kick may return a channel-specific hostname. Do not use wildcard allowlists. Stop the relay before changing the allowlist, then restart and pair again. OAuth/API traffic is control-plane traffic from the PC; media routing is unchanged.
 
 Validate with real developer applications, private/test broadcasts where available, both direct and protected relay paths, canceled/denied consent, duplicate account import, and invalid endpoint responses. Build CI does not prove real OAuth or broadcast compatibility.
+
+## Official release configuration
+
+Windows builds read public GitHub Actions repository variables `TWITCH_CLIENT_ID`, `KICK_CLIENT_ID` and optional `KICK_OAUTH_BACKEND_URL`. Stable releases require both client IDs and validate the packaged resource. No shared Kick client secret is included in any client artifact.
+
+Register `http://localhost:53681/` for Twitch and `http://localhost:53682/` for Kick. The latter is also the official broker flow's redirect: the desktop receives the authorization code and exchanges it together with its PKCE verifier at the configured HTTPS Worker. The Worker supplies its server-side secret to the fixed Kick token endpoint, and returns only the short-lived access token. It never persists tokens or returns the secret. Do not register an HTTPS callback for this implementation.
+
+Deploy the Worker from main using the **Deploy Kick OAuth and chat worker** Actions workflow. Configure `CLOUDFLARE_API_TOKEN` and `KICK_CLIENT_SECRET` as repository secrets, and `CLOUDFLARE_ACCOUNT_ID` and `KICK_CLIENT_ID` as repository variables. After deploying, set `KICK_OAUTH_BACKEND_URL` to the HTTPS origin of that Worker (no /callback or /oauth/token suffix). Rebuild the desktop client. Apply Cloudflare rate limiting to /oauth/token before public operation. Kick's incoming chat receiver remains separately configured per the live monitor guide. Without a deployed broker origin the release supports only custom Kick developer app authorization, not official one-click Kick login.
