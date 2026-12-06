@@ -1,0 +1,210 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using StreamSys32.Studio;
+
+namespace StreamSys32.Desktop;
+
+public partial class MainWindow
+{
+    private bool desktopPreview,phonePreview;
+    private byte[]? lastPreview;
+    private readonly DispatcherTimer liveTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
+    private CancellationTokenSource? phoneControlStop;
+    private readonly Dictionary<string,LiveChatRoom> chatRooms=new();
+    private readonly Dictionary<string,Window> chatWindows=new();
+    private string remoteResult="";
+    private int remoteChatGeneration;
+    private bool phoneControlEnabled=true;
+    private void InitLiveControls()
+    {
+        liveTimer.Tick+=(_,_)=>RefreshLivePreview();
+        liveTimer.Start();
+    }
+    private void RefreshLivePreview()
+    {
+        var active=session;
+        active?.Preview.Enable(desktopPreview||phonePreview);
+        var bytes=desktopPreview?active?.Preview.Image:null;
+        if(!ReferenceEquals(bytes,lastPreview))
+        {
+            lastPreview=bytes;
+            try
+            {
+                if(bytes==null)LivePreviewImage.Source=null;
+                else
+                {
+                    using var ms=new MemoryStream(bytes);
+                    var bmp=new BitmapImage();bmp.BeginInit();bmp.CacheOption=BitmapCacheOption.OnLoad;bmp.StreamSource=ms;bmp.EndInit();bmp.Freeze();
+                    LivePreviewImage.Source=bmp;
+                }
+            }
+            catch{LivePreviewImage.Source=null;}
+        }
+        PreviewToggle.Content=desktopPreview?"Hide preview":"Show preview";
+        PreviewPanel.Visibility=desktopPreview?Visibility.Visible:Visibility.Collapsed;
+        PreviewStatus.Text=active==null?"Start capture to see the outgoing feed.":bytes==null?"Waiting for outgoing video…":"Local outgoing video · 2 fps";
+    }
+    private void TogglePreview(object sender,RoutedEventArgs e){desktopPreview=!desktopPreview;RefreshLivePreview();}
+    private void StartPhoneControls(RouteConfig route,bool publishing)
+    {
+        if(!publishing||route.Mode is not (RouteMode.Android or RouteMode.AndroidFanout))return;
+        phoneControlStop?.Cancel();
+        var stop=new CancellationTokenSource();phoneControlStop=stop;
+        _=RunPhoneControls(route,stop);
+    }
+    private async Task RunPhoneControls(RouteConfig route,CancellationTokenSource stop)
+    {
+        try
+        {
+            await PhoneLiveControl.Run(route,BuildPhoneSnapshot,HandlePhoneCommand,stop.Token);
+        }
+        catch when(stop.IsCancellationRequested){}
+        catch{if(phoneControlStop==stop)Log("Phone live controls disconnected; streaming is unaffected.");}
+        finally
+        {
+            if(phoneControlStop==stop){phoneControlStop=null;phonePreview=false;RefreshLivePreview();}
+            stop.Dispose();
+        }
+    }
+    private void StopPhoneControls()
+    {
+        var previous=phoneControlStop;phoneControlStop=null;previous?.Cancel();
+        phonePreview=false;remoteResult="";remoteChatGeneration++;RefreshLivePreview();
+    }
+    private PhoneLiveSnapshot BuildPhoneSnapshot()
+    {
+        var active=session;
+        var chats=chatRooms.Values.Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(20).ToArray())).ToArray();
+        var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
+        return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive,
+            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult);
+    }
+    private async Task HandlePhoneCommand(PhoneLiveCommand cmd)
+    {
+        if(session==null)return;
+        switch(cmd.Action)
+        {
+            case "preview":phonePreview=cmd.Enabled;RefreshLivePreview();break;
+            case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false);break;
+            case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true);break;
+            case "chat-open":
+                if(AvailableChatAccounts().FirstOrDefault(a=>a.Id==cmd.Account) is { } selected)OpenRoom(selected);
+                break;
+            case "chat-send":
+                if(cmd.Account!=null&&cmd.Text!=null&&chatRooms.TryGetValue(cmd.Account,out var room))
+                {
+                    // Do not block the preview/control heartbeat on a provider API request.
+                    int generation=remoteChatGeneration;
+                    _=SendFromPhone(room,cmd.Text,generation);
+                }
+                break;
+        }
+    }
+    private async Task SendFromPhone(LiveChatRoom room,string message,int generation)
+    {
+        try{await room.Send(message);if(generation==remoteChatGeneration)remoteResult=room.Label+": message sent.";}
+        catch{if(generation==remoteChatGeneration)remoteResult=room.Label+": message not confirmed. Check connection and permissions.";}
+    }
+    private sealed record ChatChoice(string Id,string Label,string Platform,Func<LiveChatRoom> Create)
+    {public override string ToString()=>Label;}
+    private IEnumerable<ChatChoice> AvailableChatAccounts()
+    {
+        if(youtube?.IsConnected==true&&YouTubeBroadcastList.SelectedItem is YouTubeBroadcast b)
+        {
+            var api=youtube;
+            yield return new("youtube:"+b.Id,"YouTube — "+b.Title,"YouTube",()=>LiveChatRoom.YouTube(api,b));
+        }
+        foreach(var entry in platformChatAccounts)
+        {
+            var account=entry.Value;
+            if(!importedPlatforms.TryGetValue(entry.Key,out var row)||!rows.Contains(row)||DateTimeOffset.UtcNow>=account.Expires)continue;
+            yield return new(account.Platform.ToLowerInvariant()+":"+account.Id,account.ToString(),account.Platform,()=>account.Platform=="Kick"?LiveChatRoom.Kick(account):LiveChatRoom.Twitch(account));
+        }
+    }
+    private LiveChatRoom OpenRoom(ChatChoice choice)
+    {
+        if(chatRooms.TryGetValue(choice.Id,out var existing))return existing;
+        var room=choice.Create();chatRooms.Add(choice.Id,room);return room;
+    }
+    private void RemoveChatRoom(string id)
+    {
+        if(chatWindows.Remove(id,out var window))window.Close();
+        if(chatRooms.Remove(id,out var room))room.Dispose();
+    }
+    private void CloseYouTubeChatRooms()
+    {
+        foreach(var id in chatRooms.Keys.Where(k=>k.StartsWith("youtube:",StringComparison.Ordinal)).ToArray())RemoveChatRoom(id);
+    }
+    private void CloseAllChatRooms()
+    {
+        foreach(var id in chatRooms.Keys.ToArray())RemoveChatRoom(id);
+        foreach(var account in platformChatAccounts.Values)account.Disconnect();
+        platformChatAccounts.Clear();
+    }
+    private void ShowComments(object sender,RoutedEventArgs e)
+    {
+        var choices=AvailableChatAccounts().ToArray();
+        if(choices.Length==0){MessageBox.Show(this,"Connect an account and select its YouTube broadcast if applicable.","Comments");return;}
+        var menu=new ContextMenu();
+        foreach(var choice in choices)
+        {
+            var item=new MenuItem{Header=choice.Label};item.Click+=(_,_)=>ShowChatWindow(choice);menu.Items.Add(item);
+        }
+        if(sender is Button button){button.ContextMenu=menu;menu.PlacementTarget=button;menu.IsOpen=true;}
+    }
+    private void ShowChatWindow(ChatChoice choice)
+    {
+        if(chatWindows.TryGetValue(choice.Id,out var existing)){if(existing.WindowState==WindowState.Minimized)existing.WindowState=WindowState.Normal;existing.Activate();return;}
+        var room=OpenRoom(choice);
+        var bg=(Brush)FindResource("CanvasBrush");var ink=(Brush)FindResource("InkBrush");
+        var muted=(Brush)FindResource("MutedBrush");var field=(Brush)FindResource("FieldBrush");
+        // A normal independent OS window (not owned/modal): drag to another monitor, snap, resize or minimize.
+        var window=new Window{Title=choice.Label+" · Comments",Width=420,Height=650,MinWidth=280,MinHeight=280,
+            Background=bg,Foreground=ink,ResizeMode=ResizeMode.CanResize,ShowInTaskbar=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        var root=new Grid{Margin=new Thickness(14)};
+        root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        var header=new StackPanel();
+        header.Children.Add(new TextBlock{Text=choice.Label,FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=ink,TextWrapping=TextWrapping.Wrap});
+        var status=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,10)};
+        header.Children.Add(status);root.Children.Add(header);
+        var list=new ListBox{Background=field,Foreground=ink,BorderThickness=new Thickness(0),Margin=new Thickness(0,0,0,10)};
+        var style=new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));
+        list.ItemContainerStyle=style;
+        var template=new DataTemplate();var text=new FrameworkElementFactory(typeof(TextBlock));
+        text.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());text.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);text.SetValue(TextBlock.MarginProperty,new Thickness(4));
+        template.VisualTree=text;list.ItemTemplate=template;
+        Grid.SetRow(list,1);root.Children.Add(list);
+        var bottom=new StackPanel();var row=new DockPanel();
+        var input=new TextBox{MaxLength=200,Background=field,Foreground=ink,Padding=new Thickness(8),MinHeight=38};
+        var send=new Button{Content="Send",Padding=new Thickness(12,8),Margin=new Thickness(6,0,0,0)};
+        DockPanel.SetDock(send,Dock.Right);row.Children.Add(send);row.Children.Add(input);bottom.Children.Add(row);
+        var result=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)};bottom.Children.Add(result);
+        Grid.SetRow(bottom,2);root.Children.Add(bottom);
+        string[] previous=Array.Empty<string>();bool sending=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
+        timer.Tick+=(_,_)=>{
+            status.Text=room.Status;send.IsEnabled=room.CanSend&&!sending;
+            var lines=room.Lines;
+            if(!previous.SequenceEqual(lines)){previous=lines;list.ItemsSource=lines;if(lines.Length>0)list.ScrollIntoView(lines[^1]);}
+        };
+        async Task Send()
+        {
+            if(sending||!room.CanSend)return;sending=true;send.IsEnabled=false;
+            try{await room.Send(input.Text);input.Clear();result.Text="Message sent.";}
+            catch{result.Text="Message not confirmed. Check connection, permissions and length.";}
+            finally{sending=false;}
+        }
+        send.Click+=async (_,_)=>await Send();
+        input.KeyDown+=async (_,args)=>{if(args.Key==System.Windows.Input.Key.Enter){args.Handled=true;await Send();}};
+        window.Content=root;chatWindows[choice.Id]=window;
+        window.Closed+=(_,_)=>{timer.Stop();chatWindows.Remove(choice.Id);};
+        timer.Start();window.Show();
+    }
+}
