@@ -27,3 +27,24 @@ try
 }
 catch (ArgumentException) { }
 Console.WriteLine("Studio model smoke tests passed.");
+
+var yt1 = new StreamingAccount(Guid.NewGuid(), "youtube", "channel-a", "Main", Guid.NewGuid());
+var yt2 = new StreamingAccount(Guid.NewGuid(), "youtube", "channel-b", "Gaming", Guid.NewGuid());
+var twitch = new StreamingAccount(Guid.NewGuid(), "twitch", "user-a", "Main", Guid.NewGuid());
+var registry = new[] { yt1, yt2, twitch };
+var accountBindings = new[] { new AccountDestination(a.Id, yt1.Id), new AccountDestination(b.Id, yt2.Id), new AccountDestination(c.Id, twitch.Id) };
+var accountPlan = AccountPlanner.Plan(project, registry, accountBindings);
+Check(accountPlan.Publishers.Count == 3 && accountPlan.Encoders.Count == 2, "Distinct accounts on one provider share compatible encoders.");
+try
+{
+    AccountPlanner.Plan(project, registry, new[] { accountBindings[0], accountBindings[1] with { AccountId = yt1.Id }, accountBindings[2] });
+    throw new Exception("Duplicate active account should be rejected.");
+}
+catch (ArgumentException) { }
+try
+{
+    AccountPlanner.Plan(project, registry, accountBindings.Take(1).ToArray());
+    throw new Exception("Missing enabled destination binding should be rejected.");
+}
+catch (ArgumentException) { }
+Console.WriteLine("Account planner smoke tests passed.");
