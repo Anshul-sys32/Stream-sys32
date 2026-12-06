@@ -18,7 +18,7 @@ public partial class MainWindow
         string? secret=kick?KickClientSecret.Password:null;
         using var cancel=new CancellationTokenSource();
         youtubeOperation=cancel;Config.IsEnabled=false;StartButton.IsEnabled=false;RenderYouTube();
-        PlatformCancel.IsEnabled=true;
+        PlatformCancel.IsEnabled=true;PlatformCancel.Visibility=Visibility.Visible;
         PlatformStatus.Text="Complete authorization in your browser.";
         try
         {
@@ -47,7 +47,7 @@ public partial class MainWindow
         catch{PlatformStatus.Text="Account import failed. Check the registered redirect URI, developer credentials and channel permissions.";}
         finally
         {
-            KickClientSecret.Clear();youtubeOperation=null;Config.IsEnabled=true;StartButton.IsEnabled=true;PlatformCancel.IsEnabled=false;RenderYouTube();
+            KickClientSecret.Clear();youtubeOperation=null;Config.IsEnabled=true;StartButton.IsEnabled=true;PlatformCancel.IsEnabled=false;PlatformCancel.Visibility=Visibility.Collapsed;RenderYouTube();
         }
     }
     private void RefreshPlatformAccounts()
