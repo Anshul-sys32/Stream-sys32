@@ -309,5 +309,10 @@ public partial class MainWindow : Window
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/Anshul-sys32") { UseShellExecute = true }); }
         catch { MessageBox.Show(this, "https://github.com/Anshul-sys32", "Developer GitHub profile"); }
     }
+    private void OpenSupportPage(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://support.anshulchauhan405405.workers.dev/") { UseShellExecute = true }); }
+        catch { MessageBox.Show(this, "https://support.anshulchauhan405405.workers.dev/", "Support the developer"); }
+    }
     private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; session?.Stop(); }
 }
