@@ -134,5 +134,54 @@ internal sealed class ObsCameraClient : IDisposable
         await Request("SetSourceFilterEnabled",new {sourceName=source,filterName=filter,filterEnabled=enabled});
         return await FilterEnabled(source,filter);
     }
+    public async Task<(string Current, string[] Scenes)> ProgramScenes()
+    {
+        var data = await Request("GetSceneList");
+        var scenes = data.GetProperty("scenes").EnumerateArray().Select(x=>x.GetProperty("sceneName").GetString()!)
+            .Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+        if (scenes.Length > 256) throw new IOException("Too many OBS scenes.");
+        return (data.GetProperty("currentProgramSceneName").GetString() ?? "", scenes);
+    }
+    public async Task<string> SwitchProgramScene(string scene)
+    {
+        await Request("SetCurrentProgramScene",new {sceneName=scene});
+        var state=await Request("GetCurrentProgramScene");
+        return state.GetProperty("currentProgramSceneName").GetString() ?? "";
+    }
+    public async Task<string[]> Inputs()
+    {
+        var data=await Request("GetInputList");
+        var names=data.GetProperty("inputs").EnumerateArray().Select(x=>x.GetProperty("inputName").GetString()!)
+            .Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length>256) throw new IOException("Too many OBS inputs.");
+        return names;
+    }
+    public async Task<(bool Muted,double Volume)> AudioState(string input)
+    {
+        var mute=await Request("GetInputMute",new {inputName=input});
+        var volume=await Request("GetInputVolume",new {inputName=input});
+        double multiplier=volume.GetProperty("inputVolumeMul").GetDouble();
+        if (!double.IsFinite(multiplier) || multiplier<0) throw new IOException("Invalid OBS volume.");
+        return (mute.GetProperty("inputMuted").GetBoolean(),multiplier);
+    }
+    public async Task SetAudioMuted(string input,bool muted)
+    {
+        await Request("SetInputMute",new {inputName=input,inputMuted=muted});
+    }
+    public async Task SetAudioVolume(string input,double multiplier)
+    {
+        if (!double.IsFinite(multiplier) || multiplier<0 || multiplier>1) throw new ArgumentException("Volume outside range.");
+        await Request("SetInputVolume",new {inputName=input,inputVolumeMul=multiplier});
+    }
+    public async Task<byte[]> ProgramSnapshot()
+    {
+        var current=await Request("GetCurrentProgramScene");
+        var name=current.GetProperty("currentProgramSceneName").GetString() ?? throw new IOException("No scene selected.");
+        var data=await Request("GetSourceScreenshot",new {sourceName=name,imageFormat="jpg",imageWidth=480,imageHeight=270,imageCompressionQuality=65});
+        var uri=data.GetProperty("imageData").GetString() ?? "";
+        const string prefix="data:image/jpeg;base64,";
+        if(!uri.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) || uri.Length>1_400_000) throw new IOException("Unexpected preview format.");
+        return Convert.FromBase64String(uri[prefix.Length..]);
+    }
     public void Dispose()=>socket.Dispose();
 }
