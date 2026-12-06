@@ -42,6 +42,8 @@ internal sealed class CameraEffects : IDisposable
             var metadata=inference.InputMetadata.Single();
             if(!metadata.Value.Dimensions.SequenceEqual(new[]{1,3,Size,Size}))throw new InvalidOperationException("Unexpected model input dimensions.");
             inputName=metadata.Key;
+            // Verify real inference and output shape before any webcam is opened.
+            BuildMask(new byte[Width*Height*3]);
         }
         catch {inference.Dispose();throw;}
     }
