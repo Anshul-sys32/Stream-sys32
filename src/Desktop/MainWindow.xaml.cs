@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LoadShortcutSettings();
+        LoadOfficialPlatformOAuth();
         InitLiveControls();
         LoadCaptureDisplays();
         CameraOptionsChanged(this,new RoutedEventArgs());
