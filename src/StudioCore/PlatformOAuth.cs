@@ -14,8 +14,12 @@ public sealed class PlatformAccount
     public string Name {get;}
     public string Server {get;}
     public string Key {get;}
-    internal PlatformAccount(string platform,string id,string name,string server,string key)
-    {Platform=platform;Id=id;Name=name;Server=server;Key=key;}
+    internal string? ChatToken {get;private set;}
+    public DateTimeOffset Expires {get;}
+    internal PlatformAccount(string platform,string id,string name,string server,string key,string token,int seconds)
+    {Platform=platform;Id=id;Name=name;Server=server;Key=key;ChatToken=token;Expires=DateTimeOffset.UtcNow.AddSeconds(seconds);}
+    public void Disconnect()=>ChatToken=null;
+    public string RequireChatToken()=>ChatToken!=null&&DateTimeOffset.UtcNow<Expires?ChatToken:throw new InvalidOperationException("Account authorization expired; reconnect before using chat.");
     public override string ToString()=>Platform+" — "+Name;
 }
 public static class PlatformOAuth
@@ -63,7 +67,7 @@ public static class PlatformOAuth
         {
             var parameters=new Dictionary<string,string>{
                 ["client_id"]=clientId,["redirect_uri"]=redirect,["response_type"]="code",["state"]=state,
-                ["scope"]=kick?"user:read channel:read streamkey:read":"channel:read:stream_key",
+                ["scope"]=kick?"user:read channel:read streamkey:read chat:write":"channel:read:stream_key chat:read chat:edit",
                 ["code_challenge"]=YouTubeOAuth.Challenge(verifier),["code_challenge_method"]="S256"
             };
             if(!kick)parameters["force_verify"]="true";
@@ -119,7 +123,8 @@ public static class PlatformOAuth
         }
         if(!SafeIngest(server,kick)||key.Length is <1 or >512||key.Any(c=>c<33||c>126)||id.Length==0||Clean(name).Length==0)
             throw new InvalidOperationException("No compatible secure ingest credentials were returned. Check creator access or use manual destination setup.");
-        // OAuth tokens are used only for this import; no refresh token or client secret is persisted.
-        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key);
+        // Keep the short-lived user token in memory for live chat; never persist it.
+        int seconds=json.RootElement.TryGetProperty("expires_in",out var expiry)&&expiry.TryGetInt32(out int ttl)?Math.Clamp(ttl,1,86400):3600;
+        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key,token,seconds);
     }
 }
