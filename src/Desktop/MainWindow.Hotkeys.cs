@@ -21,8 +21,8 @@ public partial class MainWindow
     {
         if (StopHotkeyEnabled.IsChecked != true || stopHotkeyRegistered) return;
         hotkeySource = PresentationSource.FromVisual(this) as HwndSource;
-        // Ctrl+Alt+Shift+F12; no hook, injection, game process access or polling.
-        if (hotkeySource is null || !RegisterHotKey(hotkeySource.Handle, StopHotkeyId, 0x4007, 0x7B))
+        // Ctrl+Alt+Shift+F11; no hook, injection, game process access or polling.
+        if (hotkeySource is null || !RegisterHotKey(hotkeySource.Handle, StopHotkeyId, 0x4007, 0x7A))
         {
             hotkeySource = null;
             Log("Emergency stop shortcut unavailable; use the Stop button.");
@@ -30,7 +30,7 @@ public partial class MainWindow
         }
         stopHotkeyRegistered = true;
         hotkeySource.AddHook(HandleSessionHotkey);
-        Log("Emergency stop shortcut enabled for this session: Ctrl+Alt+Shift+F12.");
+        Log("Emergency stop shortcut enabled for this session: Ctrl+Alt+Shift+F11.");
     }
     private void ReleaseSessionHotkey()
     {
