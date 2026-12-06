@@ -17,7 +17,7 @@ public partial class MainWindow
     {
         int bitrate=int.TryParse(Bitrate.Text,out var b)&&b is >=500 and <=25000?b:4500;
         int fps=Fps.SelectedIndex==0?30:60;
-        return new StreamingProfile(1,"obs",ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),Array.Empty<ProfileOutput>());
+        return new StreamingProfile(1,"desktop",ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),Array.Empty<ProfileOutput>());
     }
     private void ImportObsProfile(object sender,RoutedEventArgs e)
     {
@@ -42,14 +42,14 @@ public partial class MainWindow
         var picker=new OpenFileDialog {Title="Choose exported Meld session",Filter="Meld session (*.json)|*.json"};
         if(picker.ShowDialog(this)!=true) return;
         try { ShowMigration(ExternalProfile.Meld(ReadMigrationFile(picker.FileName),MigrationBaseline())); }
-        catch { MessageBox.Show(this,"This Meld export does not contain recognizable supported settings, or is too large. No changes were applied. Keep the original session in Meld; native scene rendering is not available yet.","Import Meld session"); }
+        catch { MessageBox.Show(this,"This Meld export does not contain recognizable supported settings, or is too large. No changes were applied. Only compatible native settings can be imported; scene rendering is not available yet.","Import Meld session"); }
     }
     private void ShowMigration(MigrationPlan plan)
     {
         var profile=plan.Profile;
         string summary=$"{plan.Source}\n\nPlanned video bitrate: {profile.BitrateKbps} kbps\nFrame rate: {profile.Fps} fps\nEncoder: {profile.Encoder}\nNew destination rows: {profile.Outputs.Count} (disabled until reviewed)\n\n";
         summary+=string.Join("\n\n",plan.Notes);
-        summary+="\n\nApply supported quality settings and append imported destinations? Existing destinations, credentials and network settings will remain unchanged.";
+        summary+="\n\nApply supported quality settings and append imported destinations? Stream-sys32 will capture independently. Existing destinations, credentials and network settings will remain unchanged.";
         if(MessageBox.Show(this,summary,"Review profile migration",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes) return;
         if(rows.Count+profile.Outputs.Count>16)
         {
