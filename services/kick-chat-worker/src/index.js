@@ -1,4 +1,4 @@
-// Deploy your own instance. OAuth tokens and stream keys never enter this worker.
+// Deploy your own instance. OAuth codes and tokens transit only the fixed HTTPS exchange; never persist or log them.
 const enc = new TextEncoder();
 const json = (v,status=200) => Response.json(v,{status,headers:{"Cache-Control":"no-store"}});
 let keyCache=null, keyExpires=0;
@@ -47,10 +47,32 @@ async function readerAuthorized(request,env){
   let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0;
 }
 function clean(v,n){return typeof v==="string"?v.replace(/[\x00-\x1f\x7f]/g,"").slice(0,n):"";}
+async function exchange(request,env){
+  const clientId=env.KICK_CLIENT_ID,secret=env.KICK_CLIENT_SECRET;
+  if(typeof clientId!=="string"||!clientId||typeof secret!=="string"||!secret)return json({error:"oauth unavailable"},503);
+  if(!(request.headers.get("Content-Type")||"").startsWith("application/x-www-form-urlencoded"))return json({error:"content type"},415);
+  const body=await readBounded(request,16384);
+  const fields=new URLSearchParams(new TextDecoder("utf-8",{fatal:true}).decode(body));
+  const keys=["client_id","redirect_uri","code","code_verifier","grant_type"];
+  if([...fields.keys()].length!==keys.length||keys.some(k=>fields.getAll(k).length!==1)||
+    fields.get("client_id")!==clientId||fields.get("redirect_uri")!=="http://localhost:53682/"||
+    fields.get("grant_type")!=="authorization_code"||!/^[-._~A-Za-z0-9]{43,128}$/.test(fields.get("code_verifier")||"")||
+    !/^[!-~]{1,4096}$/.test(fields.get("code")||""))return json({error:"invalid grant"},400);
+  fields.set("client_secret",secret);
+  const response=await fetch("https://id.kick.com/oauth/token",{method:"POST",redirect:"error",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},body:fields.toString()});
+  if(!response.ok)return json({error:"token exchange rejected"},response.status===429?429:400);
+  const result=JSON.parse(new TextDecoder().decode(await readBounded(response,65536)));
+  if(typeof result.access_token!=="string"||!/^[!-~]{16,8192}$/.test(result.access_token))return json({error:"invalid token response"},502);
+  // The desktop needs only the short-lived access token; discard refresh tokens.
+  const seconds=Number(result.expires_in);
+  return json({access_token:result.access_token,expires_in:Number.isSafeInteger(seconds)&&seconds>0?Math.min(seconds,86400):3600});
+}
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
     try{
+      if(request.method==="POST"&&url.pathname==="/oauth/token")return await exchange(request,env);
       if(request.method==="POST"&&url.pathname==="/webhook"){
         if(request.headers.get("Kick-Event-Type")!=="chat.message.sent"||request.headers.get("Kick-Event-Version")!=="1")return json({ok:true});
         const body=await readBounded(request,128*1024);
