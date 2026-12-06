@@ -370,19 +370,19 @@ class MainActivity : Activity() {
         val ip = manual.text.toString().trim().ifBlank {
             addresses.selectedItem?.toString()?.takeIf { it in localIps }.orEmpty()
         }
-        val parts = ip.split(".")
-        if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { c -> c !in '0'..'9' } || (it.toIntOrNull() ?: -1) !in 0..255 }) {
-            Toast.makeText(this, "Select a valid local IPv4 address or enter it in Settings.", Toast.LENGTH_LONG).show()
+        if (!RelayConfig.privateIpv4(ip)) {
+            Toast.makeText(this, "Select a private local IPv4 address or enter it in Settings.", Toast.LENGTH_LONG).show()
             return
         }
-        if (hosts.text.isBlank()) {
+        val allowed = RelayConfig.publishingHosts(hosts.text.toString())
+        if (allowed == null) {
             showPage(1)
-            hosts.error = "Enter at least one publishing hostname."
+            hosts.error = "Enter valid exact hostnames separated by spaces, without URLs, wildcards or ports."
             return
         }
         try {
             startForegroundService(Intent(this, RelayService::class.java)
-                .putExtra("address", ip).putExtra("hosts", hosts.text.toString()))
+                .putExtra("address", ip).putExtra("hosts", allowed.joinToString(" ")))
             requestedStartAt = android.os.SystemClock.elapsedRealtime()
             showPage(0)
         } catch (_: Exception) {
@@ -421,6 +421,9 @@ class MainActivity : Activity() {
         updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
         startButton.isEnabled = !active && !starting
         stopButton.isEnabled = active || starting
+        manual.isEnabled = !active && !starting
+        hosts.isEnabled = !active && !starting
+        addresses.isEnabled = !active && !starting && localIps.isNotEmpty()
         val pair = RelayService.pairing()
         if (pair.isBlank()) revealPairing = false
         // Allow normal dashboard screenshots, but protect revealed pairing secrets.
