@@ -1,0 +1,27 @@
+# Experimental MVP: build and test
+
+## Android Studio
+Open the repository's **android/** directory (not src/StudioCore). Use JDK 17, Android SDK 35 and Gradle 8.9. If your checkout has no wrapper JAR, select a local Gradle 8.9 distribution in Android Studio or run `gradle wrapper --gradle-version 8.9` from android/ with Gradle 8.9 installed. CI generates the official wrapper as a separate artifact. Run app on Android 8+; actual hotspot, cellular and background behavior is OEM-dependent.
+
+## Windows
+Install .NET 8 SDK and FFmpeg (Windows build with RTMP, FLV, gdigrab, desired encoders). From repo root:
+```powershell
+dotnet run --project src/Desktop/Desktop.csproj
+```
+A framework-dependent Windows build and Android debug APK are available from successful GitHub Actions runs. FFmpeg is not bundled. Use only trusted binaries. On the phone, start the relay, choose the local hotspot/LAN address, allow exact ingest hosts, then transfer the address, fingerprint and pairing token privately to the desktop. Select Wi-Fi (not gaming Ethernet) in the desktop app.
+
+## First test: OBS companion + phone
+1. Connect PC Ethernet to game internet and Wi-Fi to phone hotspot. Verify actual OS game route separately. Enable cellular data.
+2. Start Android relay. Select its local IP. Allow the platform's actual hostname. Keep phone paired credentials private.
+3. In desktop select Android single-feed mode, input phone details, add an authorized RTMPS test destination and key. Prefer an unlisted/private test broadcast. Select horizontal or vertical per row. Click Go Live / Record.
+4. In OBS set custom server `rtmp://127.0.0.1:19350/live`, stream key `input` for landscape. For a second portrait feed use port 19351 with an OBS vertical-output plugin or other separate local encoder. OBS owns the encoder settings; Stream-sys32 remuxes H.264/AAC without transcoding. Do not select HEVC or AV1 in this experimental relay.
+5. Confirm publishing status, actual platform ingest, and packet capture on both adapters. Disconnect Wi-Fi/cellular and verify publishing stops without falling back to Ethernet.
+
+Standalone desktop capture uses GDI via FFmpeg; optional DirectShow audio source, otherwise silence. Two formats share one capture process but need separate encoding. This is not yet the planned GPU-native compositor or application-specific audio mixer. Android compatibility tunnel is available for ingest servers not yet interoperable with the native RTMP publisher.
+
+## Limits
+- No automatic YouTube Studio event creation/OAuth. Configure official dual format in Live Control Room before publishing; automatic mode sends one horizontal feed, custom sends distinct linked keys.
+- Protected Windows connections use explicit IPv4 adapter binding. Direct dedicated mode requires explicit destination IPv4; Android resolves ingest hostnames on cellular. IPv6-only protected Windows paths are not implemented.
+- Pairing TLS certificate is pinned; stream keys are in memory only in the phone-side publisher mode. PC FFmpeg publishing modes expose keys to local process inspection; do not use on untrusted/shared PCs. Plain RTMP is opt-in and is not encrypted beyond relay.
+- No guaranteed gaming latency/FPS impact; validate on real hardware and network. Current GDI capture can be expensive. No anti-cheat injection.
+- No guaranteed reconnection, full scene editor, chat API, replay buffer, automated encoder adaptation, or installers yet. This is an experimental MVP, not a production release.
