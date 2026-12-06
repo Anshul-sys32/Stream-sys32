@@ -321,6 +321,7 @@ public partial class MainWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
+        RemoteCameraEffects? pendingPhoneEffects=null;
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
@@ -398,6 +399,8 @@ public partial class MainWindow : Window
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
             CameraEffect background=cameraDevice==null?CameraEffect.None:SelectedCameraEffect();
+            var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
+            bool usePhoneAI=RemoteCameraEffects.UsePhone(mode,targets.Count>0);
             if(cameraDevice!=null)
             {
                 string? cameraError=null;
@@ -405,7 +408,7 @@ public partial class MainWindow : Window
                     cameraError="Select a valid camera device in Scenes.";
                 else if(background!=CameraEffect.None)
                 {
-                    try {await Task.Run(()=>{using var model=new CameraEffects(CameraEffects.ModelPath);});}
+                    try {await Task.Run(()=>{if(usePhoneAI)CameraEffects.VerifiedModel(CameraEffects.ModelPath);else {using var model=new CameraEffects(CameraEffects.ModelPath);}});}
                     catch {cameraError="Install or reimport the verified PP-HumanSeg model in Scenes.";}
                 }
                 if(cameraError==null)
@@ -417,6 +420,16 @@ public partial class MainWindow : Window
                         if(probe.Code!=0)cameraError="Could not open selected camera. Check Windows permissions and close apps using the camera.";
                     }
                     catch {cameraError="Camera test failed or timed out.";}
+                }
+                if(cameraError==null&&background!=CameraEffect.None&&usePhoneAI)
+                {
+                    SessionStatus.Text="Preparing Android camera AI…";
+                    try
+                    {
+                        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                        pendingPhoneEffects=await RemoteCameraEffects.OpenAsync(route,background,(int)CameraBlurStrength.Value,timeout.Token);
+                    }
+                    catch {cameraError="Android camera AI unavailable. Update both apps, verify pairing and the installed model. No automatic PC AI fallback." ;}
                 }
                 if(cameraError!=null)
                 {
@@ -432,13 +445,13 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
                     throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects);
             captureProbeBusy=false;
-            var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
@@ -446,7 +459,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
