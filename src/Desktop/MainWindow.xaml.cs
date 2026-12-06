@@ -400,7 +400,7 @@ public partial class MainWindow : Window
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
             CameraEffect background=cameraDevice==null?CameraEffect.None:SelectedCameraEffect();
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
-            bool usePhoneAI=RemoteCameraEffects.UsePhone(mode,targets.Count>0);
+            bool usePhoneAI=RemoteCameraEffects.UsePhone(mode,targets.Count>0,ExperimentalCameraOffload.IsChecked==true);
             if(cameraDevice!=null)
             {
                 string? cameraError=null;
