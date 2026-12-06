@@ -8,6 +8,7 @@ namespace StreamSys32.Desktop;
 public partial class MainWindow
 {
     private readonly Dictionary<(string Platform,string Id),DestinationRow> importedPlatforms=new();
+    private readonly Dictionary<(string Platform,string Id),PlatformAccount> platformChatAccounts=new();
     private async void ConnectTwitch(object sender,RoutedEventArgs e)=>await ConnectPlatform(false);
     private async void ConnectKick(object sender,RoutedEventArgs e)=>await ConnectPlatform(true);
     private void CancelPlatformLogin(object sender,RoutedEventArgs e)=>youtubeOperation?.Cancel();
@@ -37,6 +38,8 @@ public partial class MainWindow
                 importedPlatforms[identity]=row;
                 PlatformStatus.Text=account+" authorized and imported. Review and enable its destination.";
             }
+            if(platformChatAccounts.Remove(identity,out var previous)){previous.Disconnect();RemoveChatRoom(account.Platform.ToLowerInvariant()+":"+account.Id);}
+            platformChatAccounts[identity]=account;
             RefreshPlatformAccounts();
             PlatformStatus.Text+=" Phone relay: allow "+new Uri(account.Server).IdnHost+" on Android before starting.";
         }
@@ -53,7 +56,7 @@ public partial class MainWindow
     private void RefreshPlatformAccounts()
     {
         foreach(var identity in importedPlatforms.Keys.ToArray())
-            if(!rows.Contains(importedPlatforms[identity]))importedPlatforms.Remove(identity);
+            if(!rows.Contains(importedPlatforms[identity])){importedPlatforms.Remove(identity);if(platformChatAccounts.Remove(identity,out var previous))previous.Disconnect();RemoveChatRoom(identity.Platform.ToLowerInvariant()+":"+identity.Id);}
         PlatformAccounts.ItemsSource=importedPlatforms.Select(p=>new PlatformRow(p.Key.Platform,p.Key.Id,p.Value.Label.Text)).ToArray();
     }
     private sealed record PlatformRow(string Platform,string Id,string Label)
@@ -65,6 +68,8 @@ public partial class MainWindow
         if(session!=null||youtubeOperation!=null||PlatformAccounts.SelectedItem is not PlatformRow selected)return;
         if(importedPlatforms.Remove((selected.Platform,selected.Id),out var row))
         {row.Key.Clear();row.Enabled.IsChecked=false;}
+        if(platformChatAccounts.Remove((selected.Platform,selected.Id),out var account))account.Disconnect();
+        RemoveChatRoom(selected.Platform.ToLowerInvariant()+":"+selected.Id);
         RefreshPlatformAccounts();
         PlatformStatus.Text="Imported key cleared from memory. Revoke application access in your platform settings if desired; separately saved vault keys are not deleted.";
     }
