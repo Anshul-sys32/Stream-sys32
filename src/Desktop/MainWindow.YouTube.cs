@@ -22,6 +22,9 @@ public partial class MainWindow
         YouTubeDisconnect.IsEnabled=!busy&&youtube!=null;
         YouTubeCancel.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         YouTubeConnectedPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        YouTubeBroadcastControls.IsEnabled=connected&&!busy;
+        YouTubeLivePanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        YouTubeLivePanel.IsEnabled=connected&&!busy;
         YouTubeRefresh.IsEnabled=connected&&!busy;
         YouTubeStreams.IsEnabled=connected&&!busy;
         YouTubeUseStream.IsEnabled=connected&&!busy&&YouTubeStreams.SelectedItem is YouTubeStream;
@@ -77,6 +80,7 @@ public partial class MainWindow
             youtubeChannel=await youtube.ChannelTitle(cancel.Token);
             YouTubeAccountStatus.Text="Connected · "+youtubeChannel;
             await LoadYouTubeStreams(cancel.Token);
+            await LoadBroadcasts(cancel.Token);
         }
         catch(OperationCanceledException)
         { ClearYouTubeSession(); YouTubeAccountStatus.Text="Sign-in canceled or expired. Try again."; }
@@ -93,7 +97,7 @@ public partial class MainWindow
         var streams=await youtube.Streams(ct);
         YouTubeStreams.ItemsSource=streams;
         YouTubeStreams.SelectedIndex=-1;
-        YouTubeStreamStatus.Text=streams.Count==0?"No compatible existing RTMPS streams. Create a stream in YouTube Studio.":"Select a stream. Only existing YouTube RTMPS endpoints are listed.";
+        YouTubeStreamStatus.Text=streams.Count==0?"No compatible existing RTMPS streams. A stream key must be configured first.":"Select a stream. Only existing YouTube RTMPS endpoints are listed.";
     }
     private async void RefreshYouTubeStreams(object sender,RoutedEventArgs e)
     {
@@ -113,7 +117,7 @@ public partial class MainWindow
         if(YouTubeUseStream==null||YouTubeStreamStatus==null||YouTubeStreams==null)return;
         YouTubeUseStream.IsEnabled=youtube?.IsConnected==true&&youtubeOperation==null&&YouTubeStreams.SelectedItem is YouTubeStream;
         if(YouTubeStreams.SelectedItem is YouTubeStream stream)
-            YouTubeStreamStatus.Text="Ingest status: "+stream.Status+". Review the intended broadcast in YouTube Studio.";
+            YouTubeStreamStatus.Text="Ingest status: "+stream.Status+". Use the broadcast controls below.";
     }
     private void UseYouTubeStream(object sender,RoutedEventArgs e)
     {
@@ -134,12 +138,61 @@ public partial class MainWindow
     {
         youtube?.Dispose();youtube=null;youtubeChannel="";
         foreach(var row in youtubeRows){row.Key.Clear();row.Enabled.IsChecked=false;}
-        youtubeRows.Clear();YouTubeStreams.ItemsSource=null;
+        youtubeRows.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;
     }
     private void DisconnectYouTube(object sender,RoutedEventArgs e)
     {
         if(youtubeOperation!=null||session!=null)return;
         ClearYouTubeSession();YouTubeAccountStatus.Text="Disconnected. Imported keys cleared from destination rows. Revoke access in Google account settings if desired.";RenderYouTube();
+    }
+    private async Task LoadBroadcasts(CancellationToken ct)
+    {
+        if(youtube==null)return;
+        var selected=(YouTubeBroadcastList.SelectedItem as YouTubeBroadcast)?.Id;
+        var broadcasts=await youtube.Broadcasts(ct);
+        YouTubeBroadcastList.ItemsSource=broadcasts;
+        YouTubeBroadcastList.SelectedItem=broadcasts.FirstOrDefault(b=>b.Id==selected);
+    }
+    private async Task BroadcastOperation(Func<YouTubeOAuth,CancellationToken,Task> action)
+    {
+        if(youtube?.IsConnected!=true||youtubeOperation!=null)return;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        youtubeOperation=cancel;RenderYouTube();StartButton.IsEnabled=false;
+        try {await action(youtube,cancel.Token);}
+        catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";}
+        catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;}
+        catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";}
+        finally {youtubeOperation=null;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy;RenderYouTube();}
+    }
+    private async void RefreshBroadcasts(object sender,RoutedEventArgs e)
+        =>await BroadcastOperation(async (_,ct)=>{await LoadBroadcasts(ct);YouTubeBroadcastStatus.Text="Broadcasts refreshed.";});
+    private async void CreateYouTubeBroadcast(object sender,RoutedEventArgs e)
+    {
+        if(session!=null)return;
+        if(YouTubeStreams.SelectedItem is not YouTubeStream stream||string.IsNullOrWhiteSpace(YouTubeBroadcastTitle.Text)||YouTubeAudience.SelectedIndex<0)
+        {YouTubeBroadcastStatus.Text="Select an ingest stream, enter a title and choose the audience.";return;}
+        var privacy=(YouTubePrivacy.SelectedItem as ComboBoxItem)?.Content?.ToString()??"unlisted";
+        var title=YouTubeBroadcastTitle.Text.Trim();
+        var kids=YouTubeAudience.SelectedIndex==1;
+        await BroadcastOperation(async (api,ct)=>{
+            var b=await api.CreateBroadcast(title,privacy,stream.Id,kids,ct);
+            YouTubeBroadcastStatus.Text="Created and bound. Add the ingest destination, enable it, then start streaming.";
+            await LoadBroadcasts(ct);
+            YouTubeBroadcastList.SelectedItem=(YouTubeBroadcastList.ItemsSource as IEnumerable<YouTubeBroadcast>)?.FirstOrDefault(x=>x.Id==b.Id);
+        });
+    }
+    private async void GoLiveYouTube(object sender,RoutedEventArgs e)=>await TransitionYouTube("live");
+    private async void EndYouTubeBroadcast(object sender,RoutedEventArgs e)=>await TransitionYouTube("complete");
+    private async Task TransitionYouTube(string state)
+    {
+        if(YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)return;
+        if(state=="live"&&session==null){YouTubeBroadcastStatus.Text="Start the local streaming session and wait for YouTube ingest first.";return;}
+        if(MessageBox.Show(this,(state=="live"?"Go live with ":"End permanently: ")+b.Title+"?","YouTube broadcast",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        await BroadcastOperation(async (api,ct)=>{
+            var result=await api.Transition(b.Id,state,ct);
+            YouTubeBroadcastStatus.Text="YouTube status: "+result.Status+".";
+            await LoadBroadcasts(ct);
+        });
     }
     private void CancelYouTube(object sender,RoutedEventArgs e)=>youtubeOperation?.Cancel();
     private void OpenGoogleCloud(object sender,RoutedEventArgs e)=>OpenFixedUrl("https://console.cloud.google.com/apis/credentials");
