@@ -48,10 +48,13 @@ internal sealed class StreamingSession
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
         finally {sceneGate.Release();}
     }
+    public StreamPreview Preview {get;}
+    private Feed? previewFeed;
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
+        Preview=new StreamPreview(config.Ffmpeg);
         Completion = RunAsync();
     }
     public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
@@ -107,7 +110,7 @@ internal sealed class StreamingSession
                 var listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start(1);
                 var feed = new Feed(vertical, listener, sinks);
-                feeds.Add(feed); jobs.Add(DistributeAsync(feed, ct));
+                feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
             if (string.IsNullOrWhiteSpace(config.AudioDevice))
@@ -209,6 +212,7 @@ internal sealed class StreamingSession
         finally
         {
             lifetime.Cancel();
+            Preview.Dispose();
             effectListener?.Stop();
             config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
@@ -228,12 +232,13 @@ internal sealed class StreamingSession
             using var client = await feed.Listener.AcceptTcpClientAsync(ct);
             feed.Listener.Stop();
             var input = client.GetStream();
-            if (feed.Sinks.Any(s => s.Reconnect))
+            if (ReferenceEquals(feed,previewFeed)||feed.Sinks.Any(s => s.Reconnect))
             {
                 var flv = await FlvStream.OpenAsync(input, ct);
                 foreach (var sink in feed.Sinks.Where(s => !s.Reconnect)) OfferBytes(sink, flv.Header);
                 while (!ct.IsCancellationRequested && await flv.ReadAsync(ct) is { } packet)
                 {
+                    if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)
                     {
                         if (!sink.Reconnect) { OfferBytes(sink, packet.Raw); continue; }
