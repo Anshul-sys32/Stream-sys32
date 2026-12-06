@@ -18,6 +18,12 @@
   <Target Name="RequireGoogleOAuthResource" BeforeTargets="PrepareForBuild" Condition="'$(GoogleOAuthConfigPath)' != ''">
     <Error Condition="!Exists('$(GoogleOAuthConfigPath)')" Text="The generated Google desktop OAuth configuration is missing." />
   </Target>
+  <ItemGroup Condition="'$(PlatformOAuthConfigPath)' != ''">
+    <EmbeddedResource Include="$(PlatformOAuthConfigPath)" LogicalName="StreamSys32.PlatformOAuth.json" />
+  </ItemGroup>
+  <Target Name="RequirePlatformOAuthResource" BeforeTargets="PrepareForBuild" Condition="'$(PlatformOAuthConfigPath)' != ''">
+    <Error Condition="!Exists('$(PlatformOAuthConfigPath)')" Text="Generated public OAuth configuration missing." />
+  </Target>
   <ItemGroup>
     <Resource Include="Assets/stream-icon.png" />
     <Resource Include="Assets/stream-icon.ico" />
