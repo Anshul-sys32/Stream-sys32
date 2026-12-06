@@ -24,7 +24,7 @@ public partial class MainWindow
 
     private async Task<bool> VerifyPhonePairingAsync(bool requireCellular=false)
     {
-        if (pairingBusy || session is not null || captureProbeBusy) return false;
+        if (pairingBusy || session is not null || captureProbeBusy || youtubeOperation!=null) return false;
         if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
         {
             PairingSummary.Text="Select the PC's private Wi-Fi or USB streaming adapter first.";
@@ -86,7 +86,7 @@ public partial class MainWindow
 
     private async void ShowPairingQr(object sender, RoutedEventArgs e)
     {
-        if (session is not null || pairingBusy) return;
+        if (session is not null || pairingBusy || youtubeOperation!=null) return;
         if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
         {
             MessageBox.Show(this, "Select your private IPv4 streaming adapter (the phone hotspot or shared Wi-Fi) first.", "Pair phone");

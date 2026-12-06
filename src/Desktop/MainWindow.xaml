@@ -257,7 +257,29 @@
       </StackPanel></Border>
       <Expander Header="Capture engine and diagnostics"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Create your broadcast on the streaming platform, then enter its ingest server and stream key below. Start with an unlisted test."/><Button Content="Open YouTube Live Control Room" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/><Expander Header="YouTube horizontal + vertical setup"><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></Expander>
+    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Create your broadcast on the streaming platform, then enter its ingest server and stream key below. Start with an unlisted test."/><Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,14,0,8">
+      <StackPanel>
+       <TextBlock FontWeight="SemiBold" FontSize="17" Text="YouTube account"/>
+       <TextBlock x:Name="YouTubeAccountStatus" Foreground="{StaticResource MutedBrush}" Text="Connect your channel through Google. No password or stream-key copy needed." Margin="0,6,0,8"/>
+       <WrapPanel>
+        <Button x:Name="YouTubeSignIn" Content="Sign in with Google" Click="ConnectYouTube" Background="{StaticResource AccentBrush}" Foreground="{StaticResource CanvasBrush}" BorderBrush="{StaticResource AccentBrush}"/>
+        <Button x:Name="YouTubeDisconnect" Content="Disconnect" Click="DisconnectYouTube" IsEnabled="False"/>
+        <Button x:Name="YouTubeCancel" Content="Cancel sign-in" Click="CancelYouTube" Visibility="Collapsed"/>
+       </WrapPanel>
+       <StackPanel x:Name="YouTubeConnectedPanel" Visibility="Collapsed">
+        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
+        <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
+        <TextBlock x:Name="YouTubeStreamStatus" Foreground="{StaticResource MutedBrush}"/>
+        <WrapPanel><Button x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
+       </StackPanel>
+       <Expander Header="Google OAuth setup and privacy"><StackPanel>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="First sign-in requires a Google Cloud Desktop OAuth client JSON. Read-only YouTube access. Tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault. No automatic broadcast creation or publication."/>
+        <Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
+        <Button Content="Manage Google account access" Click="OpenGoogleAccess" HorizontalAlignment="Left"/>
+       </StackPanel></Expander>
+      </StackPanel>
+     </Border>
+     <Button Content="Open YouTube Live Control Room" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/><Expander Header="YouTube horizontal + vertical setup"><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></Expander>
     <StackPanel x:Name="Destinations"/>
     <Button HorizontalAlignment="Left" Content="+ Add account / feed" Click="AddDestination"/>
     <Expander Header="Advanced destination settings"><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></Expander></StackPanel></Border></ScrollViewer></TabItem>

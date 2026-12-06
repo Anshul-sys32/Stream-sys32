@@ -41,6 +41,8 @@ public partial class MainWindow : Window
         NetworkChanged(this, null);
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
+            youtubeOperation?.Cancel();
+            if(session==null) { youtube?.Dispose(); }
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
             session.Stop();
@@ -306,7 +308,7 @@ public partial class MainWindow : Window
     }
     private async void StartClick(object sender, RoutedEventArgs e)
     {
-        if (session != null || pairingBusy || captureProbeBusy) return;
+        if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };

@@ -245,3 +245,18 @@ Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
 
 Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");
 Check(RelayTls.Options(System.Net.IPAddress.Loopback).EnabledSslProtocols==System.Security.Authentication.SslProtocols.Tls12,"Consistent relay TLS protocol.");
+
+Check(YouTubeOAuth.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")=="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","OAuth RFC 7636 S256 test vector.");
+var oauthCallback=YouTubeOAuth.ParseCallback("/?state=test&code=abc%2Bdef","test");
+Check(oauthCallback.ValidState&&oauthCallback.Code=="abc+def"&&!oauthCallback.Error,"OAuth validates state and decodes authorization code.");
+Check(!YouTubeOAuth.ParseCallback("/?code=x&state=bad","test").ValidState,"OAuth rejects invalid state.");
+Check(!YouTubeOAuth.ParseCallback("/?state=test&state=bad&code=x","test").ValidState,"OAuth rejects duplicate state.");
+Check(!YouTubeOAuth.ParseCallback("/evil?state=test&code=x","test").ValidState,"OAuth rejects other callback path.");
+Check(YouTubeOAuth.ParseCallback("/?state=test&error=access_denied","test").Error,"OAuth recognizes denied consent.");
+var oauthConfig=YouTubeClientConfig.Parse("""{"installed":{"client_id":"test.apps.googleusercontent.com","client_secret":"test-secret","token_uri":"https://evil.example/token"}}""");
+Check(oauthConfig.ClientId=="test.apps.googleusercontent.com","OAuth accepts desktop client configuration; endpoints are fixed.");
+Reject(()=>YouTubeClientConfig.Parse("""{"web":{"client_id":"test.apps.googleusercontent.com"}}"""));
+Check(YouTubeOAuth.SafeIngest("rtmps://a.rtmps.youtube.com/live2"),"OAuth allows clean YouTube RTMPS endpoint.");
+foreach(var bad in new[]{"rtmp://a.rtmps.youtube.com/live2","rtmps://a.rtmps.youtube.com.evil.example/live2","rtmps://a.rtmps.youtube.com/live2/secret","rtmps://a.rtmps.youtube.com/live2?key=secret","rtmps://a.rtmps.youtube.com:1935/live2"})
+    Check(!YouTubeOAuth.SafeIngest(bad),"OAuth rejects unsafe ingest endpoint.");
+Console.WriteLine("YouTube OAuth PKCE, callback and ingest validation passed.");

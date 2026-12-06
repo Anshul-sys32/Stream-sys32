@@ -65,7 +65,7 @@ public partial class MainWindow
 
     private async void TestCaptureEngine(object sender,RoutedEventArgs e)
     {
-        if(captureProbeBusy||pairingBusy||session is not null) return;
+        if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         EngineStatus.Text="Testing capture engine…";
         try { await CheckEncoderAsync(); }
@@ -74,7 +74,7 @@ public partial class MainWindow
 
     private async void DetectAudioDevices(object sender,RoutedEventArgs e)
     {
-        if(captureProbeBusy||pairingBusy||session is not null) return;
+        if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         AudioDetectionStatus.Text="Searching for DirectShow audio inputs…";
         try
