@@ -2,112 +2,467 @@ package io.sys32.stream
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.*
-import android.graphics.Color
-import android.content.ClipData
-import android.content.ClipboardManager
-import java.net.NetworkInterface
 import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.Collections
+import kotlin.math.max
 
+/**
+ * Native relay console. The foreground service owns the network session;
+ * navigation and activity recreation never start or stop it.
+ */
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var status: TextView
-    private lateinit var addresses: Spinner
-    private lateinit var hosts: EditText
+    private val bg = Color.rgb(13, 20, 30)
+    private val surface = Color.rgb(22, 32, 45)
+    private val field = Color.rgb(13, 24, 36)
+    private val border = Color.rgb(44, 60, 77)
+    private val ink = Color.rgb(239, 246, 251)
+    private val muted = Color.rgb(163, 181, 198)
+    private val accent = Color.rgb(94, 234, 212)
+    private val warning = Color.rgb(253, 203, 110)
+    private lateinit var statusTitle: TextView
+    private lateinit var statusDetail: TextView
+    private lateinit var connections: TextView
+    private lateinit var uploaded: TextView
     private lateinit var pairingDetails: TextView
+    private lateinit var pairingToggle: Button
+    private lateinit var copyButton: Button
+    private lateinit var startButton: Button
+    private lateinit var stopButton: Button
+    private lateinit var addresses: Spinner
+    private lateinit var addressHint: TextView
+    private lateinit var manual: EditText
+    private lateinit var hosts: EditText
+    private lateinit var overview: ScrollView
+    private lateinit var settings: ScrollView
+    private lateinit var overviewTab: Button
+    private lateinit var settingsTab: Button
+    private var selectedPage = 0
     private var revealPairing = false
+    private var requestedStartAt = 0L
+    private var localIps = emptyList<String>()
+    private val defaultHosts = "a.rtmp.youtube.com a.rtmps.youtube.com b.rtmp.youtube.com b.rtmps.youtube.com live.twitch.tv"
+
     private val refresh = object : Runnable {
         override fun run() {
-            status.text = RelayService.snapshot()
-            pairingDetails.text = if (revealPairing) RelayService.pairing() else "Pairing credentials hidden"
+            updateDashboard()
             handler.postDelayed(this, 1000)
         }
     }
 
+    private fun dp(n: Int): Int = (n * resources.displayMetrics.density + .5f).toInt()
+    private fun shape(color: Int, radius: Int = 16, stroke: Int? = null) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            stroke?.let { setStroke(dp(1), it) }
+        }
+    private fun ripple(color: Int, radius: Int = 12, stroke: Int? = null) =
+        RippleDrawable(ColorStateList.valueOf(0x227FFFFF), shape(color, radius, stroke), shape(Color.WHITE, radius))
+    private fun vertical() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun horizontal() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private fun LinearLayout.block(view: View, top: Int = 0) {
+        addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
+    }
+    private fun LinearLayout.weighted(view: View, left: Int = 0) {
+        addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(left) })
+    }
+    private fun text(value: String, size: Float = 14f, color: Int = ink, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+    private fun heading(value: String) = text(value, 17f, ink, true)
+    private fun caption(value: String) = text(value, 13f, muted)
+    private fun card() = vertical().apply {
+        background = shape(surface, 20, border)
+        setPadding(dp(18), dp(18), dp(18), dp(18))
+    }
+    private fun button(value: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
+        text = value
+        isAllCaps = false
+        textSize = 14f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(muted, if (primary) bg else ink)
+        ))
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        backgroundTintList = null
+        stateListAnimator = null
+        background = RippleDrawable(
+            ColorStateList.valueOf(0x227FFFFF),
+            android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(-android.R.attr.state_enabled), shape(field, 12, border))
+                addState(intArrayOf(), shape(if (primary) accent else field, 12, if (primary) null else border))
+            },
+            shape(Color.WHITE, 12)
+        )
+        setOnClickListener { action() }
+    }
+    private fun input(hintText: String, multi: Boolean = false) = EditText(this).apply {
+        hint = hintText
+        textSize = 15f
+        setTextColor(ink)
+        setHintTextColor(muted)
+        background = shape(field, 12, border)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        minHeight = dp(50)
+        if (multi) {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+        } else {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+    private fun scroll(content: LinearLayout) = ScrollView(this).apply {
+        isFillViewport = true
+        clipToPadding = false
+        isVerticalScrollBarEnabled = false
+        addView(content, ViewGroup.LayoutParams(-1, -2))
+    }
+    private fun page() = vertical().apply {
+        setPadding(dp(20), dp(12), dp(20), dp(20))
+        isFocusableInTouchMode = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Pairing tokens grant access to the relay: do not expose them in screenshots
+        // or recents. The user can explicitly copy them from the pairing card.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        val root = vertical().apply { setBackgroundColor(bg) }
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, ime.bottom))
+                insets
+            }
+        }
+
+        val header = vertical().apply { setPadding(dp(20), dp(14), dp(20), dp(8)) }
+        val brand = horizontal()
+        val mark = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_stream_launcher)
+            contentDescription = null
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        brand.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val name = vertical().apply {
+            block(text("Stream-sys32", 23f, ink, true))
+            block(text("CELLULAR RELAY", 11f, accent, true), 2)
+        }
+        brand.addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+        header.block(brand)
+        val tabs = horizontal().apply {
+            background = shape(surface, 14, border)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        overviewTab = button("Overview") { showPage(0) }
+        settingsTab = button("Settings") { showPage(1) }
+        tabs.weighted(overviewTab)
+        tabs.weighted(settingsTab, 4)
+        header.block(tabs, 18)
+        root.block(header)
+
+        val home = page()
+        val statusCard = card()
+        statusCard.block(text("RELAY STATUS", 11f, accent, true))
+        statusTitle = text("Stopped", 24f, ink, true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        statusCard.block(statusTitle, 8)
+        statusDetail = caption("Start a relay to share your cellular connection.")
+        statusCard.block(statusDetail, 5)
+        val metrics = horizontal()
+        fun metric(label: String, value: TextView): LinearLayout = vertical().apply {
+            background = shape(field, 12, border)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            block(caption(label))
+            block(value, 5)
+        }
+        connections = text("0", 23f, ink, true)
+        uploaded = text("0 MiB", 23f, ink, true)
+        metrics.weighted(metric("Connections", connections))
+        metrics.weighted(metric("Uploaded", uploaded), 10)
+        statusCard.block(metrics, 16)
+        home.block(statusCard)
+        val network = card()
+        network.block(heading("Phone connection"))
+        network.block(caption("Connect your PC to this phone's hotspot or Wi-Fi. Keep Ethernet for gaming."), 6)
+        network.block(text("Local IPv4 address", 13f, ink, true), 16)
+        addresses = Spinner(this).apply {
+            background = shape(field, 12, border)
+            setPadding(dp(12), 0, dp(12), 0)
+            minimumHeight = dp(50)
+            setPopupBackgroundDrawable(shape(surface, 12, border))
+            contentDescription = "Phone local IPv4 address"
+        }
+        network.block(addresses, 8)
+        addressHint = caption("")
+        network.block(addressHint, 6)
+        network.block(button("Refresh addresses") { reloadAddresses() }, 10)
+        home.block(network, 14)
+
+        val pairing = card()
+        pairing.block(heading("Pair your PC"))
+        pairing.block(caption("Use the address, fingerprint and token in the desktop app. Keep these credentials private."), 6)
+        pairingDetails = text("Start the relay to generate credentials.", 13f, muted).apply {
+            background = shape(field, 12, border)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            typeface = Typeface.MONOSPACE
+            // Disable selection to avoid unmarked clipboard copies of secret tokens.
+            setTextIsSelectable(false)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        pairing.block(pairingDetails, 12)
+        val pairActions = horizontal()
+        pairingToggle = button("Show details") {
+            revealPairing = !revealPairing
+            updateDashboard()
+        }
+        copyButton = button("Copy pairing") { copyPairing() }
+        pairActions.weighted(pairingToggle)
+        pairActions.weighted(copyButton, 8)
+        pairing.block(pairActions, 10)
+        home.block(pairing, 14)
+        home.block(caption("Cellular data charges may apply. Only approved publishing hosts are reachable through the relay."), 14)
+        overview = scroll(home)
+
+        val preferences = page()
+        preferences.block(text("Relay settings", 23f, ink, true))
+        preferences.block(caption("Configure the connection before starting a relay."), 4)
+        val addressCard = card()
+        addressCard.block(heading("Manual address"))
+        addressCard.block(caption("Optional. Enter the phone's hotspot IPv4 address if it isn't detected automatically."), 6)
+        manual = input("192.168.x.x").apply { contentDescription = "Manual phone IPv4 address" }
+        addressCard.block(manual, 12)
+        preferences.block(addressCard, 16)
+        val hostsCard = card()
+        hostsCard.block(heading("Allowed publishing hosts"))
+        hostsCard.block(caption("Exact hostnames only, separated by spaces. This allowlist limits which servers the relay can reach."), 6)
+        hosts = input("Publishing hostnames", true).apply {
+            setText(defaultHosts)
+            contentDescription = "Allowed publishing hostnames"
+        }
+        hostsCard.block(hosts, 12)
+        preferences.block(hostsCard, 14)
+        val about = card()
+        about.block(heading("About Stream-sys32"))
+        about.block(caption("Developed by Anshul Chauhan"), 5)
+        about.block(button("Developer · GitHub") { openLink("https://github.com/Anshul-sys32") }, 12)
+        about.block(button("Buy me a coffee") { openLink("https://support.anshulchauhan405405.workers.dev/") }, 8)
+        preferences.block(about, 14)
+        settings = scroll(preferences)
+
+        val pages = FrameLayout(this)
+        pages.addView(overview, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(settings, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        val footer = vertical().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setBackgroundColor(bg)
+        }
+        val actions = horizontal()
+        startButton = button("Start relay", true) { startRelay() }
+        stopButton = button("Stop relay") {
+            revealPairing = false
+            requestedStartAt = 0
+            stopService(Intent(this, RelayService::class.java))
+            updateDashboard()
+        }
+        actions.weighted(startButton)
+        actions.weighted(stopButton, 10)
+        footer.block(actions)
+        root.block(footer)
+        setContentView(root)
+        root.requestApplyInsets()
+        manual.setText(savedInstanceState?.getString("manual").orEmpty())
+        hosts.setText(savedInstanceState?.getString("hosts") ?: defaultHosts)
+        reloadAddresses(savedInstanceState?.getString("selectedAddress"))
+        showPage(savedInstanceState?.getInt("page", 0) ?: 0)
+        updateDashboard()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 40)
-            setBackgroundColor(Color.rgb(20, 25, 34))
-        }
-        fun label(text: String, size: Float = 15f) = TextView(this).apply {
-            this.text = text; textSize = size; setTextColor(Color.WHITE); setPadding(0, 12, 0, 12)
-        }.also { page.addView(it) }
-        fun button(text: String, action: () -> Unit) = Button(this).apply {
-            this.text = text; setOnClickListener { action() }
-        }.also { page.addView(it) }
-        label("Stream-sys32", 30f)
-        label("Cellular relay", 21f)
-        label("Connect your PC to this phone's hotspot or local Wi-Fi. Keep Ethernet for gaming. Select the phone's local IPv4 address below.")
-        addresses = Spinner(this)
-        page.addView(addresses, ViewGroup.LayoutParams(-1, -2))
-        fun reload() {
-            val ips = runCatching {
-                Collections.list(NetworkInterface.getNetworkInterfaces()).flatMap { nic ->
-                    if (!nic.isUp || nic.isLoopback) emptyList() else Collections.list(nic.inetAddresses)
-                        .filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }
-                        .map { it.hostAddress!! }
-                }.distinct()
-            }.getOrDefault(emptyList())
-            addresses.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ips)
-        }
-        button("Refresh local addresses") { reload() }
-        reload()
-        label("Manual phone IPv4 address (optional, if hotspot address is not listed)")
-        val manual = EditText(this).apply {
-            setSingleLine(true); hint = "192.168.x.x"; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
-            inputType = android.text.InputType.TYPE_CLASS_PHONE
-        }
-        page.addView(manual, ViewGroup.LayoutParams(-1,-2))
-        label("Allowed publishing hosts (exact hostnames, separated by spaces)")
-        hosts = EditText(this).apply {
-            setText("a.rtmp.youtube.com a.rtmps.youtube.com b.rtmp.youtube.com b.rtmps.youtube.com live.twitch.tv")
-            setSingleLine(false); setTextColor(Color.WHITE); textSize = 14f
-        }
-        page.addView(hosts, ViewGroup.LayoutParams(-1, -2))
-        button("Start relay") {
-            val ip = manual.text.toString().trim().ifBlank { addresses.selectedItem?.toString().orEmpty() }
-                .takeIf { it.matches(Regex("[0-9.]{7,15}")) }
-            if (ip == null || hosts.text.isBlank()) {
-                Toast.makeText(this, "Select a local address and allowed hosts.", Toast.LENGTH_LONG).show()
-            } else {
-                startForegroundService(Intent(this, RelayService::class.java).putExtra("address", ip).putExtra("hosts", hosts.text.toString()))
-            }
-        }
-        button("Stop relay") { stopService(Intent(this, RelayService::class.java)) }
-        status = label(RelayService.snapshot(), 14f).apply { setTextIsSelectable(true) }
-        pairingDetails = label("Pairing credentials hidden", 14f).apply { setTextIsSelectable(true) }
-        button("Show / hide pairing details") {
-            revealPairing = !revealPairing
-            pairingDetails.text = if (revealPairing) RelayService.pairing() else "Pairing credentials hidden"
-        }
-        button("Copy pairing details") {
-            val value = RelayService.pairing()
-            if (value.isBlank()) Toast.makeText(this, "Start relay first", Toast.LENGTH_SHORT).show()
-            else {
-                val clip = ClipData.newPlainText("Stream-sys32 pairing (secret)", value)
-                if (Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-            }
-        }
-        label("Pairing credentials authorize streaming through this phone. Share them only with your PC. Cellular data charges may apply.")
-        label("About · Developed by Anshul Chauhan", 14f)
-        button("GitHub · Anshul-sys32") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Anshul-sys32"))) }
-                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "GitHub: https://github.com/Anshul-sys32", Toast.LENGTH_LONG).show() } }
-        button("Buy me a coffee") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://support.anshulchauhan405405.workers.dev/"))) }
-                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "Support: https://support.anshulchauhan405405.workers.dev/", Toast.LENGTH_LONG).show() } }
-        setContentView(ScrollView(this).apply { addView(page) })
     }
-    override fun onStart() { super.onStart(); handler.post(refresh) }
-    override fun onStop() { handler.removeCallbacks(refresh); super.onStop() }
+
+    private fun showPage(index: Int) {
+        selectedPage = if (index == 1) 1 else 0
+        revealPairing = false
+        overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
+        settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
+        listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
+            val selected = i == selectedPage
+            view.isSelected = selected
+            view.background = ripple(if (selected) accent else surface, 10)
+            view.setTextColor(if (selected) bg else muted)
+        }
+        currentFocus?.clearFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(overview.windowToken, 0)
+        updateDashboard()
+    }
+
+    private fun reloadAddresses(preferred: String? = addresses.selectedItem?.toString()) {
+        localIps = runCatching {
+            Collections.list(NetworkInterface.getNetworkInterfaces()).flatMap { nic ->
+                if (!nic.isUp || nic.isLoopback) emptyList() else Collections.list(nic.inetAddresses)
+                    .filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }
+                    .mapNotNull { it.hostAddress }
+            }.distinct()
+        }.getOrDefault(emptyList())
+        val values = localIps.ifEmpty { listOf("No local address detected") }
+        addresses.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, values) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                text(getItem(position).orEmpty() + "  ▾", 15f, ink).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(48)
+                }
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                text(getItem(position).orEmpty(), 15f, ink).apply {
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                    minHeight = dp(48)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundColor(surface)
+                }
+        }
+        addresses.isEnabled = localIps.isNotEmpty()
+        localIps.indexOf(preferred).takeIf { it >= 0 }?.let { addresses.setSelection(it) }
+        addressHint.text = if (localIps.isEmpty()) "No address found. Enable your hotspot or enter a manual address in Settings."
+            else "Select the address your PC can reach. Manual address in Settings takes priority."
+    }
+
+    private fun startRelay() {
+        val ip = manual.text.toString().trim().ifBlank {
+            addresses.selectedItem?.toString()?.takeIf { it in localIps }.orEmpty()
+        }
+        val parts = ip.split(".")
+        if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { c -> c !in '0'..'9' } || (it.toIntOrNull() ?: -1) !in 0..255 }) {
+            Toast.makeText(this, "Select a valid local IPv4 address or enter it in Settings.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (hosts.text.isBlank()) {
+            showPage(1)
+            hosts.error = "Enter at least one publishing hostname."
+            return
+        }
+        try {
+            startForegroundService(Intent(this, RelayService::class.java)
+                .putExtra("address", ip).putExtra("hosts", hosts.text.toString()))
+            requestedStartAt = android.os.SystemClock.elapsedRealtime()
+            showPage(0)
+        } catch (_: Exception) {
+            requestedStartAt = 0
+            Toast.makeText(this, "Could not start relay. Check your settings.", Toast.LENGTH_LONG).show()
+        }
+        updateDashboard()
+    }
+
+    private fun updateDashboard() {
+        val lines = RelayService.snapshot().lines()
+        val state = lines.firstOrNull().orEmpty()
+        val active = state.startsWith("Starting") || state.startsWith("Listening") ||
+            state.startsWith("Ready") || state.startsWith("Waiting")
+        if (active) requestedStartAt = 0
+        val starting = requestedStartAt != 0L && android.os.SystemClock.elapsedRealtime() - requestedStartAt < 3000
+        if (!starting) requestedStartAt = 0
+        val ready = state.startsWith("Ready") || state.contains("cellular ready")
+        val waiting = state.startsWith("Waiting") || state.contains("waiting for cellular")
+        val problem = state.contains("failed", true) || state.startsWith("Could not") || state.startsWith("Stopped:")
+        val title = when {
+            starting || state.startsWith("Starting") -> "Starting relay"
+            ready -> "Relay ready"
+            waiting -> "Waiting for cellular"
+            active -> "Relay active"
+            problem -> "Relay stopped"
+            else -> "Relay offline"
+        }
+        if (statusTitle.text.toString() != title) statusTitle.text = title
+        statusTitle.setTextColor(if (ready) accent else if (waiting || problem) warning else ink)
+        statusDetail.text = if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else state
+        connections.text = lines.getOrNull(1)?.substringAfter(": ") ?: "0"
+        uploaded.text = lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB"
+        startButton.isEnabled = !active && !starting
+        stopButton.isEnabled = active || starting
+        val pair = RelayService.pairing()
+        if (pair.isBlank()) revealPairing = false
+        pairingDetails.text = when {
+            pair.isBlank() -> "Start the relay to generate credentials."
+            revealPairing -> pair
+            else -> "Credentials hidden • ready to copy"
+        }
+        pairingToggle.text = if (revealPairing) "Hide details" else "Show details"
+        pairingToggle.isEnabled = pair.isNotBlank()
+        copyButton.isEnabled = pair.isNotBlank()
+    }
+
+    private fun copyPairing() {
+        val value = RelayService.pairing()
+        if (value.isBlank()) return
+        val clip = ClipData.newPlainText("Stream-sys32 pairing (secret)", value)
+        if (Build.VERSION.SDK_INT >= 33)
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Pairing details copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openLink(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, url, Toast.LENGTH_LONG).show() }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("page", selectedPage)
+        outState.putString("manual", manual.text.toString())
+        outState.putString("hosts", hosts.text.toString())
+        outState.putString("selectedAddress", addresses.selectedItem?.toString())
+        super.onSaveInstanceState(outState)
+    }
+    override fun onStart() {
+        super.onStart()
+        handler.removeCallbacks(refresh)
+        handler.post(refresh)
+    }
+    override fun onStop() {
+        handler.removeCallbacks(refresh)
+        revealPairing = false
+        updateDashboard()
+        super.onStop()
+    }
 }
