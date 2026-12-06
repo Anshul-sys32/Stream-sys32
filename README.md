@@ -2,7 +2,7 @@
 
 Game first. Stream everywhere.
 
-Experimental native Windows and Android streaming toolkit for competitive gamers. Use OBS as a companion or capture the Windows desktop, distribute H.264/AAC streams across multiple accounts, and keep stream traffic on a selected Windows interface or a paired Android phone's cellular network.
+Experimental native Windows and Android streaming toolkit for competitive gamers. Capture the Windows desktop independently (OBS and Meld are offline profile-import sources only), distribute H.264/AAC streams across multiple accounts, and keep stream traffic on a selected Windows interface or a paired Android phone's cellular network.
 
 - Android Studio project: [android/](android/)
 - Windows desktop: [src/Desktop/](src/Desktop/)

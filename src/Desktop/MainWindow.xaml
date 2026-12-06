@@ -239,7 +239,7 @@
       <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Desktop capture"/>
        <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,6,0,12" Text="Captures the Windows desktop using GDI. Your entire captured desktop may be visible; close sensitive windows before going live."/>
-       <ComboBox x:Name="CaptureMode" SelectedIndex="1" Visibility="Collapsed" IsTabStop="False"><ComboBoxItem Content="Legacy external feed"/><ComboBoxItem Content="Desktop capture"/></ComboBox>
+       
        <TextBlock Text="Audio input (optional)"/>
        <DockPanel><Button DockPanel.Dock="Right" Content="Detect devices" Click="DetectAudioDevices" Margin="8,6,0,14"/><ComboBox x:Name="AudioChoices" SelectionChanged="AudioChoiceChanged"/></DockPanel>
        <TextBlock x:Name="AudioDetectionStatus" Text="No audio selected · silence" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10"/>
@@ -285,73 +285,6 @@
      <Border Style="{StaticResource Card}" Margin="0,0,0,12">
       <StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel>
      </Border>
-     <StackPanel Visibility="Collapsed" IsEnabled="False">
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
-      <TextBlock Style="{StaticResource Eyebrow}" Text="OBS COMPANION"/>
-      <Expander Header="OBS connection">
-       <StackPanel>
-        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Local WebSocket · password stays in memory."/>
-        <TextBlock Text="Port" Margin="0,8,0,0"/><TextBox x:Name="ObsPort" Text="4455"/>
-        <TextBlock Text="Password"/><PasswordBox x:Name="ObsPassword"/>
-       </StackPanel>
-      </Expander>
-      <Expander Header="Camera and background blur">
-      <StackPanel x:Name="CameraControls" Margin="0,4,0,8">
-    <WrapPanel>
-     <Button x:Name="CameraToggle" Content="Hide camera" IsEnabled="False" Click="ToggleCamera"/>
-     <Button x:Name="BlurToggle" Content="Background blur: off" IsEnabled="False" Click="ToggleBlur"/>
-     <Button Content="Refresh camera state" Click="RefreshCamera"/>
-    </WrapPanel>
-    <TextBlock x:Name="CameraStatus" Text="Camera controls: not connected to OBS" Foreground="#9FB1C4"/>
-    <Button Content="Load camera sources" Click="LoadCameras" HorizontalAlignment="Left"/>
-      <TextBlock Text="Camera placement"/>
-      <ComboBox x:Name="CameraSource" SelectionChanged="CameraSelected"/>
-      <TextBlock Text="Background-blur filter (configured in OBS)"/>
-      <ComboBox x:Name="BlurFilter" SelectionChanged="FilterSelected"/>
-      <TextBlock Text="Hiding video does not mute audio." Foreground="#9FB1C4"/>
-
-
-   </StackPanel>
-      </Expander>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
-      <StackPanel>
-       <TextBlock Style="{StaticResource Eyebrow}" Text="OBS STUDIO"/>
-       <Expander Header="Scenes, audio and preview" Foreground="White">
-        <StackPanel x:Name="StudioControls" Margin="0,10,0,0">
-         <TextBlock Foreground="{StaticResource MutedBrush}" Text="Uses the local OBS connection above. No additional encoder or continuous preview."/>
-         <Button Content="Load studio controls" Click="LoadStudio"/>
-         <TextBlock Text="Program scene"/>
-         <ComboBox x:Name="ProgramScene" SelectionChanged="StudioSelectionChanged"/>
-         <WrapPanel>
-          <Button x:Name="SwitchSceneButton" Content="Switch scene" IsEnabled="False" Click="SwitchProgram"/>
-          <Button Content="Refresh snapshot" Click="SnapshotProgram"/>
-         </WrapPanel>
-         <Image x:Name="ProgramPreview" MaxHeight="170" Stretch="Uniform" Margin="0,6,0,10"/>
-         <TextBlock Text="Audio input"/>
-         <ComboBox x:Name="AudioInput" SelectionChanged="StudioSelectionChanged"/>
-         <WrapPanel>
-          <Button x:Name="ReadAudioButton" Content="Read state" IsEnabled="False" Click="ReadAudio"/>
-          <Button x:Name="AudioMuteButton" Content="Mute / unmute" IsEnabled="False" Click="ToggleAudio"/>
-         </WrapPanel>
-         <TextBlock Text="Volume multiplier (0–100%)"/>
-         <Slider x:Name="AudioVolumeSlider" Minimum="0" Maximum="100" Value="100" IsEnabled="False" TickFrequency="5" Margin="0,6,0,6"/>
-         <Button x:Name="ApplyAudioButton" Content="Apply volume" IsEnabled="False" Click="ApplyAudio"/>
-         <Button Content="Read OBS performance" Click="ReadPerformance"/>
-         <TextBlock Text="Replay buffer (OBS configured output)" FontWeight="SemiBold" Margin="0,10,0,4"/>
-         <Button Content="Refresh replay state" Click="ReadReplay"/>
-         <WrapPanel>
-          <Button x:Name="ReplayStartButton" Content="Start" IsEnabled="False" Click="StartReplay"/>
-          <Button x:Name="ReplayStopButton" Content="Stop" IsEnabled="False" Click="StopReplay"/>
-          <Button x:Name="ReplaySaveButton" Content="Save replay" IsEnabled="False" Click="SaveReplay"/>
-         </WrapPanel>
-         <TextBlock x:Name="ReplayStatus" Text="Replay state not loaded." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-         <TextBlock x:Name="StudioStatus" Text="Not loaded" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
-        </StackPanel>
-       </Expander>
-      </StackPanel>
-     </Border>
-     </StackPanel>
      <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><Expander Header="Event log"><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></Expander></StackPanel></Border>
     </StackPanel>
    </ScrollViewer>

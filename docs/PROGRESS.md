@@ -85,6 +85,6 @@ Resume from these concrete gaps rather than assuming a production release.
 
 ## Standalone-first revision
 
-- Standalone GDI desktop capture is now the only exposed capture path. Legacy OBS control code is retained internally but not exposed in the active UI. OBS/Meld are offline import sources only; both migration plans target native desktop capture. Native profiles normalize legacy external capture mode on import.
+- Standalone GDI desktop capture is now the only exposed capture path. Legacy OBS WebSocket controls and external RTMP capture runtime are removed; original implementation remains in Git history. OBS/Meld are offline import sources only; both migration plans target native desktop capture. Native profiles normalize legacy external capture mode on import.
 - Added FFmpeg executable discovery, one-frame encoder preflight, DirectShow audio device detection and explicit first-stream guide. FFmpeg is still a separately installed engine; no OBS/Meld installation required. Native scene compositor, BRB screen, thumbnail/API editing, audio mixing and game-only capture are pending.
 - Added SS32/CHECK/1 to authenticate a running phone relay without starting publishing, dedicated manual Pair / verify phone, distinct cellular status and stage-specific QR diagnostics. PC QR listener is TCP 9444 on selected private adapter, manual verification uses outbound TCP 9443. Real hotspot/firewall and Android key handling must still be tested on hardware; original failure root cause has not been confirmed.

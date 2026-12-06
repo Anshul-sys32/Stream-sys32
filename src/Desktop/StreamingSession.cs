@@ -7,7 +7,7 @@ using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, bool Obs, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -75,32 +75,20 @@ internal sealed class StreamingSession
                 var feed = new Feed(vertical, listener, sinks);
                 feeds.Add(feed); jobs.Add(DistributeAsync(feed, ct));
             }
-            if (config.Obs)
-            {
-                foreach (var feed in feeds)
-                {
-                    var input = feed.Vertical ? 19351 : 19350;
-                    status($"Awaiting OBS {(feed.Vertical ? "vertical" : "horizontal")} on localhost:{input}/live/input");
-                    capture.Add(CaptureAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-rtmp_listen","1","-i",$"rtmp://127.0.0.1:{input}/live/input","-map","0:v:0","-map","0:a:0?","-c","copy","-f","flv",FeedUrl(feed)}, ct));
-                }
-            }
+            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
+            if (string.IsNullOrWhiteSpace(config.AudioDevice))
+                args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
+                args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
+            foreach (var feed in feeds)
             {
-                var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
-                if (string.IsNullOrWhiteSpace(config.AudioDevice))
-                    args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
-                else
-                    args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
-                foreach (var feed in feeds)
-                {
-                    int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                    args.AddRange(new[] {"-map","0:v:0","-map","1:a:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
-                        "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
-                        "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
-                        "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
-                }
-                capture.Add(CaptureAsync(args, ct));
+                int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
+                args.AddRange(new[] {"-map","0:v:0","-map","1:a:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+                    "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
+                    "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
+                    "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
             }
+            capture.Add(CaptureAsync(args, ct));
             await Task.WhenAll(capture);
         }
         catch (Exception) when (ct.IsCancellationRequested) {}

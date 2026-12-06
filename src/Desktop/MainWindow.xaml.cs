@@ -238,7 +238,6 @@ public partial class MainWindow : Window
             if(new FileInfo(picker.FileName).Length>1_048_576) throw new ArgumentException();
             var profile=ProfileCodec.Decode(File.ReadAllText(picker.FileName));
             if(MessageBox.Show(this,"Replace current capture settings and destination rows? Existing session keys will be cleared. Network and FFmpeg paths are not imported.","Import profile",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            CaptureMode.SelectedIndex=1;
             for(int i=0;i<Encoder.Items.Count;i++) if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
@@ -250,31 +249,6 @@ public partial class MainWindow : Window
             Log("Profile imported. Enter stream keys before starting.");
         }
         catch { MessageBox.Show(this,"Invalid, oversized or unsupported profile.","Import profile",MessageBoxButton.OK,MessageBoxImage.Warning); }
-    }
-    private void InspectObs(object sender,RoutedEventArgs e)
-    {
-        var picker=new OpenFileDialog { Filter="OBS scene collection (*.json)|*.json" };
-        if(picker.ShowDialog(this)!=true) return;
-        try
-        {
-            if(new FileInfo(picker.FileName).Length>8_388_608) throw new ArgumentException();
-            using var doc=JsonDocument.Parse(File.ReadAllText(picker.FileName),new JsonDocumentOptions {MaxDepth=32});
-            if(!doc.RootElement.TryGetProperty("sources",out var sources) || sources.ValueKind!=JsonValueKind.Array) throw new ArgumentException();
-            var names=new List<string>(); int count=0;
-            foreach(var source in sources.EnumerateArray())
-            {
-                count++;
-                if(source.TryGetProperty("id",out var id) && id.ValueKind==JsonValueKind.String && id.GetString()=="scene" &&
-                    source.TryGetProperty("name",out var name) && name.ValueKind==JsonValueKind.String && names.Count<40)
-                {
-                    var value=name.GetString()??"";
-                    names.Add(new string(value.Where(c=>!char.IsControl(c)).Take(100).ToArray()));
-                }
-            }
-            MessageBox.Show(this,$"Found {names.Count} named scenes (up to 40 shown) and {count} source entries.\n\n"+string.Join("\n",names)+
-                "\n\nRead-only inspection. Use OBS companion mode to preserve existing scenes and plugins.","OBS scene inspection");
-        }
-        catch { MessageBox.Show(this,"Could not read the OBS scene collection.","OBS scene inspection",MessageBoxButton.OK,MessageBoxImage.Warning); }
     }
     private void BrowseRecording(object sender, RoutedEventArgs e)
     {
@@ -397,7 +371,7 @@ public partial class MainWindow : Window
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
-            var capture = new CaptureConfig(EnginePath(),false,ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
             captureProbeBusy=false;
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
