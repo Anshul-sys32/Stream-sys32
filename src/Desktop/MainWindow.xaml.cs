@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LoadShortcutSettings();
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
         LoadAdapters();
@@ -394,21 +395,30 @@ public partial class MainWindow : Window
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
-            if(EnableBreak.IsChecked==true)
+            string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
+            if(cameraDevice!=null&&(cameraDevice.Length==0||cameraDevice.Length>256||cameraDevice.Any(char.IsControl)))
+                throw new ArgumentException("Select a valid camera device in Scenes.");
+            if(EnableBreak.IsChecked==true||cameraDevice!=null)
             {
                 using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},sceneTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
-                    throw new ArgumentException("Break screens need an FFmpeg build with the zmq video filter. Use a compatible full build or disable break screens.");
+                    throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage());
+            if(cameraDevice!=null)
+            {
+                using var cameraTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var probe=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","video="+cameraDevice,"-frames:v","1","-an","-f","null","-"},cameraTimeout.Token);
+                if(probe.Code!=0)throw new ArgumentException("Could not open selected camera. Check Windows permissions and close apps using the camera.");
+            }
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice);
             captureProbeBusy=false;
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
-            breakActive=false; RenderSceneControls();
+            breakActive=false; cameraActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             await active.Completion;
