@@ -162,9 +162,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        // Pairing tokens grant access to the relay: do not expose them in screenshots
-        // or recents. The user can explicitly copy them from the pairing card.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
@@ -228,7 +225,7 @@ class MainActivity : Activity() {
         network.block(heading("Phone connection"))
         network.block(caption("Connect your PC to this phone's hotspot or Wi-Fi. Keep Ethernet for gaming."), 6)
         network.block(text("Local IPv4 address", 13f, ink, true), 16)
-        addresses = Spinner(this).apply {
+        addresses = Spinner(this, Spinner.MODE_DROPDOWN).apply {
             background = shape(field, 12, border)
             setPadding(dp(12), 0, dp(12), 0)
             minimumHeight = dp(50)
@@ -364,7 +361,7 @@ class MainActivity : Activity() {
                 }
         }
         addresses.isEnabled = localIps.isNotEmpty()
-        localIps.indexOf(preferred).takeIf { it >= 0 }?.let { addresses.setSelection(it) }
+        preferred?.let { localIps.indexOf(it) }?.takeIf { it >= 0 }?.let { addresses.setSelection(it) }
         addressHint.text = if (localIps.isEmpty()) "No address found. Enable your hotspot or enter a manual address in Settings."
             else "Select the address your PC can reach. Manual address in Settings takes priority."
     }
@@ -416,19 +413,26 @@ class MainActivity : Activity() {
         }
         if (statusTitle.text.toString() != title) statusTitle.text = title
         statusTitle.setTextColor(if (ready) accent else if (waiting || problem) warning else ink)
-        statusDetail.text = if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else state
-        connections.text = lines.getOrNull(1)?.substringAfter(": ") ?: "0"
-        uploaded.text = lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB"
+        fun updateText(view: TextView, value: String) {
+            if (view.text.toString() != value) view.text = value
+        }
+        updateText(statusDetail, if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else state)
+        updateText(connections, lines.getOrNull(1)?.substringAfter(": ") ?: "0")
+        updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
         startButton.isEnabled = !active && !starting
         stopButton.isEnabled = active || starting
         val pair = RelayService.pairing()
         if (pair.isBlank()) revealPairing = false
-        pairingDetails.text = when {
+        // Allow normal dashboard screenshots, but protect revealed pairing secrets.
+        if (revealPairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        updateText(pairingDetails, when {
             pair.isBlank() -> "Start the relay to generate credentials."
             revealPairing -> pair
             else -> "Credentials hidden • ready to copy"
-        }
-        pairingToggle.text = if (revealPairing) "Hide details" else "Show details"
+        })
+        if (!revealPairing && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        updateText(pairingToggle, if (revealPairing) "Hide details" else "Show details")
         pairingToggle.isEnabled = pair.isNotBlank()
         copyButton.isEnabled = pair.isNotBlank()
     }
