@@ -38,7 +38,7 @@ class RelayService : Service() {
     private var registered = false
     private var wake: PowerManager.WakeLock? = null
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
-    private var stopReason: String? = null
+    @Volatile private var stopReason: String? = null
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (running && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
@@ -92,7 +92,7 @@ class RelayService : Service() {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
             registered = true
             workers.execute { listen(address, allowed) }
-        } catch (_: Exception) { state = "Could not start cellular relay"; stopSelf() }
+        } catch (_: Exception) { stopReason = "Could not start cellular relay"; state = stopReason!!; stopSelf() }
         return START_NOT_STICKY
     }
 
@@ -123,7 +123,7 @@ class RelayService : Service() {
                 catch (_: RejectedExecutionException) { active.remove(client); client.close(); permits.release() }
             }
         } catch (_: Exception) {
-            if (running) { state = "Relay listener failed"; stopSelf() }
+            if (running) { stopReason = "Relay listener failed"; state = stopReason!!; stopSelf() }
         }
     }
     private fun tlsContext(): Pair<SSLContext, String> {
