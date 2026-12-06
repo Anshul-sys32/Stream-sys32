@@ -1,0 +1,131 @@
+name: Publish stable release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build src/Desktop/Desktop.csproj -c Release
+      - run: dotnet build src/NetworkProbe/NetworkProbe.csproj -c Release
+      - run: dotnet run --project tests/StudioCore.Smoke/StudioCore.Smoke.csproj -c Release
+      - run: dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows
+      - shell: pwsh
+        run: Compress-Archive -Path artifacts/windows/* -DestinationPath Stream-sys32-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: Stream-sys32-Windows-x64.zip
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ensure Android SDK and host-side media test dependencies
+        run: |
+          set -euo pipefail
+          if [[ ! -d "$ANDROID_HOME/platforms/android-35" || ! -d "$ANDROID_HOME/build-tools/35.0.0" ]]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n1)"
+            test -n "$sdkmanager"
+            "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Build unsigned release and run tests
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify release APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android release signing keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing key alias}"
+          : "${ANDROID_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$temp/release.jks"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$temp/aligned.apk"
+          "$tools/apksigner" sign --ks "$temp/release.jks" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out Stream-sys32-Android.apk "$temp/aligned.apk"
+          "$tools/apksigner" verify --verbose Stream-sys32-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: Stream-sys32-Android.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [version, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-release'
+          merge-multiple: true
+          path: release
+      - name: Verify artifacts and publish
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -s Stream-sys32-Windows-x64.zip
+          test -s Stream-sys32-Android.apk
+          sha256sum Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk > SHA256SUMS.txt
+          # Refuse to overwrite an existing release or its assets.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Stream-sys32 $GITHUB_REF_NAME" --generate-notes \
+            Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk SHA256SUMS.txt
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
