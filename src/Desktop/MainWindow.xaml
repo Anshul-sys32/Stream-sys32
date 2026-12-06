@@ -22,6 +22,29 @@
     <Button x:Name="StartButton" Background="#B91C1C" Foreground="White" Content="Go Live / Record" Click="StartClick"/>
     <Button x:Name="StopButton" Content="Stop" IsEnabled="False" Click="StopClick"/>
    </StackPanel>
+   <StackPanel x:Name="CameraControls" Margin="0,4,0,8">
+    <WrapPanel>
+     <Button x:Name="CameraToggle" Content="Hide camera" IsEnabled="False" Click="ToggleCamera"/>
+     <Button x:Name="BlurToggle" Content="Background blur: off" IsEnabled="False" Click="ToggleBlur"/>
+     <Button Content="Refresh camera state" Click="RefreshCamera"/>
+    </WrapPanel>
+    <TextBlock x:Name="CameraStatus" Text="Camera controls: not connected to OBS" Foreground="#9FB1C4"/>
+    <Expander Header="Camera setup (OBS Companion)" Foreground="White" Margin="0,4,0,0">
+     <StackPanel>
+      <TextBlock Text="Local OBS WebSocket port and password (not saved)"/>
+      <WrapPanel>
+       <TextBox x:Name="ObsPort" Text="4455" Width="85" Margin="0,4,8,8"/>
+       <PasswordBox x:Name="ObsPassword" Width="230" Margin="0,4,8,8"/>
+       <Button Content="Load camera sources" Click="LoadCameras"/>
+      </WrapPanel>
+      <TextBlock Text="Choose the camera placement to hide/show (scene or group)"/>
+      <ComboBox x:Name="CameraSource" SelectionChanged="CameraSelected"/>
+      <TextBlock Text="Choose the installed portrait background-blur filter. It affects every placement of this OBS source."/>
+      <ComboBox x:Name="BlurFilter" SelectionChanged="FilterSelected"/>
+      <TextBlock Text="Hiding video does not mute microphone audio. Configure background blur in OBS before enabling it here." Foreground="#9FB1C4"/>
+     </StackPanel>
+    </Expander>
+   </StackPanel>
    <TextBox x:Name="Events" IsReadOnly="True" Height="105" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
   </StackPanel>
   <ScrollViewer VerticalScrollBarVisibility="Auto">
