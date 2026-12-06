@@ -1,0 +1,192 @@
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace StreamSys32.Desktop;
+
+public partial class MainWindow : Window
+{
+    private sealed class DestinationRow
+    {
+        public required StackPanel Panel { get; init; }
+        public required TextBox Label { get; init; }
+        public required TextBox Server { get; init; }
+        public required PasswordBox Key { get; init; }
+        public required ComboBox Format { get; init; }
+        public required TextBox RemoteIp { get; init; }
+        public required CheckBox Enabled { get; init; }
+    }
+    private readonly List<DestinationRow> rows = new();
+    private StreamingSession? session;
+    private bool closingAfterStop;
+    public MainWindow()
+    {
+        InitializeComponent();
+        LoadAdapters();
+        AddRow("YouTube — Main", "rtmps://a.rtmps.youtube.com/live2");
+        NetworkChanged(this, null);
+        Closing += async (_, e) => {
+            if (session is null || closingAfterStop) return;
+            e.Cancel = true;
+            session.Stop();
+            await session.Completion;
+            closingAfterStop = true; Close();
+        };
+    }
+    private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
+    {
+        if (AdapterPanel == null || PhonePanel == null || RouteHelp == null) return;
+        AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
+        PhonePanel.Visibility = NetworkMode.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RouteHelp.Text = NetworkMode.SelectedIndex switch {
+            0 => "Select the adapter connected to the phone. The phone resolves ingest hosts and uses validated cellular data only.",
+            1 => "Enter a current public IPv4 address for every ingest host. No default-route DNS or IPv6 fallback is performed.",
+            _ => "Unprotected: streaming may use your gaming network. Use only if this is intentional."
+        };
+        foreach (var row in rows) row.RemoteIp.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void RefreshAdapters(object sender, RoutedEventArgs e) => LoadAdapters();
+    private void LoadAdapters()
+    {
+        var current = Adapter.SelectedItem as AdapterChoice;
+        try
+        {
+            var choices = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                n.NetworkInterfaceType != NetworkInterfaceType.Loopback).SelectMany(n => {
+                    var p = n.GetIPProperties();
+                    int? index = p.GetIPv4Properties()?.Index;
+                    return p.UnicastAddresses.Where(a => index.HasValue && a.Address.AddressFamily == AddressFamily.InterNetwork &&
+                        !IPAddress.IsLoopback(a.Address)).Select(a => new AdapterChoice(index!.Value,a.Address,$"{n.Name} — {a.Address} (#{index})"));
+                }).ToArray();
+            Adapter.ItemsSource = choices;
+            Adapter.SelectedItem = choices.FirstOrDefault(c => c == current);
+            // Require explicit selection, never auto-select Ethernet or Wi-Fi.
+        } catch { Adapter.ItemsSource = null; }
+    }
+    private void AddDestination(object sender, RoutedEventArgs e) => AddRow("Account " + (rows.Count+1), "");
+    private void AddRow(string name, string server)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0,8,0,12) };
+        var header = new DockPanel();
+        var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right };
+        DockPanel.SetDock(remove,Dock.Right); header.Children.Add(remove);
+        var enabled = new CheckBox { Content="Include this destination", IsChecked=true };
+        header.Children.Add(enabled); panel.Children.Add(header);
+        TextBox Field(string caption, string value) {
+            panel.Children.Add(new TextBlock { Text=caption });
+            var box = new TextBox { Text=value };
+            panel.Children.Add(box); return box;
+        }
+        var label = Field("Account / feed label", name);
+        var url = Field("Ingest server URL (application path, no stream key)", server);
+        panel.Children.Add(new TextBlock { Text="Stream key (session memory only)" });
+        var key = new PasswordBox(); panel.Children.Add(key);
+        panel.Children.Add(new TextBlock { Text="Feed layout (YouTube automatic dual = horizontal)" });
+        var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
+        panel.Children.Add(format);
+        var ip = Field("Remote IPv4 address (dedicated interface mode only)", "");
+        var ipLabel = panel.Children[panel.Children.Count-2] as TextBlock;
+        // Keep explanatory text visible; IP field is always present for clarity.
+        if (ipLabel != null) ipLabel.Text = "Remote IPv4 address (required only for dedicated interface mode)";
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, Enabled=enabled };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(panel); key.Clear(); };
+        rows.Add(row);
+        Destinations.Children.Add(panel);
+        ip.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void BrowseRecording(object sender, RoutedEventArgs e)
+    {
+        var picker = new SaveFileDialog { Filter="Matroska recording (*.mkv)|*.mkv", DefaultExt=".mkv", AddExtension=true };
+        if (picker.ShowDialog(this) == true) RecordPath.Text = picker.FileName;
+    }
+    private static string ComboText(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
+    private static bool IsPrivateV4(IPAddress address) {
+        var b = address.GetAddressBytes();
+        return b.Length == 4 && (b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168));
+    }
+    private static bool IsPublicV4(IPAddress address) {
+        var b = address.GetAddressBytes();
+        return b.Length == 4 && b[0] is >= 1 and <= 223 && b[0] != 127 && !IsPrivateV4(address) &&
+            !(b[0] == 169 && b[1] == 254) && !(b[0] == 100 && b[1] is >= 64 and <= 127) &&
+            !(b[0] == 198 && b[1] is 18 or 19);
+    }
+    private void Log(string text)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(() => Log(text))); return; }
+        Events.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + text + Environment.NewLine);
+        if (Events.Text.Length > 18000) Events.Text = Events.Text[^12000..];
+        Events.ScrollToEnd();
+    }
+    private async void StartClick(object sender, RoutedEventArgs e)
+    {
+        if (session != null) return;
+        try
+        {
+            var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.Android, 1=>RouteMode.Interface, _=>RouteMode.Default };
+            var adapter = Adapter.SelectedItem as AdapterChoice;
+            var phone = (IPEndPoint?)null;
+            string fingerprint = Fingerprint.Text.Trim().Replace(":", "");
+            string token = Token.Password.Trim();
+            if (mode != RouteMode.Default && adapter is null) throw new ArgumentException("Select your streaming adapter explicitly.");
+            if (mode == RouteMode.Android)
+            {
+                if (!IPEndPoint.TryParse(PhoneAddress.Text.Trim(),out phone) || !IsPrivateV4(phone.Address) || phone.Port != 9443)
+                    throw new ArgumentException("Enter the phone's private IPv4 address and port 9443.");
+                if (fingerprint.Length != 64 || fingerprint.Any(c => !Uri.IsHexDigit(c)) ||
+                    token.Length < 40 || token.Length > 64 || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c!='-' && c!='_' && c!='='))
+                    throw new ArgumentException("Enter the pairing fingerprint and token displayed by the phone.");
+            }
+            if (!int.TryParse(Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
+                throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
+            int fps = int.Parse(ComboText(Fps));
+            var targets = new List<Target>();
+            var keys = new HashSet<(string,string)>();
+            foreach (var row in rows.Where(r => r.Enabled.IsChecked == true))
+            {
+                var label = row.Label.Text.Trim();
+                if (label.Length == 0 || label.Length > 120) throw new ArgumentException("Every output needs a valid label.");
+                if (!Uri.TryCreate(row.Server.Text.Trim(),UriKind.Absolute,out var uri) ||
+                    uri.Scheme is not ("rtmp" or "rtmps") || !string.IsNullOrEmpty(uri.UserInfo) ||
+                    !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) ||
+                    uri.HostNameType != UriHostNameType.Dns || uri.AbsolutePath.Trim('/').Length == 0 ||
+                    NetworkTunnel.RemotePort(uri) is not (1935 or 443))
+                    throw new ArgumentException("Use a valid RTMP(S) ingest hostname and application path (port 1935 or 443).");
+                if (uri.Scheme=="rtmp" && AllowPlain.IsChecked != true) throw new ArgumentException("Plain RTMP requires explicit consent.");
+                var key = row.Key.Password.Trim();
+                if (key.Length==0 || key.Length>512 || key.Any(char.IsControl)) throw new ArgumentException("Each output requires a stream key.");
+                if (!keys.Add((uri.IdnHost.ToLowerInvariant(),key))) throw new ArgumentException("Duplicate stream key for the same host.");
+                IPAddress? remote = null;
+                if (mode == RouteMode.Interface && (!IPAddress.TryParse(row.RemoteIp.Text.Trim(), out remote) || !IsPublicV4(remote)))
+                    throw new ArgumentException("Every protected direct output needs an explicit public IPv4 address.");
+                targets.Add(new Target(label,uri,key,row.Format.SelectedIndex==1,remote));
+            }
+            if (targets.Count > 16) throw new ArgumentException("Experimental build supports at most 16 outputs per session.");
+            string? record = null;
+            if (Record.IsChecked == true)
+            {
+                if (!Path.IsPathFullyQualified(RecordPath.Text) || !RecordPath.Text.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase) ||
+                    File.Exists(RecordPath.Text)) throw new ArgumentException("Choose a new absolute .mkv recording file.");
+                record = RecordPath.Text;
+            }
+            if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
+            if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            if (targets.Count>0 && MessageBox.Show(this,"Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.","Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            var capture = new CaptureConfig(Ffmpeg.Text.Trim(),CaptureMode.SelectedIndex==0,ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
+            if (capture.Ffmpeg.Length==0) throw new ArgumentException("Choose the FFmpeg executable.");
+            var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
+            Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
+            SessionStatus.Text="Session starting / waiting for media";
+            var active = new StreamingSession(capture,route,targets,Log);
+            session=active;
+            await active.Completion;
+        }
+        catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
+        catch { Log("Could not start session. Check settings and FFmpeg installation."); }
+        finally { session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+    }
+    private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; session?.Stop(); }
+}

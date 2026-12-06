@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/.gradle/
+**/build/
+**/.idea/
+**/*.iml
+**/local.properties
+*.apk
+*.aab
+*.mkv
+*.mp4
+*.jks
+*.keystore
+*.user
+.vs/
