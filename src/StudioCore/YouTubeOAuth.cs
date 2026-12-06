@@ -148,7 +148,7 @@ public sealed class YouTubeOAuth : IDisposable
         if(!query.TryGetValue("code",out var code)||code.Length is <1 or >4096||code.Any(char.IsControl)) return (false,null,false);
         return (true,code,false);
     }
-    private static async Task<string> ReadHeader(NetworkStream stream,CancellationToken ct)
+    internal static async Task<string> ReadHeader(NetworkStream stream,CancellationToken ct)
     {
         var data=new byte[16384];int count=0;
         while(count<data.Length)
@@ -161,7 +161,7 @@ public sealed class YouTubeOAuth : IDisposable
         }
         throw new IOException("Header too large.");
     }
-    private static async Task Reply(NetworkStream stream,string text,bool ok,CancellationToken ct)
+    internal static async Task Reply(NetworkStream stream,string text,bool ok,CancellationToken ct)
     {
         var body=Encoding.UTF8.GetBytes(text);
         var headers=Encoding.ASCII.GetBytes($"HTTP/1.1 {(ok?"200 OK":"400 Bad Request")}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
