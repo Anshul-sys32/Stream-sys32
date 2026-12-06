@@ -497,20 +497,26 @@ class MainActivity : Activity() {
         transferSocket = socket
         updateDashboard()
         Thread {
-            val success = runCatching {
+            val transfer = runCatching {
                 socket.use {
                     check(RelayService.pairing() == pair)
                     request.send(pair, it)
                 }
-            }.isSuccess
+            }
             runOnUiThread {
                 if (transferSocket !== socket) return@runOnUiThread
                 transferSocket = null
                 if (!isFinishing && !isDestroyed) {
                     updateDashboard()
-                    Toast.makeText(this, if (success && RelayService.pairing() == pair)
-                        "PC paired. Select Go Live on the desktop."
-                        else "Pairing failed or expired. Open a new QR on your PC and check the local connection.",
+                    Toast.makeText(this, if (transfer.isSuccess && RelayService.pairing() == pair)
+                        "Pairing details sent. Check the PC connection test."
+                        else when ((transfer.exceptionOrNull() as? PairingTransferException)?.stage) {
+                            "local" -> "Phone relay address unavailable. Restart relay with the hotspot IPv4 address."
+                            "connect" -> "Cannot reach PC at ${request.host}:${request.port}. Check the PC Wi-Fi adapter and Windows private-network firewall, or use manual pairing."
+                            "tls" -> "PC certificate verification failed. Scan a fresh QR and check both device clocks."
+                            "response" -> "PC rejected or did not acknowledge pairing. Open a fresh QR; verify both apps use the same hotspot."
+                            else -> "Pairing stopped or expired. Start the relay and scan a fresh QR."
+                        },
                         Toast.LENGTH_LONG).show()
                 }
             }
