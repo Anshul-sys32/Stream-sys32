@@ -1,0 +1,208 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Channels;
+
+namespace StreamSys32.Desktop;
+
+internal sealed record CaptureConfig(string Ffmpeg, bool Obs, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording);
+internal sealed class StreamingSession
+{
+    private readonly CaptureConfig config;
+    private readonly RouteConfig route;
+    private readonly IReadOnlyList<Target> targets;
+    private readonly Action<string> status;
+    private readonly CancellationTokenSource lifetime = new();
+    public Task Completion { get; }
+    public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
+    {
+        this.config = config; this.route = route; this.targets = targets; this.status = status;
+        Completion = RunAsync();
+    }
+    public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
+    private sealed class Sink
+    {
+        public readonly Channel<byte[]> Queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(128) {
+            SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait
+        });
+        public readonly CancellationTokenSource Cancel;
+        public readonly string Label;
+        public readonly bool Record;
+        public Sink(string label, bool record, CancellationToken token) {
+            Label = label; Record = record;
+            // Recording gets a chance to flush on normal session stop.
+            Cancel = record ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(token);
+        }
+    }
+    private sealed record Feed(bool Vertical, TcpListener Listener, List<Sink> Sinks);
+    private async Task RunAsync()
+    {
+        var ct = lifetime.Token;
+        var jobs = new List<Task>();
+        var feeds = new List<Feed>();
+        var capture = new List<Task>();
+        try
+        {
+            foreach (bool vertical in new[] { false, true })
+            {
+                var selected = targets.Where(t => t.Vertical == vertical).ToArray();
+                if (selected.Length == 0 && (vertical || config.Recording is null)) continue;
+                var sinks = new List<Sink>();
+                foreach (var target in selected)
+                {
+                    var sink = new Sink(target.Label, false, ct); sinks.Add(sink);
+                    jobs.Add(PublishAsync(target, sink));
+                }
+                if (!vertical && config.Recording != null)
+                {
+                    var sink = new Sink("Recording", true, ct); sinks.Add(sink);
+                    jobs.Add(RecordAsync(sink));
+                }
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start(1);
+                var feed = new Feed(vertical, listener, sinks);
+                feeds.Add(feed); jobs.Add(DistributeAsync(feed, ct));
+            }
+            if (config.Obs)
+            {
+                foreach (var feed in feeds)
+                {
+                    var input = feed.Vertical ? 19351 : 19350;
+                    status($"Awaiting OBS {(feed.Vertical ? "vertical" : "horizontal")} on localhost:{input}/live/input");
+                    capture.Add(CaptureAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-rtmp_listen","1","-i",$"rtmp://127.0.0.1:{input}/live/input","-map","0:v:0","-map","0:a:0?","-c","copy","-f","flv",FeedUrl(feed)}, ct));
+                }
+            }
+            else
+            {
+                var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
+                if (string.IsNullOrWhiteSpace(config.AudioDevice))
+                    args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
+                else
+                    args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
+                foreach (var feed in feeds)
+                {
+                    int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
+                    args.AddRange(new[] {"-map","0:v:0","-map","1:a:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+                        "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
+                        "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
+                        "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
+                }
+                capture.Add(CaptureAsync(args, ct));
+            }
+            await Task.WhenAll(capture);
+        }
+        catch (Exception) when (ct.IsCancellationRequested) {}
+        catch (Exception e) { status("Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
+        finally
+        {
+            lifetime.Cancel();
+            foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
+            // A broken recording must never leave the session waiting indefinitely.
+            try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
+            catch { foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Cancel(); try { await Task.WhenAll(jobs); } catch {} }
+            foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Dispose();
+            lifetime.Dispose(); status("Session ended.");
+        }
+    }
+    private static string FeedUrl(Feed feed) => $"tcp://127.0.0.1:{((IPEndPoint)feed.Listener.LocalEndpoint).Port}";
+    private async Task DistributeAsync(Feed feed, CancellationToken ct)
+    {
+        try {
+            using var client = await feed.Listener.AcceptTcpClientAsync(ct);
+            feed.Listener.Stop();
+            var input = client.GetStream();
+            while (!ct.IsCancellationRequested)
+            {
+                byte[] buffer = new byte[32768];
+                int read = await input.ReadAsync(buffer, ct);
+                if (read == 0) break;
+                if (read != buffer.Length) Array.Resize(ref buffer, read);
+                foreach (var sink in feed.Sinks)
+                {
+                    if (sink.Cancel.IsCancellationRequested) continue;
+                    if (!sink.Queue.Writer.TryWrite(buffer))
+                    {
+                        // Never drop arbitrary bytes inside a FLV stream. Stop the lagging output.
+                        status(sink.Label + ": output stalled; isolated from other destinations.");
+                        sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete();
+                    }
+                }
+                if (feed.Sinks.All(s => s.Cancel.IsCancellationRequested)) { Stop(); break; }
+            }
+        } catch when (ct.IsCancellationRequested) {}
+        catch { status("Capture feed disconnected."); Stop(); }
+        finally { foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
+    }
+    private async Task PublishAsync(Target target, Sink sink)
+    {
+        try {
+            await using var tunnel = new NetworkTunnel(route, target, sink.Cancel.Token);
+            string app = target.Server.AbsolutePath.Trim('/');
+            string tcUrl = target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/');
+            var args = new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0:v:0","-map","0:a:0?","-c","copy",
+                "-f","flv","-rtmp_app",app,"-rtmp_tcurl",tcUrl,"-rtmp_playpath",target.Key,
+                $"rtmp://127.0.0.1:{tunnel.Port}/local/stream"};
+            status(target.Label + ": starting publisher.");
+            await PumpAsync(args, sink, tunnel.Completion);
+            if (!sink.Cancel.IsCancellationRequested) status(target.Label + ": publisher ended.");
+        } catch when (sink.Cancel.IsCancellationRequested) {}
+        catch { status(target.Label + ": publisher failed; verify account, network and ingest settings."); }
+        finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
+    }
+    private async Task RecordAsync(Sink sink)
+    {
+        try {
+            await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
+            status("Recording ended.");
+        } catch when (sink.Cancel.IsCancellationRequested) {}
+        catch { status("Recording failed; verify output file and disk space."); }
+        finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
+    }
+    private Process Launch(IEnumerable<string> args, bool input)
+    {
+        var info = new ProcessStartInfo(config.Ffmpeg) { UseShellExecute=false, CreateNoWindow=true, RedirectStandardError=true, RedirectStandardInput=input };
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        var p = Process.Start(info) ?? throw new InvalidOperationException("FFmpeg failed to start.");
+        // Drain stderr, but never write FFmpeg's potentially secret-bearing messages to logs.
+        p.ErrorDataReceived += (_, _) => {};
+        p.BeginErrorReadLine();
+        return p;
+    }
+    private static void Kill(Process p) { try { if (!p.HasExited) p.Kill(entireProcessTree:true); } catch {} }
+    private async Task CaptureAsync(IEnumerable<string> args, CancellationToken ct)
+    {
+        using var process = Launch(args, false);
+        using var kill = ct.Register(() => Kill(process));
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0 && !ct.IsCancellationRequested)
+        {
+            status("Capture process failed (exit " + process.ExitCode + ").");
+            Stop();
+        }
+    }
+    private async Task PumpAsync(IEnumerable<string> args, Sink sink, Task? tunnel)
+    {
+        var ct = sink.Cancel.Token;
+        using var process = Launch(args, true);
+        using var kill = ct.Register(() => Kill(process));
+        var exit = process.WaitForExitAsync();
+        async Task WriteAsync()
+        {
+            await foreach (var bytes in sink.Queue.Reader.ReadAllAsync(ct))
+                await process.StandardInput.BaseStream.WriteAsync(bytes, ct);
+            process.StandardInput.Close();
+        }
+        var writing = WriteAsync();
+        try
+        {
+            var first = tunnel == null ? await Task.WhenAny(writing,exit) : await Task.WhenAny(writing,exit,tunnel);
+            if (first == writing) { await writing; await exit.WaitAsync(TimeSpan.FromSeconds(5), ct); }
+            else if (first == tunnel) { await tunnel!; throw new IOException("Publisher transport ended."); }
+            else if (!writing.IsCompleted) throw new IOException("Publisher exited early.");
+            else await writing;
+            if (process.ExitCode != 0) throw new IOException("FFmpeg output failed.");
+        }
+        finally { sink.Cancel.Cancel(); Kill(process); try { await writing; } catch {} }
+    }
+}

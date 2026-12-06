@@ -1,0 +1,77 @@
+<Window x:Class="StreamSys32.Desktop.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Stream-sys32" Width="1040" Height="790" MinWidth="720" MinHeight="480"
+ Background="#17202B" Foreground="#F0F4F8" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#E4EAF0"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Margin" Value="0,4,0,8"/><Setter Property="Padding" Value="6"/></Style>
+  <Style TargetType="PasswordBox"><Setter Property="Margin" Value="0,4,0,8"/><Setter Property="Padding" Value="6"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="Margin" Value="0,4,0,8"/><Setter Property="Padding" Value="6"/></Style>
+  <Style TargetType="Button"><Setter Property="Margin" Value="0,4,8,4"/><Setter Property="Padding" Value="14,8"/></Style>
+  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#E4EAF0"/><Setter Property="Margin" Value="0,6,0,6"/></Style>
+ </Window.Resources>
+ <DockPanel Margin="24">
+  <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+   <TextBlock FontSize="30" FontWeight="SemiBold" Text="Stream-sys32"/>
+   <TextBlock Foreground="#9FB1C4" Text="Game first. Stream everywhere.  •  Experimental streaming studio"/>
+  </StackPanel>
+  <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+   <TextBlock x:Name="SessionStatus" Text="Idle" FontSize="14"/>
+   <StackPanel Orientation="Horizontal">
+    <Button x:Name="StartButton" Background="#B91C1C" Foreground="White" Content="Go Live / Record" Click="StartClick"/>
+    <Button x:Name="StopButton" Content="Stop" IsEnabled="False" Click="StopClick"/>
+   </StackPanel>
+   <TextBox x:Name="Events" IsReadOnly="True" Height="105" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+  </StackPanel>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+   <StackPanel x:Name="Config">
+    <TextBlock FontWeight="SemiBold" FontSize="20" Text="1. Capture"/>
+    <TextBlock Text="Use OBS for existing scenes, or capture the Windows desktop directly."/>
+    <ComboBox x:Name="CaptureMode" SelectedIndex="0">
+     <ComboBoxItem Content="OBS companion (local RTMP, copy encoded feed)"/>
+     <ComboBoxItem Content="Desktop capture (FFmpeg GDI, experimental)"/>
+    </ComboBox>
+    <TextBlock Text="FFmpeg executable (installed separately)"/>
+    <TextBox x:Name="Ffmpeg" Text="ffmpeg"/>
+    <Expander Header="Capture quality and audio (desktop capture)" Foreground="White" Margin="0,4,0,12">
+     <StackPanel>
+      <TextBlock Text="Encoder (explicit choice; no silent CPU fallback)"/>
+      <ComboBox x:Name="Encoder" SelectedIndex="0">
+       <ComboBoxItem Content="h264_nvenc"/><ComboBoxItem Content="h264_amf"/>
+       <ComboBoxItem Content="h264_qsv"/><ComboBoxItem Content="libx264"/>
+      </ComboBox>
+      <TextBlock Text="Video bitrate (kbps per feed)"/><TextBox x:Name="Bitrate" Text="4500"/>
+      <TextBlock Text="Frame rate"/><ComboBox x:Name="Fps" SelectedIndex="1"><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/></ComboBox>
+      <TextBlock Text="DirectShow audio input name (optional; blank = silence). OBS mode uses OBS audio."/>
+      <TextBox x:Name="AudioDevice"/>
+     </StackPanel>
+    </Expander>
+    <TextBlock FontWeight="SemiBold" FontSize="20" Text="2. Streaming network"/>
+    <ComboBox x:Name="NetworkMode" SelectedIndex="0" SelectionChanged="NetworkChanged">
+     <ComboBoxItem Content="Android cellular relay (protected)"/>
+     <ComboBoxItem Content="Dedicated Windows interface (protected)"/>
+     <ComboBoxItem Content="System default route (unprotected)"/>
+    </ComboBox>
+    <StackPanel x:Name="AdapterPanel">
+     <TextBlock Text="Local streaming adapter (Wi-Fi / USB; do not select your gaming Ethernet)"/>
+     <DockPanel><Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshAdapters"/><ComboBox x:Name="Adapter"/></DockPanel>
+    </StackPanel>
+    <StackPanel x:Name="PhonePanel">
+     <TextBlock Text="Phone address and port (e.g. 192.168.43.1:9443)"/><TextBox x:Name="PhoneAddress"/>
+     <TextBlock Text="Certificate SHA-256 fingerprint from Android"/><TextBox x:Name="Fingerprint"/>
+     <TextBlock Text="Pairing token from Android"/><PasswordBox x:Name="Token"/>
+    </StackPanel>
+    <TextBlock x:Name="RouteHelp" Foreground="#F0BA66"/>
+    <TextBlock FontWeight="SemiBold" FontSize="20" Margin="0,16,0,0" Text="3. Destinations"/>
+    <TextBlock Text="Add each account independently. For YouTube custom dual, add two rows for the same channel and configure the two linked keys in Live Control Room. Automatic dual uses a single horizontal row."/>
+    <StackPanel x:Name="Destinations"/>
+    <Button HorizontalAlignment="Left" Content="+ Add account / feed" Click="AddDestination"/>
+    <CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP beyond the relay (not recommended)"/>
+    <TextBlock FontWeight="SemiBold" FontSize="20" Margin="0,12,0,0" Text="4. Optional recording"/>
+    <CheckBox x:Name="Record" Content="Record horizontal feed to MKV"/>
+    <DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="BrowseRecording"/><TextBox x:Name="RecordPath"/></DockPanel>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>
