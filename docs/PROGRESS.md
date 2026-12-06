@@ -30,7 +30,8 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | OAuth, chat, analytics, stream management | Pending |
 | Direct/compatibility reconnect | Implemented; bounded four retries and FLV keyframe bootstrap; live interruption testing pending |
 | Adaptive bitrate | Pending; explicit bandwidth planner implemented (estimate, not adaptive control) |
-| IPv6-protected Windows routing, USB-specific discovery, mDNS/QR | Pending |
+| One-time QR pairing | Implemented; native Android scanner adapted from CamRelay, local pinned TLS return channel, strict challenge and peer IP validation; physical scan/firewall tests pending |
+| IPv6-protected Windows routing, USB-specific discovery, mDNS | Pending |
 | Emergency stop hotkey | Implemented; opt-in session-only Ctrl+Alt+Shift+F11; Windows validation pending |
 | OBS replay buffer control and performance snapshot | Implemented; OBS configuration and live validation pending |
 | Native replay/clipping, configurable global hotkeys, Stream Deck, remote controls | Pending |
@@ -64,7 +65,12 @@ Resume from these concrete gaps rather than assuming a production release.
 - Bandwidth planning in Network calculates per-layout and aggregate publishing load with 30% planning headroom; it is not a speed test or live bitrate adaptation. OBS must match the configured bitrate.
 - Profiles offers an optional session-only emergency stop shortcut; Windows registration and behavior in games require real testing.
 - Destinations offers explicit Windows Credential Manager Save/Load/Forget. Credentials are keyed by account label and ingest server. Profiles remain credential-free. Direct/compatibility FFmpeg publishing still exposes keys to local process arguments; the vault does not remove this limitation.
-- Remaining priorities: live fault injection; adaptive rate control; discovery/QR; protected IPv6; GPU compositor/preview; WASAPI mixer; replay/clip; OAuth and platform integrations; external capture; installers and signed release validation. No production or zero-impact claim.
+- Remaining priorities: live fault injection; adaptive rate control; discovery; protected IPv6; GPU compositor/preview; WASAPI mixer; replay/clip; OAuth and platform integrations; external capture; installers and signed release validation. No production or zero-impact claim.
 
 - OBS companion now supports explicit program-scene switching, a bounded on-demand JPEG program snapshot, per-input mute and volume, OBS replay-buffer start/stop/save, and CPU/render/output statistics. All use the existing localhost WebSocket connection, no added encoder or continuous polling. Replay requires OBS's configured buffer; the save request is not proof of a completed file. Native compositor, native mixer, adaptive rate control and native replay remain distinct unfinished features.
 - Reconnect/bandwidth/hotkey CI passed ([run 47640458685](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640458685)); credential-vault revision CI passed ([run 47640639842](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640639842)); initial OBS scene/audio/preview revision CI passed ([run 47640790764](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640790764)). Check latest Actions for replay/statistics revision and subsequent changes.
+
+## QR pairing iteration
+
+- Android scans a Stream-sys32-specific QR displayed by the PC, using the Camera2/ZXing scanner adapted from CamRelay. The PC binds a temporary listener to the selected private IPv4 streaming adapter for at most 90 seconds. The QR encodes the PC address, ephemeral TLS certificate fingerprint and random challenge. After user approval, the phone binds its outgoing socket to its configured relay IPv4 address, pins the PC certificate, and transfers the existing relay address, certificate fingerprint and token through TLS. The desktop requires the one-time challenge and matches the claimed relay IP to the actual peer address, then closes the listener on success. No credentials are exported or logged, and the normal relay TLS pin/token checks remain unchanged. The manual paste fallback is retained.
+- Android QR request and desktop response parser tests cover malformed payloads, wrong protocol, public IP, invalid ports, wrong challenge and mismatched socket peer. Physical camera orientation, Windows Firewall, Android hotspot connectivity, and successful pairing on a real PC/phone must still be tested. No automatic discovery or route changes are performed.
