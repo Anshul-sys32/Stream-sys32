@@ -128,8 +128,8 @@ class RelayService : Service() {
         val manager = object : X509ExtendedKeyManager() {
             override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
             override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
-            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = if (keyType == "RSA") arrayOf(alias) else null
-            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = if (keyType == "RSA") alias else null
+            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = if (keyType?.startsWith("RSA") == true) arrayOf(alias) else null
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = if (keyType?.startsWith("RSA") == true) alias else null
             override fun getCertificateChain(name: String?) = if (name == alias) arrayOf(cert) else null
             override fun getPrivateKey(name: String?) = if (name == alias) ks.getKey(alias, null) as PrivateKey else null
         }
@@ -161,7 +161,12 @@ class RelayService : Service() {
             client.soTimeout = 10000
             client.startHandshake()
             val input = client.inputStream
-            if (line(input) != "SS32/1" || !MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) return
+            val protocol = line(input)
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1") || !MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) return
+            if (protocol == "SS32/FANOUT/1") {
+                handleFanout(client, input, allowed)
+                return
+            }
             val host = line(input).lowercase(Locale.ROOT)
             val port = line(input).toIntOrNull() ?: return
             if (host !in allowed || port !in setOf(1935, 443)) return
@@ -206,6 +211,49 @@ class RelayService : Service() {
             if (counted) count.decrementAndGet()
             permits.release()
         }
+    }
+    private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>) {
+        val n = line(input).toIntOrNull() ?: throw IOException("Invalid output count")
+        require(n in 1..16)
+        val network = cell ?: throw IOException("No cellular network")
+        val targets = (0 until n).map {
+            val scheme = line(input)
+            val host = line(input).lowercase(Locale.ROOT)
+            val port = line(input).toIntOrNull() ?: throw IOException("Invalid port")
+            val app = line(input)
+            val key = line(input)
+            require(scheme in setOf("rtmp","rtmps") && host in allowed && port in setOf(443,1935))
+            require(app.isNotBlank() && key.isNotBlank())
+            RtmpTarget(scheme == "rtmps",host,port,app,key)
+        }
+        require(targets.distinctBy { it.host to it.key }.size == targets.size)
+        val lock = Any()
+        fun send(message: String) = synchronized(lock) {
+            runCatching { client.outputStream.write((message+"\n").toByteArray(Charsets.US_ASCII)); client.outputStream.flush() }
+        }
+        send("OK")
+        client.soTimeout = 0
+        count.incrementAndGet()
+        try {
+            FlvFanout(targets, { target -> openCellular(network,target.host,target.port) },
+                { socket -> active.remove(socket); runCatching { socket.close() } },
+                { i,status -> send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) }).run(input)
+        } finally { count.decrementAndGet() }
+    }
+    private fun openCellular(network: Network, host: String, port: Int): Socket {
+        for (ip in network.getAllByName(host).filter(::publicAddress)) {
+            val socket = network.socketFactory.createSocket()
+            try {
+                synchronized(lifecycleLock) {
+                    if (!running || cell != network) throw IOException("Cellular lost")
+                    active.add(socket)
+                }
+                socket.connect(InetSocketAddress(ip,port),5000)
+                if (cell != network) throw IOException("Cellular changed")
+                return socket
+            } catch (_: IOException) { active.remove(socket); socket.close() }
+        }
+        throw IOException("Cellular connection failed")
     }
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
