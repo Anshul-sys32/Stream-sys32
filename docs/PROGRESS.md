@@ -5,6 +5,10 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Feature | Status |
 |---|---|
 | Android Gradle project and official wrapper | Implemented |
+| Android dashboard and Windows studio redesign | Implemented; real-device visual checks outstanding |
+| Desktop clipboard pairing import | Implemented; strict three-line validation, no persistence or logging |
+| Android relay configuration validation | Implemented at both UI and service boundaries; regression tests added |
+| Relay startup/listener failure status | Preserved after service shutdown |
 | Windows native configuration UI and FFmpeg capture | Implemented; GDI capture, not GPU-native compositor |
 | OBS companion and two local ingest ports | Implemented; OBS supplies its own scenes/encoder |
 | Direct, dedicated IPv4 and Android paths | Implemented; route checks are sample-address checks |
@@ -37,3 +41,11 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 7. Verify no key/token leakage in app logs, profile files and artifacts. The compatibility/direct FFmpeg process arguments still expose keys locally; use phone fan-out on shared systems only if the paired phone is trusted.
 
 Resume from these concrete gaps rather than assuming a production release.
+
+## Testing ownership and handoff — 2026-12-06
+
+- Owner: actual Windows UI, OBS integration, hardware capture, route isolation and competitive-game measurements. Use the [first-stream guide](GETTING_STARTED.md) and record commit SHA, Windows build, GPU, adapter choices and the test outcome. Do not share stream keys or pairing tokens in reports.
+- Software validation: GitHub Actions Windows and Android builds and automated smoke/unit/media tests. Baseline commit `3ab97b20da8bbf68203459ab3051ca035dadc405` passed [run 47638826769](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47638826769). Check the latest commit's run before using its artifacts.
+- Android real-device validation: hotspot binding, screen-off, cellular loss, thermal shutdown and visual layout remain unverified by CI.
+- Newly added regression cases: private IPv4 and exact hostname allowlist, LF/CRLF pairing payload, malformed fingerprint/token, public or noncanonical address, incorrect port and oversized payload.
+- Remaining feature roadmap above is not complete. Hardware-dependent work must be evaluated using the acceptance sequence; no guaranteed zero latency or packet loss claims.
