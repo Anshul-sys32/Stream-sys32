@@ -178,6 +178,8 @@
      <TextBlock Text="Pairing token from Android"/><PasswordBox x:Name="Token"/>
     </StackPanel>
     <TextBlock x:Name="RouteHelp" Foreground="#F0BA66"/>
+    <Button HorizontalAlignment="Left" Content="Estimate bandwidth" Click="EstimateBandwidth"/>
+    <TextBlock x:Name="BandwidthSummary" Foreground="{StaticResource MutedBrush}" Text="Estimate the configured destinations before going live." Margin="0,4,0,8"/>
     <StackPanel x:Name="GamePanel" Margin="0,8,0,0">
      <TextBlock Text="Gaming Ethernet adapter (protected modes)"/>
      <ComboBox x:Name="GameAdapter"/>
