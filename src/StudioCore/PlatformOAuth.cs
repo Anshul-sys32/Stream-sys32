@@ -67,7 +67,7 @@ public static class PlatformOAuth
         {
             var parameters=new Dictionary<string,string>{
                 ["client_id"]=clientId,["redirect_uri"]=redirect,["response_type"]="code",["state"]=state,
-                ["scope"]=kick?"user:read channel:read streamkey:read chat:write":"channel:read:stream_key chat:read chat:edit",
+                ["scope"]=kick?"user:read channel:read streamkey:read chat:write events:subscribe":"channel:read:stream_key chat:read chat:edit",
                 ["code_challenge"]=YouTubeOAuth.Challenge(verifier),["code_challenge_method"]="S256"
             };
             if(!kick)parameters["force_verify"]="true";
