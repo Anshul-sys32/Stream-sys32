@@ -21,6 +21,7 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Portable profiles and read-only OBS scene inspection | Implemented; no secrets saved |
 | Foreground operation and thermal shutdown | Implemented; screen-off testing outstanding |
 | CI and core smoke/media tests | Configured; check Actions for exact commit |
+| Versioned Windows/Android release pipeline and manual update check | Implemented; first signed tag release and real update installation pending; see [release guide](RELEASING.md) |
 | Full GPU scene compositor, preview, scenes and overlays | Pending |
 | WASAPI per-app audio, mixer, multitrack recording | Pending |
 | OAuth/account vault, chat, analytics, stream management | Pending |
