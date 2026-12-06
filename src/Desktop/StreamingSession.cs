@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -133,9 +133,24 @@ internal sealed class StreamingSession
                         var listener=new TcpListener(IPAddress.Loopback,0);
                         effectListener=listener;listener.Start(1);
                         var port=((IPEndPoint)listener.LocalEndpoint).Port;
-                        args.AddRange(new[]{"-thread_queue_size","8","-f","rawvideo","-pixel_format","rgb24","-video_size",$"{CameraEffects.Width}x{CameraEffects.Height}","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        if(config.PhoneEffects!=null)
+                            args.AddRange(new[]{"-thread_queue_size","8","-f","mjpeg","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        else
+                            args.AddRange(new[]{"-thread_queue_size","8","-f","rawvideo","-pixel_format","rgb24","-video_size",$"{CameraEffects.Width}x{CameraEffects.Height}","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
                         jobs.Add(Task.Run(async ()=>{
-                            try {await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct);}
+                            try
+                            {
+                                if(config.PhoneEffects!=null)
+                                {
+                                    status("Camera AI: paired Android phone · local Wi-Fi/USB only.");
+                                    await config.PhoneEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,listener,ct);
+                                }
+                                else
+                                {
+                                    status("Camera AI: local PC processing.");
+                                    await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct);
+                                }
+                            }
                             catch when(ct.IsCancellationRequested){}
                             catch {status("Camera background processor failed; stopping capture rather than exposing the raw camera.");Stop();}
                         }));
@@ -195,6 +210,7 @@ internal sealed class StreamingSession
         {
             lifetime.Cancel();
             effectListener?.Stop();
+            config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
             try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
