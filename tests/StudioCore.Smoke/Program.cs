@@ -269,3 +269,19 @@ foreach(var unsafeUrl in new[]{"rtmp://ingest.global-contribute.live-video.net/a
     Check(!PlatformOAuth.SafeIngest(unsafeUrl,false)&&!PlatformOAuth.SafeIngest(unsafeUrl,true),"Reject unsafe platform ingest.");
 Check(!PlatformOAuth.SafeIngest("rtmps://fa723fc1b171.global-contribute.live-video.net/app",false),"Twitch imports cannot use Kick channel endpoints.");
 Console.WriteLine("Platform OAuth endpoint validation passed.");
+
+Check(KickDirectChat.ValidRoom("123456")&&!KickDirectChat.ValidRoom("0")&&!KickDirectChat.ValidRoom("12.v2")&&!KickDirectChat.ValidRoom("1\n"),"Direct room validates numeric IDs.");
+Check(KickDirectChat.ValidSlug("test-channel")&&!KickDirectChat.ValidSlug("../private"),"Direct lookup validates channel slugs.");
+string kickChannel=KickDirectChat.Channel("123456");
+var kickPayload=System.Text.Json.JsonSerializer.Serialize(new {id="chat-1",content="GG",sender=new {username="viewer"}});
+using(var packet=System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new {@event=@"App\Events\ChatMessageEvent",channel=kickChannel,data=kickPayload})))
+{
+    Check(KickDirectChat.TryParseMessage(packet.RootElement,kickChannel,out var line)&&line?.Author=="viewer"&&line.Text=="GG","Parse valid Pusher chat envelope.");
+    Check(!KickDirectChat.TryParseMessage(packet.RootElement,KickDirectChat.Channel("999"),out _),"Ignore unrelated chatrooms.");
+}
+foreach(var malformed in new[]{"{}", "{\"event\":42}", System.Text.Json.JsonSerializer.Serialize(new {@event=@"App\Events\ChatMessageEvent",channel=kickChannel,data="bad json"}),System.Text.Json.JsonSerializer.Serialize(new {@event="pusher:ping",channel=kickChannel,data=kickPayload})})
+{
+    using var doc=System.Text.Json.JsonDocument.Parse(malformed);
+    Check(!KickDirectChat.TryParseMessage(doc.RootElement,kickChannel,out _),"Ignore malformed/non-chat frames.");
+}
+Console.WriteLine("Kick direct chat validation and parsing passed.");

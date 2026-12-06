@@ -12,12 +12,13 @@ public sealed class PlatformAccount
     public string Platform {get;}
     public string Id {get;}
     public string Name {get;}
+    public string? ChannelSlug {get;}
     public string Server {get;}
     public string Key {get;}
     internal string? ChatToken {get;private set;}
     public DateTimeOffset Expires {get;}
-    internal PlatformAccount(string platform,string id,string name,string server,string key,string token,int seconds)
-    {Platform=platform;Id=id;Name=name;Server=server;Key=key;ChatToken=token;Expires=DateTimeOffset.UtcNow.AddSeconds(seconds);}
+    internal PlatformAccount(string platform,string id,string name,string server,string key,string token,int seconds,string? channelSlug=null)
+    {Platform=platform;Id=id;Name=name;Server=server;Key=key;ChatToken=token;ChannelSlug=channelSlug;Expires=DateTimeOffset.UtcNow.AddSeconds(seconds);}
     public void Disconnect()=>ChatToken=null;
     public string RequireChatToken()=>ChatToken!=null&&DateTimeOffset.UtcNow<Expires?ChatToken:throw new InvalidOperationException("Account authorization expired; reconnect before using chat.");
     public override string ToString()=>Platform+" — "+Name;
@@ -51,7 +52,7 @@ public static class PlatformOAuth
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Platform API request failed (HTTP "+(int)response.StatusCode+"). Check permissions and channel eligibility.");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
-    public static async Task<PlatformAccount> Connect(bool kick,string clientId,string? personalSecret,Action<string> openBrowser,CancellationToken cancellation,Uri? kickBackend=null)
+    public static async Task<PlatformAccount> Connect(bool kick,string clientId,string? personalSecret,Action<string> openBrowser,CancellationToken cancellation,Uri? kickBackend=null,bool requestKickEvents=false)
     {
         if(kickBackend!=null&&(!kick||kickBackend.Scheme!="https"||kickBackend.UserInfo.Length!=0||kickBackend.AbsolutePath!="/"||kickBackend.Query.Length!=0||kickBackend.Fragment.Length!=0))throw new ArgumentException("Invalid Kick OAuth backend origin.");
         if(!Credential(clientId)||(kick&&kickBackend==null&&(personalSecret==null||!Credential(personalSecret))))
@@ -68,7 +69,7 @@ public static class PlatformOAuth
         {
             var parameters=new Dictionary<string,string>{
                 ["client_id"]=clientId,["redirect_uri"]=redirect,["response_type"]="code",["state"]=state,
-                ["scope"]=kick?"user:read channel:read streamkey:read chat:write events:subscribe":"channel:read:stream_key chat:read chat:edit",
+                ["scope"]=kick?("user:read channel:read streamkey:read chat:write"+(requestKickEvents?" events:subscribe":"")):"channel:read:stream_key chat:read chat:edit",
                 ["code_challenge"]=YouTubeOAuth.Challenge(verifier),["code_challenge_method"]="S256"
             };
             if(!kick)parameters["force_verify"]="true";
@@ -101,7 +102,7 @@ public static class PlatformOAuth
         using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         string token=String(json.RootElement,"access_token");
         if(token.Length is <16 or >8192||token.Any(c=>c<=32||c>126))throw new InvalidOperationException("Invalid token response.");
-        string id,name,key,server;
+        string id,name,key,server;string? slug=null;
         if(!kick)
         {
             using var validated=await Get("https://id.twitch.tv/oauth2/validate",token,null,ct,true);
@@ -120,6 +121,7 @@ public static class PlatformOAuth
             using var channels=await Get("https://api.kick.com/public/v1/channels?broadcaster_user_id="+Uri.EscapeDataString(id),token,null,ct);
             var channel=channels.RootElement.GetProperty("data").EnumerateArray().Single();
             if(channel.GetProperty("broadcaster_user_id").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)!=id)throw new InvalidOperationException("Channel identity mismatch.");
+            if(channel.TryGetProperty("slug",out var channelSlug)&&channelSlug.ValueKind==JsonValueKind.String&&KickDirectChat.ValidSlug(channelSlug.GetString()))slug=channelSlug.GetString();
             var stream=channel.GetProperty("stream");key=String(stream,"key");server=String(stream,"url").TrimEnd('/');
             if(Uri.TryCreate(server,UriKind.Absolute,out var uri)&&uri.AbsolutePath=="/")server+="/app";
         }
@@ -127,6 +129,6 @@ public static class PlatformOAuth
             throw new InvalidOperationException("No compatible secure ingest credentials were returned. Check creator access or use manual destination setup.");
         // Keep the short-lived user token in memory for live chat; never persist it.
         int seconds=json.RootElement.TryGetProperty("expires_in",out var expiry)&&expiry.TryGetInt32(out int ttl)?Math.Clamp(ttl,1,86400):3600;
-        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key,token,seconds);
+        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key,token,seconds,slug);
     }
 }

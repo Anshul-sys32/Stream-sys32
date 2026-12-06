@@ -9,6 +9,7 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
+    private readonly Dictionary<string,string> kickRoomIds=new();
     private string officialKickId="";
     private Uri? officialKickBackend;
     private void LoadOfficialPlatformOAuth()
@@ -59,7 +60,7 @@ public partial class MainWindow
         PlatformStatus.Text="Complete authorization in your browser.";
         try
         {
-            var account=await PlatformOAuth.Connect(kick,clientId,secret,url=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}),cancel.Token,backend);
+            var account=await PlatformOAuth.Connect(kick,clientId,secret,url=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}),cancel.Token,backend,kick&&KickWebhooksEnabled.IsChecked==true);
             var identity=(account.Platform,account.Id);
             if(importedPlatforms.TryGetValue(identity,out var existing)&&rows.Contains(existing))
             {
@@ -105,12 +106,31 @@ public partial class MainWindow
         if(importedPlatforms.Remove((selected.Platform,selected.Id),out var row))
         {row.Key.Clear();row.Enabled.IsChecked=false;}
         if(platformChatAccounts.Remove((selected.Platform,selected.Id),out var account))account.Disconnect();
+        if(selected.Platform=="Kick")kickRoomIds.Remove(selected.Id);
         RemoveChatRoom(selected.Platform.ToLowerInvariant()+":"+selected.Id);
         RefreshPlatformAccounts();
         PlatformStatus.Text="Imported key cleared from memory. Revoke application access in your platform settings if desired; separately saved vault keys are not deleted.";
     }
+    private void KickChatTransportChanged(object sender,RoutedEventArgs e)
+    {
+        if(KickWebhooksEnabled==null||KickDirectAllowed==null||KickWebhookOptions==null||KickDirectOptions==null)return;
+        bool webhook=KickWebhooksEnabled.IsChecked==true;
+        KickWebhookOptions.Visibility=webhook?Visibility.Visible:Visibility.Collapsed;
+        KickDirectOptions.Visibility=webhook?Visibility.Collapsed:Visibility.Visible;
+        foreach(var id in chatRooms.Keys.Where(x=>x.StartsWith("kick:",StringComparison.Ordinal)).ToArray())RemoveChatRoom(id);
+    }
+    private void SetKickChatroom(object sender,RoutedEventArgs e)
+    {
+        if(PlatformAccounts.SelectedItem is not PlatformRow selected||selected.Platform!="Kick"){PlatformStatus.Text="Select an imported Kick account first.";return;}
+        var value=KickChatroomId.Text.Trim();
+        if(value.Length==0){kickRoomIds.Remove(selected.Id);PlatformStatus.Text="Automatic chatroom discovery restored.";}
+        else if(KickDirectChat.ValidRoom(value)){kickRoomIds[selected.Id]=value;PlatformStatus.Text="Chatroom ID saved for this session. Only use your own authorized channel.";}
+        else{PlatformStatus.Text="Enter a positive numeric Kick chatroom ID.";return;}
+        RemoveChatRoom("kick:"+selected.Id);
+    }
     private (Uri? Url,string? Token) GetKickReaderSettings()
     {
+        if(KickWebhooksEnabled.IsChecked!=true)return (null,null);
         string raw=KickReaderUrl.Text.Trim(),token=KickReaderToken.Password;
         if(!Uri.TryCreate(raw,UriKind.Absolute,out var url)||url.Scheme!="https"||url.UserInfo.Length!=0||url.AbsolutePath!="/"||url.Query.Length!=0||url.Fragment.Length!=0||
            token.Length is <32 or >256||token.Any(c=>c<=32||c>126))return (null,null);
@@ -118,6 +138,7 @@ public partial class MainWindow
     }
     private async void SubscribeKickChat(object sender,RoutedEventArgs e)
     {
+        if(KickWebhooksEnabled.IsChecked!=true){PlatformStatus.Text="Official webhooks are disabled.";return;}
         if(session!=null||youtubeOperation!=null||PlatformAccounts.SelectedItem is not PlatformRow selected||selected.Platform!="Kick"||
            !platformChatAccounts.TryGetValue((selected.Platform,selected.Id),out var account))
         {PlatformStatus.Text="Select an imported Kick account first.";return;}

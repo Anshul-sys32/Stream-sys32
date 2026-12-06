@@ -121,7 +121,7 @@ internal sealed class LiveChatRoom : IDisposable
         catch{Status="Twitch chat disconnected. Reconnect account and reopen chat.";}
         finally{CanSend=false;irc=null;}
     }
-    public static LiveChatRoom Kick(PlatformAccount account,Uri? readerBase,string? readerToken)
+    public static LiveChatRoom Kick(PlatformAccount account,Uri? readerBase,string? readerToken,bool directEnabled=false,string? directRoom=null)
     {
         var room=new LiveChatRoom("kick:"+account.Id,account.ToString(),"Kick",async (message,ct)=>{
             using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.kick.com/public/v1/chat");
@@ -130,9 +130,23 @@ internal sealed class LiveChatRoom : IDisposable
             using var response=await Http.SendAsync(req,ct);
             if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Kick rejected the message (HTTP "+(int)response.StatusCode+"). Reauthorize if needed.");
         });
-        room.Status=readerBase==null?"Sending enabled · configure Kick webhook reader for incoming chat.":"Connecting to Kick webhook reader…";
+        room.Status=readerBase!=null?"Connecting to Kick webhook reader…":directEnabled?"Connecting to experimental direct chat…":"Sending enabled · enable an authorized Kick chat reader in settings.";
         room.CanSend=true;
-        if(readerBase!=null&&readerToken!=null)
+        if(directEnabled)
+        {
+            _=Task.Run(async ()=>{
+                try
+                {
+                    var id=directRoom??await KickDirectChat.ResolveRoom(account.ChannelSlug??"",room.stop.Token);
+                    await KickDirectChat.Run(id,line=>room.Add(line.Author,line.Text,line.Id),status=>room.Status=status,room.stop.Token);
+                }
+                catch when(room.stop.IsCancellationRequested){}
+                catch(UnauthorizedAccessException ex){room.Status=ex.Message;}
+                catch(InvalidOperationException ex){room.Status=ex.Message;}
+                catch{room.Status="Experimental Kick reader unavailable. Check the chatroom ID and provider access.";}
+            });
+        }
+        else if(readerBase!=null&&readerToken!=null)
         {
             _=Task.Run(async ()=>{
                 while(!room.stop.IsCancellationRequested)
