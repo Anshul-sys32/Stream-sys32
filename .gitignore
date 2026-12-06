@@ -5,7 +5,6 @@
 **/.idea/
 **/*.iml
 **/local.properties
-*.apk
 *.aab
 *.mkv
 *.mp4
