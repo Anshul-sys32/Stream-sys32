@@ -30,10 +30,11 @@ public static class PlatformOAuth
     {
         if(!Uri.TryCreate(value,UriKind.Absolute,out var uri)||uri.Scheme!="rtmps"||uri.HostNameType!=UriHostNameType.Dns||
            uri.Port is not (-1 or 443)||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0||
-           uri.AbsolutePath.Trim('/')!="app")return false;
+           uri.AbsolutePath.Length>256)return false;
         string h=uri.IdnHost;
-        return kick?Regex.IsMatch(h,@"\A[a-z0-9-]+\.global-contribute\.live-video\.net\z",RegexOptions.IgnoreCase):
-            h.Equals("ingest.global-contribute.live-video.net",StringComparison.OrdinalIgnoreCase);
+        return kick?(Regex.IsMatch(h,@"\A[a-z0-9-]+\.global-contribute\.live-video\.net\z",RegexOptions.IgnoreCase)&&uri.AbsolutePath.Trim('/')=="app")||
+            (h.Equals("stream.kick.com",StringComparison.OrdinalIgnoreCase)&&Regex.IsMatch(uri.AbsolutePath,@"\A/[A-Za-z0-9_-]{1,128}/?\z")):
+            h.Equals("ingest.global-contribute.live-video.net",StringComparison.OrdinalIgnoreCase)&&uri.AbsolutePath.Trim('/')=="app";
     }
     private static string String(JsonElement item,string key)=>item.GetProperty(key).GetString()??"";
     private static string Clean(string value)=>new string(value.Where(c=>!char.IsControl(c)).Take(100).ToArray()).Trim();
