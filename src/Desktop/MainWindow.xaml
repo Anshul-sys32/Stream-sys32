@@ -281,10 +281,6 @@
          <TextBlock Text="Audience"/>
          <ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
          <Button Content="Create and bind broadcast" Click="CreateYouTubeBroadcast" HorizontalAlignment="Left"/>
-         <TextBlock Text="Upcoming / active broadcasts" Margin="0,8,0,0"/>
-         <ComboBox x:Name="YouTubeBroadcastList"/>
-         <WrapPanel><Button Content="Refresh broadcasts" Click="RefreshBroadcasts"/><Button Content="Go live on YouTube" Click="GoLiveYouTube"/><Button Content="End broadcast" Click="EndYouTubeBroadcast"/></WrapPanel>
-         <TextBlock x:Name="YouTubeBroadcastStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
         </StackPanel>
        </StackPanel>
        <Expander Header="Google OAuth setup and privacy"><StackPanel>
@@ -322,6 +318,14 @@
      <Border Style="{StaticResource Card}" Margin="0,0,0,12">
       <StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel>
      </Border>
+     <Border x:Name="YouTubeLivePanel" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+        <TextBlock Style="{StaticResource Eyebrow}" Text="YOUTUBE"/>
+        <TextBlock FontWeight="SemiBold" FontSize="18" Text="Live control room"/>
+         <TextBlock Text="Upcoming / active broadcasts" Margin="0,8,0,0"/>
+         <ComboBox x:Name="YouTubeBroadcastList"/>
+         <WrapPanel><Button Content="Refresh broadcasts" Click="RefreshBroadcasts"/><Button Content="Go live on YouTube" Click="GoLiveYouTube"/><Button Content="End broadcast" Click="EndYouTubeBroadcast"/></WrapPanel>
+         <TextBlock x:Name="YouTubeBroadcastStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+     </StackPanel></Border>
      <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><TextBlock x:Name="LatestActivity" Foreground="{StaticResource MutedBrush}" Text="No active session." Margin="0,4,0,8"/><Expander Header="Event log"><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></Expander></StackPanel></Border>
     </StackPanel>
    </ScrollViewer>
