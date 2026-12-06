@@ -22,3 +22,7 @@ P2: GPU filters and transitions, optional remote controls/virtual camera. Defer 
 
 ## Acceptance
 A first-time user can go from opening the application to a validated stream without visiting advanced settings. An OBS user can retain their existing setup through companion mode. Switching workspace level does not change scene or network settings. A disconnected stream network must not route via Ethernet unless explicitly authorized. UI rendering/preview can be throttled independently of the stream. Distinct layouts/encoding settings may require separate encoders; never claim encode-once for incompatible outputs.
+
+## Implemented quick-stream redesign
+
+Network opens first with Phone relay, Dedicated network and Direct stream cards. Compatibility is a nested phone option rather than a fourth route. The selected route is shown in the session footer; adapter controls, manual credentials and per-output remote IP appear only where applicable. Capture quality, FFmpeg path, credential vault, camera setup, OBS studio and event log are progressively disclosed. Android presents a relay dashboard with QR-first pairing and contextual start/stop. Profiles exposes reviewed OBS and experimental Meld migration; only supported settings are applied. Native scene portability remains separate from using the original external encoder. Hardware UI review is still required.
