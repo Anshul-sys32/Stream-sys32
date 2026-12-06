@@ -1,0 +1,21 @@
+# Twitch and Kick account imports
+
+Open Twitch / Kick in the desktop studio. Imports use a browser authorization code flow with PKCE and state checks. Tokens are used for one-time stream-key retrieval and are not retained; imported stream keys remain in memory unless explicitly saved using the existing vault.
+
+## Twitch
+
+Register a Public application at https://dev.twitch.tv/console/apps with the exact redirect URI `http://localhost:53681/`. Copy its Client ID into Stream-sys32 and choose Connect Twitch. Do not create or supply a client secret. The requested scope is `channel:read:stream_key`. The returned account is verified using Twitch's token validation endpoint before stream-key import.
+
+## Kick
+
+Use your own developer application from https://kick.com/settings/developer. Register `http://localhost:53682/` if the developer console permits it. Enter its client ID and client secret locally, then choose Connect Kick. The secret is cleared after the operation, never packaged or saved. Kick's documented token exchange requires a client secret, so a shared production client requires a secure backend; do not embed a production secret in a distributed desktop app. If your registration does not accept the local redirect, use manual RTMPS destination setup until a compatible authorization backend is available.
+
+Scopes: `user:read channel:read streamkey:read`. The app imports the authenticated user's own channel, not another broadcaster's key.
+
+## Multistream
+
+Repeat authorization for each channel, switching browser accounts if necessary. Each imported row is disabled until reviewed and enabled. Reauthorizing the same provider/account refreshes its row. Disconnecting clears the imported in-memory key but does not revoke remote consent or delete a separately saved vault credential. Reauthorize after restarting or load a key explicitly saved in the vault.
+
+Android relay: add the exact host displayed after import to Allowed publishing hosts. Twitch's global secure ingest is preconfigured in new installations, but Kick may return a channel-specific hostname. Do not use wildcard allowlists. Stop the relay before changing the allowlist, then restart and pair again. OAuth/API traffic is control-plane traffic from the PC; media routing is unchanged.
+
+Validate with real developer applications, private/test broadcasts where available, both direct and protected relay paths, canceled/denied consent, duplicate account import, and invalid endpoint responses. Build CI does not prove real OAuth or broadcast compatibility.
