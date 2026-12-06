@@ -12,7 +12,7 @@ namespace StreamSys32.Desktop;
 
 internal sealed class LiveChatRoom : IDisposable
 {
-    private static readonly HttpClient Http=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(15)};
+    private static readonly HttpClient Http=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=512*1024};
     private readonly CancellationTokenSource stop=new();
     private readonly object gate=new();
     private readonly Queue<string> lines=new();
@@ -121,7 +121,7 @@ internal sealed class LiveChatRoom : IDisposable
         catch{Status="Twitch chat disconnected. Reconnect account and reopen chat.";}
         finally{CanSend=false;irc=null;}
     }
-    public static LiveChatRoom Kick(PlatformAccount account)
+    public static LiveChatRoom Kick(PlatformAccount account,Uri? readerBase,string? readerToken)
     {
         var room=new LiveChatRoom("kick:"+account.Id,account.ToString(),"Kick",async (message,ct)=>{
             using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.kick.com/public/v1/chat");
@@ -130,8 +130,34 @@ internal sealed class LiveChatRoom : IDisposable
             using var response=await Http.SendAsync(req,ct);
             if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Kick rejected the message (HTTP "+(int)response.StatusCode+"). Reauthorize if needed.");
         });
-        room.Status="Sending enabled · incoming Kick chat needs a webhook backend.";
-        room.CanSend=true;return room;
+        room.Status=readerBase==null?"Sending enabled · configure Kick webhook reader for incoming chat.":"Connecting to Kick webhook reader…";
+        room.CanSend=true;
+        if(readerBase!=null&&readerToken!=null)
+        {
+            _=Task.Run(async ()=>{
+                while(!room.stop.IsCancellationRequested)
+                {
+                    try
+                    {
+                        using var req=new HttpRequestMessage(HttpMethod.Get,new Uri(readerBase,"/messages?channel="+Uri.EscapeDataString(account.Id)));
+                        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",readerToken);
+                        using var response=await Http.SendAsync(req,room.stop.Token);
+                        if(!response.IsSuccessStatusCode)throw new IOException();
+                        if(response.Content.Headers.ContentLength>512*1024)throw new IOException();
+                        var data=await response.Content.ReadAsByteArrayAsync(room.stop.Token);
+                        if(data.Length>512*1024)throw new IOException();
+                        using var doc=JsonDocument.Parse(data);
+                        foreach(var line in doc.RootElement.GetProperty("messages").EnumerateArray().TakeLast(100))
+                            room.Add(line.GetProperty("author").GetString()??"",line.GetProperty("text").GetString()??"",line.GetProperty("id").GetString());
+                        room.Status="Kick chat reader connected · sending as "+account.Name;
+                    }
+                    catch when(room.stop.IsCancellationRequested){break;}
+                    catch{room.Status="Kick reader unavailable; check the webhook URL, token and channel allowlist.";}
+                    try{await Task.Delay(2500,room.stop.Token);}catch(OperationCanceledException){break;}
+                }
+            });
+        }
+        return room;
     }
     public async Task Send(string message)
     {
