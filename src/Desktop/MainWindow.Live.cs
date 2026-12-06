@@ -143,7 +143,9 @@ public partial class MainWindow
     private LiveChatRoom CreateKickRoom(PlatformAccount account)
     {
         var settings=GetKickReaderSettings();
-        return LiveChatRoom.Kick(account,settings.Url,settings.Token);
+        bool direct=KickWebhooksEnabled.IsChecked!=true&&KickDirectAllowed.IsChecked==true;
+        kickRoomIds.TryGetValue(account.Id,out var roomId);
+        return LiveChatRoom.Kick(account,settings.Url,settings.Token,direct,roomId);
     }
     private LiveChatRoom OpenRoom(ChatChoice choice)
     {
