@@ -113,3 +113,39 @@ foreach (var badRelease in new[] { releaseJson.Replace("\"draft\":false","\"draf
     catch (FormatException) { }
 }
 Console.WriteLine("Stable release version tests passed.");
+
+byte[] FlvTag(byte type, uint ts, byte[] payload)
+{
+    var raw = new byte[payload.Length+15];
+    raw[0] = type; raw[1]=(byte)(payload.Length>>16); raw[2]=(byte)(payload.Length>>8); raw[3]=(byte)payload.Length;
+    raw[4]=(byte)(ts>>16); raw[5]=(byte)(ts>>8); raw[6]=(byte)ts; raw[7]=(byte)(ts>>24);
+    payload.CopyTo(raw,11);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(raw.AsSpan(raw.Length-4),(uint)(payload.Length+11));
+    return raw;
+}
+byte[] flvHeader = [70,76,86,1,5,0,0,0,9,0,0,0,0];
+byte[] avc = FlvTag(9,100,[0x17,0,0,0,0,1]);
+byte[] aac = FlvTag(8,100,[0xaf,0,0x12,0x10]);
+byte[] interframe = FlvTag(9,120,[0x27,1,0,0,0,2]);
+byte[] keyframe = FlvTag(9,150,[0x17,1,0,0,0,3]);
+using var flvBytes = new MemoryStream(flvHeader.Concat(avc).Concat(aac).Concat(interframe).Concat(keyframe).ToArray());
+var flvReader = await FlvStream.OpenAsync(flvBytes,default);
+Check((await flvReader.ReadAsync(default))!.Raw.SequenceEqual(avc),"FLV AVC config framing.");
+Check((await flvReader.ReadAsync(default))!.Raw.SequenceEqual(aac),"FLV AAC config framing.");
+Check(!(await flvReader.ReadAsync(default))!.IsKeyframe,"Interframe cannot bootstrap reconnect.");
+var recoveryKey = (await flvReader.ReadAsync(default))!;
+Check(recoveryKey.IsKeyframe && recoveryKey.Timestamp==150,"Keyframe recognized.");
+var boot = flvReader.Bootstrap(recoveryKey).ToArray();
+Check(boot.Length==4 && boot[0].SequenceEqual(flvHeader),"Reconnect sends header and both codec configs.");
+using var recoveryBytes = new MemoryStream(boot.SelectMany(b=>b).ToArray());
+var recoveryReader = await FlvStream.OpenAsync(recoveryBytes,default);
+Check((await recoveryReader.ReadAsync(default))!.Timestamp==0 && (await recoveryReader.ReadAsync(default))!.Timestamp==0 &&
+    (await recoveryReader.ReadAsync(default))!.IsKeyframe,"Bootstrap timestamps reset and begin at keyframe.");
+Check(await recoveryReader.ReadAsync(default)==null,"Clean FLV end.");
+var malformedTag = (byte[])keyframe.Clone(); malformedTag[^1] ^= 1;
+using var malformedFlv = new MemoryStream(flvHeader.Concat(malformedTag).ToArray());
+var malformedReader = await FlvStream.OpenAsync(malformedFlv,default);
+try { await malformedReader.ReadAsync(default); throw new Exception("Malformed FLV accepted."); }
+catch (InvalidDataException) {}
+Check(Enumerable.Range(1,PublisherRetry.MaxRetries).Select(i=>PublisherRetry.Delay(i).TotalSeconds).SequenceEqual(new double[]{1,2,4,8}),"Bounded retry delays.");
+Console.WriteLine("FLV recovery framing and retry policy smoke tests passed.");
