@@ -193,6 +193,7 @@
      <Button Content="Import profile" Click="ImportProfile"/>
      <Button Content="Export profile" Click="ExportProfile"/>
      <Button Content="Inspect OBS scenes" Click="InspectObs"/>
+     <Button Content="Check for updates" Click="CheckForUpdates"/>
     </WrapPanel>
     <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
    </TabControl>
