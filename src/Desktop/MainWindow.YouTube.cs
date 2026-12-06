@@ -160,6 +160,7 @@ public partial class MainWindow
         youtubeOperation=cancel;RenderYouTube();StartButton.IsEnabled=false;
         try {await action(youtube,cancel.Token);}
         catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";}
+        catch(ArgumentException ex){YouTubeBroadcastStatus.Text=ex.Message;}
         catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;}
         catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";}
         finally {youtubeOperation=null;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy;RenderYouTube();}
@@ -179,6 +180,22 @@ public partial class MainWindow
             YouTubeBroadcastStatus.Text="Created and bound. Add the ingest destination, enable it, then start streaming.";
             await LoadBroadcasts(ct);
             YouTubeBroadcastList.SelectedItem=(YouTubeBroadcastList.ItemsSource as IEnumerable<YouTubeBroadcast>)?.FirstOrDefault(x=>x.Id==b.Id);
+        });
+    }
+    private async void UploadYouTubeThumbnail(object sender,RoutedEventArgs e)
+    {
+        if(youtube?.IsConnected!=true||youtubeOperation!=null||YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)
+        {YouTubeBroadcastStatus.Text="Select a broadcast before uploading its thumbnail.";return;}
+        var picker=new OpenFileDialog{Title="Choose YouTube thumbnail",Filter="JPEG or PNG (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"};
+        if(picker.ShowDialog(this)!=true)return;
+        if(MessageBox.Show(this,"Upload this image as the thumbnail for "+b.Title+"?","YouTube thumbnail",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        await BroadcastOperation(async (api,ct)=>{
+            using var file=new FileStream(picker.FileName,FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(file.Length is <8 or >2_000_000){YouTubeBroadcastStatus.Text="Choose a JPEG or PNG smaller than 2 MB.";return;}
+            var data=new byte[(int)file.Length];
+            await file.ReadExactlyAsync(data,ct);
+            await api.SetThumbnail(b.Id,data,ct);
+            YouTubeBroadcastStatus.Text="Thumbnail uploaded to "+b.Title+".";
         });
     }
     private async void GoLiveYouTube(object sender,RoutedEventArgs e)=>await TransitionYouTube("live");
