@@ -98,7 +98,7 @@ public partial class MainWindow
         CameraOptions.Visibility=EnableCamera.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
         BlurOptions.Visibility=SelectedCameraEffect()==CameraEffect.Blur?Visibility.Visible:Visibility.Collapsed;
         CameraModelOptions.Visibility=SelectedCameraEffect()!=CameraEffect.None?Visibility.Visible:Visibility.Collapsed;
-        CameraModelStatus.Text=File.Exists(CameraEffects.ModelPath)?"Model installed; verified before each session.":"Install the local segmentation model once to use background effects.";
+        CameraModelStatus.Text=File.Exists(CameraEffects.ModelPath)?"Model installed; verified before each session. Android relay uses phone AI; direct routes use PC AI.":"Install the segmentation model once to use background effects on either device.";
     }
     private async void InstallCameraModel(object sender,RoutedEventArgs e)
     {
@@ -126,9 +126,9 @@ public partial class MainWindow
                 }
             }
             string verified=temp;
-            await Task.Run(()=>{using var model=new CameraEffects(verified);});
+            await Task.Run(()=>CameraEffects.VerifiedModel(verified));
             File.Move(temp,CameraEffects.ModelPath,true);
-            CameraModelStatus.Text="Model installed and checksum verified. Effects run locally.";
+            CameraModelStatus.Text="Model installed and checksum verified. Inference is checked on the selected device before streaming.";
         }
         catch {CameraModelStatus.Text="Model install failed. Check your connection or import the official ONNX file.";}
         finally {if(temp!=null)try{File.Delete(temp);}catch{} captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
@@ -147,7 +147,7 @@ public partial class MainWindow
             temp=CameraEffects.ModelPath+"."+Guid.NewGuid().ToString("N")+".tmp";
             await File.WriteAllBytesAsync(temp,bytes);
             string verified=temp;
-            await Task.Run(()=>{using var model=new CameraEffects(verified);});
+            await Task.Run(()=>CameraEffects.VerifiedModel(verified));
             File.Move(temp,CameraEffects.ModelPath,true);
             CameraModelStatus.Text="Model imported and checksum verified.";
         }
