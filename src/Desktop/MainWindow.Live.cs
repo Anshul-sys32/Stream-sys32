@@ -137,8 +137,13 @@ public partial class MainWindow
         {
             var account=entry.Value;
             if(!importedPlatforms.TryGetValue(entry.Key,out var row)||!rows.Contains(row)||DateTimeOffset.UtcNow>=account.Expires)continue;
-            yield return new(account.Platform.ToLowerInvariant()+":"+account.Id,account.ToString(),account.Platform,()=>account.Platform=="Kick"?LiveChatRoom.Kick(account):LiveChatRoom.Twitch(account));
+            yield return new(account.Platform.ToLowerInvariant()+":"+account.Id,account.ToString(),account.Platform,()=>account.Platform=="Kick"?CreateKickRoom(account):LiveChatRoom.Twitch(account));
         }
+    }
+    private LiveChatRoom CreateKickRoom(PlatformAccount account)
+    {
+        var settings=GetKickReaderSettings();
+        return LiveChatRoom.Kick(account,settings.Url,settings.Token);
     }
     private LiveChatRoom OpenRoom(ChatChoice choice)
     {
