@@ -136,7 +136,7 @@ public partial class MainWindow
     }
     private void ClearYouTubeSession()
     {
-        youtube?.Dispose();youtube=null;youtubeChannel="";
+        CloseYouTubeChatRooms(); youtube?.Dispose();youtube=null;youtubeChannel="";
         foreach(var row in youtubeRows){row.Key.Clear();row.Enabled.IsChecked=false;}
         youtubeRows.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;
     }
