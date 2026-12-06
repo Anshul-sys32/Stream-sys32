@@ -100,3 +100,16 @@ foreach (var bad in new[] { "", payload.Replace("192.168.43.1","8.8.8.8"), paylo
     Check(badAddress == "" && badPin == "" && badToken == "", "No partial pairing data returned.");
 }
 Console.WriteLine("Android pairing parser smoke tests passed.");
+
+Check(ReleaseVersion.TryParse("1.10.0", out var updateNew) && ReleaseVersion.TryParse("1.9.9", out _), "Numeric release parsing.");
+Check(updateNew > new Version(1,9,9), "Numeric ordering, not lexicographic.");
+foreach (var malformed in new[] { "", "v1.0.0", "01.0.0", "1.2", "1.2.3.4", "1.2.3-beta", "1.1000.0", "-1.0.0" })
+    Check(!ReleaseVersion.TryParse(malformed, out _), "Malformed version rejected.");
+var releaseJson = """{"tag_name":"v1.10.0","draft":false,"prerelease":false,"assets":[{"name":"Stream-sys32-Windows-x64.zip"}]}""";
+Check(ReleaseVersion.ParseLatest(releaseJson,"Stream-sys32-Windows-x64.zip") == new Version(1,10,0), "Stable release with platform asset.");
+foreach (var badRelease in new[] { releaseJson.Replace("\"draft\":false","\"draft\":true"), releaseJson.Replace("\"prerelease\":false","\"prerelease\":true"), releaseJson.Replace("v1.10.0","v1.10.0-beta"), releaseJson.Replace("Stream-sys32-Windows-x64.zip","wrong.zip") })
+{
+    try { ReleaseVersion.ParseLatest(badRelease,"Stream-sys32-Windows-x64.zip"); throw new Exception("Invalid release accepted."); }
+    catch (FormatException) { }
+}
+Console.WriteLine("Stable release version tests passed.");
