@@ -318,7 +318,7 @@
       <StackPanel x:Name="CameraModelOptions" Visibility="Collapsed">
        <TextBlock x:Name="CameraModelStatus" Foreground="{StaticResource MutedBrush}" Text="Install the local segmentation model once to use background effects."/>
        <WrapPanel><Button Content="Install AI model (~6 MB)" Click="InstallCameraModel"/><Button Content="Import model" Click="ImportCameraModel"/></WrapPanel>
-       <TextBlock Foreground="{StaticResource MutedBrush}" Text="PP-HumanSeg runs locally on CPU at 640 × 360, targeting 15 fps. No camera frames are uploaded for AI processing."/>
+       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Automatic AI placement: paired Android relay uses the phone; direct and recording-only sessions use the PC. 640 × 360, up to 15 fps. Phone mode exchanges compressed camera frames only over the paired local link; no cloud AI."/>
       </StackPanel>
       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Camera stays open for the session but is not selected in the outgoing scene until toggled. Both orientations fit the camera image without stretching. Audio is unchanged." Margin="0,8,0,0"/>
       </StackPanel>
