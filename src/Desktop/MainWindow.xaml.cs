@@ -41,9 +41,10 @@ public partial class MainWindow : Window
     {
         if (AdapterPanel == null || PhonePanel == null || RouteHelp == null) return;
         AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
-        PhonePanel.Visibility = NetworkMode.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PhonePanel.Visibility = NetworkMode.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
         RouteHelp.Text = NetworkMode.SelectedIndex switch {
-            0 => "Select the adapter connected to the phone. The phone resolves ingest hosts and uses validated cellular data only.",
+            0 => "The phone receives one encoded feed per layout and publishes independently on cellular.",
+            3 => "Compatibility mode: PC publishes; phone forwards each connection through cellular.",
             1 => "Enter a current public IPv4 address for every ingest host. No default-route DNS or IPv6 fallback is performed.",
             _ => "Unprotected: streaming may use your gaming network. Use only if this is intentional."
         };
@@ -126,13 +127,13 @@ public partial class MainWindow : Window
         if (session != null) return;
         try
         {
-            var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.Android, 1=>RouteMode.Interface, _=>RouteMode.Default };
+            var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
             var adapter = Adapter.SelectedItem as AdapterChoice;
             var phone = (IPEndPoint?)null;
             string fingerprint = Fingerprint.Text.Trim().Replace(":", "");
             string token = Token.Password.Trim();
             if (mode != RouteMode.Default && adapter is null) throw new ArgumentException("Select your streaming adapter explicitly.");
-            if (mode == RouteMode.Android)
+            if (mode is RouteMode.Android or RouteMode.AndroidFanout)
             {
                 if (!IPEndPoint.TryParse(PhoneAddress.Text.Trim(),out phone) || !IsPrivateV4(phone.Address) || phone.Port != 9443)
                     throw new ArgumentException("Enter the phone's private IPv4 address and port 9443.");
@@ -157,7 +158,7 @@ public partial class MainWindow : Window
                     throw new ArgumentException("Use a valid RTMP(S) ingest hostname and application path (port 1935 or 443).");
                 if (uri.Scheme=="rtmp" && AllowPlain.IsChecked != true) throw new ArgumentException("Plain RTMP requires explicit consent.");
                 var key = row.Key.Password.Trim();
-                if (key.Length==0 || key.Length>512 || key.Any(char.IsControl)) throw new ArgumentException("Each output requires a stream key.");
+                if (key.Length==0 || key.Length>512 || key.Any(c => c < 32 || c > 126)) throw new ArgumentException("Each output requires a stream key.");
                 if (!keys.Add((uri.IdnHost.ToLowerInvariant(),key))) throw new ArgumentException("Duplicate stream key for the same host.");
                 IPAddress? remote = null;
                 if (mode == RouteMode.Interface && (!IPAddress.TryParse(row.RemoteIp.Text.Trim(), out remote) || !IsPublicV4(remote)))
@@ -174,7 +175,10 @@ public partial class MainWindow : Window
             }
             if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
             if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            if (targets.Count>0 && MessageBox.Show(this,"Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.","Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            if (targets.Count>0 && MessageBox.Show(this,mode == RouteMode.AndroidFanout
+                ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
+                : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
+                "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             var capture = new CaptureConfig(Ffmpeg.Text.Trim(),CaptureMode.SelectedIndex==0,ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
             if (capture.Ffmpeg.Length==0) throw new ArgumentException("Choose the FFmpeg executable.");
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);

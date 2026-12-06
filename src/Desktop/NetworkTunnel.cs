@@ -7,7 +7,7 @@ using System.Text;
 
 namespace StreamSys32.Desktop;
 
-internal enum RouteMode { Android, Interface, Default }
+internal enum RouteMode { Android, Interface, Default, AndroidFanout }
 internal sealed record AdapterChoice(int Index, IPAddress Address, string Label) {
     public override string ToString() => Label;
 }
@@ -34,10 +34,12 @@ internal sealed class NetworkTunnel : IAsyncDisposable
     private async Task RunAsync(CancellationToken ct)
     {
         using var local = await listener.AcceptTcpClientAsync(ct);
+        using var cancelLocal = ct.Register(local.Dispose);
         listener.Stop();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var remote = await OpenAsync(timeout.Token);
+        using var cancelRemote = ct.Register(remote.Dispose);
         Stream transport = remote.GetStream();
         SslStream? relay = null, tls = null;
         try

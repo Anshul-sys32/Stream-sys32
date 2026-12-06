@@ -49,9 +49,10 @@
     </Expander>
     <TextBlock FontWeight="SemiBold" FontSize="20" Text="2. Streaming network"/>
     <ComboBox x:Name="NetworkMode" SelectedIndex="0" SelectionChanged="NetworkChanged">
-     <ComboBoxItem Content="Android cellular relay (protected)"/>
+     <ComboBoxItem Content="Android single-feed cellular relay (protected)"/>
      <ComboBoxItem Content="Dedicated Windows interface (protected)"/>
      <ComboBoxItem Content="System default route (unprotected)"/>
+     <ComboBoxItem Content="Android compatibility tunnel (protected)"/>
     </ComboBox>
     <StackPanel x:Name="AdapterPanel">
      <TextBlock Text="Local streaming adapter (Wi-Fi / USB; do not select your gaming Ethernet)"/>

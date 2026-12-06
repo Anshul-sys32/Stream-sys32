@@ -49,7 +49,12 @@ internal sealed class StreamingSession
                 var selected = targets.Where(t => t.Vertical == vertical).ToArray();
                 if (selected.Length == 0 && (vertical || config.Recording is null)) continue;
                 var sinks = new List<Sink>();
-                foreach (var target in selected)
+                if (route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
+                {
+                    var sink = new Sink(vertical ? "Phone portrait relay" : "Phone landscape relay", false, ct);
+                    sinks.Add(sink); jobs.Add(FanoutAsync(selected, sink));
+                }
+                else foreach (var target in selected)
                 {
                     var sink = new Sink(target.Label, false, ct); sinks.Add(sink);
                     jobs.Add(PublishAsync(target, sink));
@@ -128,11 +133,19 @@ internal sealed class StreamingSession
                         sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete();
                     }
                 }
-                if (feed.Sinks.All(s => s.Cancel.IsCancellationRequested)) { Stop(); break; }
+                // Continue consuming the capture even if this feed has no healthy destinations; other feeds are independent.
             }
         } catch when (ct.IsCancellationRequested) {}
-        catch { status("Capture feed disconnected."); Stop(); }
+        catch { status("Capture feed disconnected."); }
         finally { foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
+    }
+    private async Task FanoutAsync(Target[] selected, Sink sink)
+    {
+        try {
+            await PhoneFanout.PublishAsync(route,selected,sink.Queue.Reader,status,sink.Cancel.Token);
+        } catch when (sink.Cancel.IsCancellationRequested) {}
+        catch { status(sink.Label + ": relay failed; check pairing, cellular service and allowed ingest hosts."); }
+        finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
     }
     private async Task PublishAsync(Target target, Sink sink)
     {
@@ -172,14 +185,17 @@ internal sealed class StreamingSession
     private static void Kill(Process p) { try { if (!p.HasExited) p.Kill(entireProcessTree:true); } catch {} }
     private async Task CaptureAsync(IEnumerable<string> args, CancellationToken ct)
     {
-        using var process = Launch(args, false);
-        using var kill = ct.Register(() => Kill(process));
-        await process.WaitForExitAsync();
-        if (process.ExitCode != 0 && !ct.IsCancellationRequested)
-        {
-            status("Capture process failed (exit " + process.ExitCode + ").");
-            Stop();
-        }
+        try {
+            using var process = Launch(args, false);
+            using var kill = ct.Register(() => Kill(process));
+            await process.WaitForExitAsync();
+            if (process.ExitCode != 0 && !ct.IsCancellationRequested)
+            {
+                status("Capture process failed (exit " + process.ExitCode + ").");
+                Stop();
+            }
+        } catch when (ct.IsCancellationRequested) {}
+        catch { status("Could not start FFmpeg capture."); Stop(); }
     }
     private async Task PumpAsync(IEnumerable<string> args, Sink sink, Task? tunnel)
     {
