@@ -14,3 +14,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, OAuth, advanced audio, reconnection and game-performance adaptation remain work in progress.
 
 See [LICENSE](LICENSE).
+
+## Support the developer
+
+[☕ Buy me a coffee](https://support.anshulchauhan405405.workers.dev/) — optional support for Anshul Chauhan's independent development work. The contribution page is currently in test mode; real payments are not yet enabled.
