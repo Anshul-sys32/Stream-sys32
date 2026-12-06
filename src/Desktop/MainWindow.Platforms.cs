@@ -73,6 +73,39 @@ public partial class MainWindow
         RefreshPlatformAccounts();
         PlatformStatus.Text="Imported key cleared from memory. Revoke application access in your platform settings if desired; separately saved vault keys are not deleted.";
     }
+    private (Uri? Url,string? Token) GetKickReaderSettings()
+    {
+        string raw=KickReaderUrl.Text.Trim(),token=KickReaderToken.Password;
+        if(!Uri.TryCreate(raw,UriKind.Absolute,out var url)||url.Scheme!="https"||url.UserInfo.Length!=0||url.AbsolutePath!="/"||url.Query.Length!=0||url.Fragment.Length!=0||
+           token.Length is <32 or >256||token.Any(c=>c<=32||c>126))return (null,null);
+        return (url,token);
+    }
+    private async void SubscribeKickChat(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||youtubeOperation!=null||PlatformAccounts.SelectedItem is not PlatformRow selected||selected.Platform!="Kick"||
+           !platformChatAccounts.TryGetValue((selected.Platform,selected.Id),out var account))
+        {PlatformStatus.Text="Select an imported Kick account first.";return;}
+        var settings=GetKickReaderSettings();
+        if(settings.Url==null){PlatformStatus.Text="Enter your deployed HTTPS reader origin and reader token.";return;}
+        if(MessageBox.Show(this,"Enable Kick chat webhooks for "+account.Name+"? The webhook URL must already be configured in your Kick developer application. Messages will be delivered to that configured server.","Kick chat subscription",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(30));youtubeOperation=cancel;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        try
+        {
+            using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
+            using var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post,"https://api.kick.com/public/v1/events/subscriptions");
+            request.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",account.RequireChatToken());
+            request.Content=new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(new {broadcaster_user_id=long.Parse(account.Id,System.Globalization.CultureInfo.InvariantCulture),events=new[]{new {name="chat.message.sent",version=1}},method="webhook"}),System.Text.Encoding.UTF8,"application/json");
+            using var response=await http.SendAsync(request,cancel.Token);
+            if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Kick subscription rejected (HTTP "+(int)response.StatusCode+"). Check webhook setup, scope or existing subscription.");
+            using var doc=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel.Token));
+            if(!doc.RootElement.TryGetProperty("data",out var items)||items.ValueKind!=System.Text.Json.JsonValueKind.Array||!items.EnumerateArray().Any(x=>x.TryGetProperty("subscription_id",out var id)&&!string.IsNullOrWhiteSpace(id.GetString())))
+                throw new InvalidOperationException("Kick did not confirm a new subscription. Check existing subscriptions.");
+            PlatformStatus.Text="Kick confirmed subscription. Open comments to read from your configured webhook receiver.";
+        }
+        catch(InvalidOperationException ex){PlatformStatus.Text=ex.Message;}
+        catch{PlatformStatus.Text="Subscription not confirmed. Check Kick developer settings before retrying.";}
+        finally{youtubeOperation=null;Config.IsEnabled=true;StartButton.IsEnabled=session==null;RenderYouTube();}
+    }
     private void OpenTwitchDeveloper(object sender,RoutedEventArgs e)=>OpenPlatformPage("https://dev.twitch.tv/console/apps");
     private void OpenKickDeveloper(object sender,RoutedEventArgs e)=>OpenPlatformPage("https://kick.com/settings/developer");
     private void OpenPlatformPage(string url)
