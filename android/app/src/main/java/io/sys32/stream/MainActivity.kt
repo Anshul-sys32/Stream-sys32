@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private lateinit var pairingDetails: TextView
     private lateinit var pairingToggle: Button
     private lateinit var copyButton: Button
+    private lateinit var scanButton: Button
+    private var transferSocket: java.net.Socket? = null
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private lateinit var addresses: Spinner
@@ -240,7 +242,7 @@ class MainActivity : Activity() {
 
         val pairing = card()
         pairing.block(heading("Pair your PC"))
-        pairing.block(caption("Use the address, fingerprint and token in the desktop app. Keep these credentials private."), 6)
+        pairing.block(caption("Scan the QR shown on your PC to pair securely. Manual details remain available if needed."), 6)
         pairingDetails = text("Start the relay to generate credentials.", 13f, muted).apply {
             background = shape(field, 12, border)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -258,6 +260,8 @@ class MainActivity : Activity() {
         copyButton = button("Copy pairing") { copyPairing() }
         pairActions.weighted(pairingToggle)
         pairActions.weighted(copyButton, 8)
+        scanButton = button("Scan desktop QR", true) { scanPairing() }
+        pairing.block(scanButton, 10)
         pairing.block(pairActions, 10)
         home.block(pairing, 14)
         home.block(caption("Cellular data charges may apply. Only approved publishing hosts are reachable through the relay."), 14)
@@ -303,6 +307,7 @@ class MainActivity : Activity() {
         startButton = button("Start relay", true) { startRelay() }
         stopButton = button("Stop relay") {
             revealPairing = false
+            runCatching { transferSocket?.close() }; transferSocket = null
             requestedStartAt = 0
             stopService(Intent(this, RelayService::class.java))
             updateDashboard()
@@ -433,13 +438,64 @@ class MainActivity : Activity() {
         updateText(pairingDetails, when {
             pair.isBlank() -> "Start the relay to generate credentials."
             revealPairing -> pair
-            else -> "Credentials hidden • ready to copy"
+            else -> "Credentials hidden • ready to scan"
         })
         if (!revealPairing && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         updateText(pairingToggle, if (revealPairing) "Hide details" else "Show details")
         pairingToggle.isEnabled = pair.isNotBlank()
         copyButton.isEnabled = pair.isNotBlank()
+        scanButton.isEnabled = pair.isNotBlank() && transferSocket == null
+    }
+
+    private fun scanPairing() {
+        if (RelayService.pairing().isBlank() || transferSocket != null) return
+        revealPairing = false
+        updateDashboard()
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, QrScannerActivity::class.java), 32)
+    }
+
+    @Deprecated("Activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 32 || resultCode != RESULT_OK || transferSocket != null) return
+        val request = PairingRequest.parse(data?.getStringExtra("qr").orEmpty()) ?: return
+        if (RelayService.pairing().isBlank()) {
+            Toast.makeText(this, "Start the relay before pairing.", Toast.LENGTH_LONG).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Pair with this PC?")
+            .setMessage("Send your relay credentials securely to " + request.host + "? Only approve a computer you trust and whose QR you just scanned.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Pair") { _, _ -> sendPairing(request) }.show()
+    }
+
+    private fun sendPairing(request: PairingRequest) {
+        val pair = RelayService.pairing()
+        if (pair.isBlank() || transferSocket != null) return
+        val socket = java.net.Socket()
+        transferSocket = socket
+        updateDashboard()
+        Thread {
+            val success = runCatching {
+                socket.use {
+                    check(RelayService.pairing() == pair)
+                    request.send(pair, it)
+                }
+            }.isSuccess
+            runOnUiThread {
+                if (transferSocket !== socket) return@runOnUiThread
+                transferSocket = null
+                if (!isFinishing && !isDestroyed) {
+                    updateDashboard()
+                    Toast.makeText(this, if (success && RelayService.pairing() == pair)
+                        "PC paired. Select Go Live on the desktop."
+                        else "Pairing failed or expired. Open a new QR on your PC and check the local connection.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun copyPairing() {
@@ -535,6 +591,7 @@ class MainActivity : Activity() {
         handler.post(refresh)
     }
     override fun onStop() {
+        runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
         revealPairing = false
         updateDashboard()
