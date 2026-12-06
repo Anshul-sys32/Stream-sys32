@@ -73,3 +73,17 @@ Reject(() => AccountPlanner.Plan(dualProject, registry, new[] { horizontal with 
 Reject(() => AccountPlanner.Plan(project with { Destinations = new[] { a } }, registry, new[] { horizontal }));
 Reject(() => AccountPlanner.Plan(project with { Destinations = new[] { a } }, registry, new[] { new AccountDestination(a.Id, yt1.Id, YouTubeFormat.VerticalOnly) }));
 Console.WriteLine("YouTube format planner smoke tests passed.");
+
+var portable = new StreamingProfile(1,"obs","h264_nvenc",4500,60,"",new[] { new ProfileOutput("Channel","rtmps://a.rtmps.youtube.com/live2",false,true) });
+var json = ProfileCodec.Encode(portable);
+var roundTrip = ProfileCodec.Decode(json);
+Check(roundTrip.Outputs.Count==1 && roundTrip.Outputs[0]==portable.Outputs[0] && roundTrip.BitrateKbps==4500,"Portable profile round trip.");
+Reject(()=>ProfileCodec.Encode(portable with { BitrateKbps=0 }));
+Reject(()=>ProfileCodec.Encode(portable with { Outputs=new[]{new ProfileOutput("Bad","rtmps://user:secret@example.com/live",false,true)} }));
+try
+{
+    ProfileCodec.Decode(json.TrimEnd()[..^1]+",\"StreamKey\":\"secret\"}");
+    throw new Exception("Unknown credential field should be rejected.");
+}
+catch(System.Text.Json.JsonException) { }
+Console.WriteLine("Portable profile smoke tests passed.");

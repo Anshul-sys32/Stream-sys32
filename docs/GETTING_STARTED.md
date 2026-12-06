@@ -25,3 +25,5 @@ Standalone desktop capture uses GDI via FFmpeg; optional DirectShow audio source
 - Pairing TLS certificate is pinned; stream keys are in memory only in the phone-side publisher mode. PC FFmpeg publishing modes expose keys to local process inspection; do not use on untrusted/shared PCs. Plain RTMP is opt-in and is not encrypted beyond relay.
 - No guaranteed gaming latency/FPS impact; validate on real hardware and network. Current GDI capture can be expensive. No anti-cheat injection.
 - Phone-side publishers attempt bounded independent reconnects from the next H.264 keyframe. Direct/compatibility publishers still need automatic reconnect. Full scene editor, chat API, replay buffer, automated encoder adaptation and installers remain pending. This is an experimental MVP, not a production release.
+
+Portable profile import/export is available on the desktop; credentials and pairing details are intentionally excluded. Read-only OBS scene inspection does not import or recreate its scenes. See [progress and acceptance checklist](PROGRESS.md).
