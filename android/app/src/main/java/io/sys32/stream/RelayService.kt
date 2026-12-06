@@ -31,6 +31,7 @@ class RelayService : Service() {
     private val active = ConcurrentHashMap.newKeySet<Socket>()
     private val permits = Semaphore(16)
     private val aiPermit = Semaphore(1)
+    private val livePermit = Semaphore(1)
     private val lifecycleLock = Any()
     @Volatile private var running = false
     @Volatile private var cell: Network? = null
@@ -180,7 +181,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1","SS32/AI/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -192,6 +193,14 @@ class RelayService : Service() {
                 val reply = if (cell != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
+                return
+            }
+            if (protocol == "SS32/LIVE/1") {
+                if (!livePermit.tryAcquire()) return
+                try {
+                    client.soTimeout = 15000
+                    LiveControl.serve(input, client.outputStream)
+                } finally { livePermit.release() }
                 return
             }
             if (protocol == "SS32/AI/1") {
@@ -309,7 +318,7 @@ class RelayService : Service() {
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
         synchronized(lifecycleLock) {
-            running = false; cell = null; pair = ""; runCatching { server?.close() }; closeActive()
+            running = false; cell = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
         }
         if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
         if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {
