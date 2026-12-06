@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/stream-icon.ico</ApplicationIcon>
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</Version>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -17,4 +18,8 @@
   <Target Name="RequireGoogleOAuthResource" BeforeTargets="PrepareForBuild" Condition="'$(GoogleOAuthConfigPath)' != ''">
     <Error Condition="!Exists('$(GoogleOAuthConfigPath)')" Text="The generated Google desktop OAuth configuration is missing." />
   </Target>
+  <ItemGroup>
+    <Resource Include="Assets/stream-icon.png" />
+    <Resource Include="Assets/stream-icon.ico" />
+  </ItemGroup>
 </Project>

@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/stream-sys32-logo.png" alt="Stream-sys32 official logo" width="192"></p>
+
 # Stream-sys32
 
 Game first. Stream everywhere.
@@ -13,7 +15,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 - [Stable downloads](https://github.com/Anshul-sys32/Stream-sys32/releases)
 - [Build artifacts and test results](https://github.com/Anshul-sys32/Stream-sys32/actions)
 
-The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, OAuth, advanced audio, game-performance adaptation and live reconnect validation remain work in progress. Direct and compatibility publishers now attempt bounded keyframe-aligned recovery; bandwidth planning and optional Windows stream-key storage are available.
+The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, advanced account integration, advanced audio, game-performance adaptation and live reconnect validation remain work in progress. Direct and compatibility publishers now attempt bounded keyframe-aligned recovery; bandwidth planning and optional Windows stream-key storage are available.
 
 See [LICENSE](LICENSE).
 

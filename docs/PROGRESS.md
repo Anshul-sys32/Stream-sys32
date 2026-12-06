@@ -110,3 +110,7 @@ Read-only Google desktop OAuth authorization in the default browser, PKCE S256 a
 ## Official OAuth distribution
 
 Official Windows releases embed only the installed desktop OAuth client ID and client secret from GOOGLE_OAUTH_CLIENT_JSON on the release runner; ordinary CI and source builds remain secret-free. Sign in with Google uses the packaged client directly, and custom client selection stays available under advanced setup. Resource presence and configuration equality are verified without printing credentials. Desktop OAuth credentials are inherently extractable from distributed binaries. Production consent verification and live Google account test remain outstanding.
+
+## Official branding
+
+The approved navy-and-teal relay/play/broadcast logo is now the project wordmark. Small app icons use the cropped symbol with a light mint backing for legibility, including the Windows application resource and Android adaptive/themed launcher. README uses the full logo. Google consent branding remains configured separately in Google Cloud.
