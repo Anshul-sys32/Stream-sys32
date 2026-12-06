@@ -22,9 +22,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    packaging { resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/INDEX.LIST", "META-INF/DEPENDENCIES") }
 }
 
 dependencies {
     implementation("com.google.zxing:core:3.4.1")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
 }
