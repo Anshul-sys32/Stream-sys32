@@ -101,6 +101,9 @@ class MainActivity : Activity() {
             }
         }
         label("Pairing credentials authorize streaming through this phone. Share them only with your PC. Cellular data charges may apply.")
+        label("About · Developed by Anshul Chauhan", 14f)
+        button("GitHub · Anshul-sys32") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Anshul-sys32"))) }
+                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "GitHub: https://github.com/Anshul-sys32", Toast.LENGTH_LONG).show() } }
         setContentView(ScrollView(this).apply { addView(page) })
     }
     override fun onStart() { super.onStart(); handler.post(refresh) }
