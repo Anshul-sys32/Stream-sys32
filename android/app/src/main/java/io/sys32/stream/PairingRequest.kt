@@ -9,6 +9,8 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
+internal class PairingTransferException(val stage: String) : java.io.IOException("Pairing transfer failed at $stage")
+
 internal data class PairingRequest(val host: String, val port: Int, val pin: String, val challenge: String) {
     companion object {
         private val hash = Regex("[0-9a-fA-F]{64}")
@@ -45,22 +47,25 @@ internal data class PairingRequest(val host: String, val port: Int, val pin: Str
             }
         }
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        socket.bind(InetSocketAddress(local, 0))
-        socket.connect(InetSocketAddress(host, port), 8000)
+        try { socket.bind(InetSocketAddress(local, 0)) } catch (_: Exception) { throw PairingTransferException("local") }
+        try { socket.connect(InetSocketAddress(host, port), 8000) } catch (_: Exception) { throw PairingTransferException("connect") }
         socket.soTimeout = 8000
         (tls.socketFactory.createSocket(socket, host, port, true) as SSLSocket).use { secure ->
             secure.enabledProtocols = secure.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
             secure.soTimeout = 8000
-            secure.startHandshake()
+            try { secure.startHandshake() } catch (_: Exception) { throw PairingTransferException("tls") }
             val bytes = ("stream-sys32/pair-response/1\n$challenge\n$pairing").toByteArray(Charsets.US_ASCII)
             require(bytes.size <= 512)
             val out = DataOutputStream(secure.outputStream)
-            out.writeShort(bytes.size)
-            out.write(bytes)
-            out.flush()
-            val ack = ByteArray(3)
-            java.io.DataInputStream(secure.inputStream).readFully(ack)
-            require(ack.contentEquals("OK\n".toByteArray(Charsets.US_ASCII)))
+            try {
+                out.writeShort(bytes.size)
+                out.write(bytes)
+                out.flush()
+                val ack = ByteArray(3)
+                java.io.DataInputStream(secure.inputStream).readFully(ack)
+                if (!ack.contentEquals("OK\n".toByteArray(Charsets.US_ASCII))) throw PairingTransferException("response")
+            } catch (_: Exception) { throw PairingTransferException("response") }
+            finally { bytes.fill(0) }
         }
     }
 }
