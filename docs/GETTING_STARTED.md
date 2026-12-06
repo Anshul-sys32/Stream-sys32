@@ -31,3 +31,7 @@ Portable profile import/export is available on the desktop; credentials and pair
 ## Planning and emergency controls
 
 Use Network → Estimate bandwidth to estimate PC-path and cellular upload requirements from enabled outputs and configured bitrate. This estimate includes nominal 160 kbps audio per feed and 30% suggested headroom; actual overhead and OBS bitrates vary. In Profiles, enable the optional Ctrl+Alt+Shift+F11 emergency stop shortcut before starting a session. It is registered only while streaming and may be unavailable if another application owns the combination.
+
+## OBS studio controls
+
+With OBS WebSocket enabled and the existing localhost port/password configured, expand OBS Studio and load controls. Select a program scene, explicitly switch it, or request a still preview. Select an audio-capable input, read its state, then mute/unmute or apply a volume multiplier. Read OBS performance on demand. Configure replay buffer in OBS first; refresh replay state before using Start, Stop or Save replay. Confirm saved clips in OBS's configured output directory. These controls use OBS's existing capture and encode pipeline; they do not implement a native compositor, continuous preview, native audio mixer or native replay buffer. No extra polling is started.
