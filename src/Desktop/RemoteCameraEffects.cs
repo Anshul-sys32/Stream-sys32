@@ -19,7 +19,7 @@ internal sealed class RemoteCameraEffects : IDisposable
     private int disposed;
     private RemoteCameraEffects(TcpClient client,SslStream tls){this.client=client;this.tls=tls;}
 
-    public static bool UsePhone(RouteMode mode,bool publishing)=>publishing&&(mode is RouteMode.Android or RouteMode.AndroidFanout);
+    public static bool UsePhone(RouteMode mode,bool publishing,bool experimentalEnabled)=>experimentalEnabled&&publishing&&(mode is RouteMode.Android or RouteMode.AndroidFanout);
 
     public static async Task<RemoteCameraEffects> OpenAsync(RouteConfig route,CameraEffect effect,int strength,CancellationToken ct)
     {
