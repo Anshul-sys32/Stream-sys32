@@ -26,21 +26,46 @@ public partial class MainWindow
         YouTubeStreams.IsEnabled=connected&&!busy;
         YouTubeUseStream.IsEnabled=connected&&!busy&&YouTubeStreams.SelectedItem is YouTubeStream;
     }
-    private async void ConnectYouTube(object sender,RoutedEventArgs e)
+    private async void ConnectYouTube(object sender,RoutedEventArgs e) => await ConnectYouTubeAsync(false);
+    private async void ConnectCustomYouTube(object sender,RoutedEventArgs e) => await ConnectYouTubeAsync(true);
+
+    private async Task ConnectYouTubeAsync(bool custom)
     {
         if(session!=null||pairingBusy||captureProbeBusy||youtubeOperation!=null)return;
-        var picker=new OpenFileDialog {Title="Select Google Desktop OAuth client JSON",Filter="OAuth client JSON (*.json)|*.json"};
-        if(picker.ShowDialog(this)!=true)return;
-        YouTubeClientConfig config;
-        try
+        if(youtube?.IsConnected==true)return;
+        YouTubeClientConfig? config=null;
+        if(!custom)
         {
-            if(new FileInfo(picker.FileName).Length>65536)throw new ArgumentException();
-            config=YouTubeClientConfig.Parse(File.ReadAllText(picker.FileName));
+            try
+            {
+                using var resource=typeof(MainWindow).Assembly.GetManifestResourceStream("StreamSys32.GoogleDesktopOAuth.json");
+                if(resource!=null)
+                {
+                    if(resource.Length>65536)throw new ArgumentException();
+                    using var reader=new StreamReader(resource);
+                    config=YouTubeClientConfig.Parse(reader.ReadToEnd());
+                }
+            }
+            catch
+            {
+                YouTubeAccountStatus.Text="The packaged Google client configuration is invalid. Use a custom client or reinstall an official release.";
+                return;
+            }
         }
-        catch
+        if(config==null)
         {
-            YouTubeAccountStatus.Text="Choose the Desktop app OAuth client JSON downloaded from Google Cloud.";
-            return;
+            var picker=new OpenFileDialog {Title="Select Google Desktop OAuth client JSON",Filter="OAuth client JSON (*.json)|*.json"};
+            if(picker.ShowDialog(this)!=true)return;
+            try
+            {
+                if(new FileInfo(picker.FileName).Length>65536)throw new ArgumentException();
+                config=YouTubeClientConfig.Parse(File.ReadAllText(picker.FileName));
+            }
+            catch
+            {
+                YouTubeAccountStatus.Text="Choose the Desktop app OAuth client JSON downloaded from Google Cloud.";
+                return;
+            }
         }
         ClearYouTubeSession();
         using var cancel=new CancellationTokenSource();

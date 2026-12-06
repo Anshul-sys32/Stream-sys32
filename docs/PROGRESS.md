@@ -106,3 +106,7 @@ Release publication now requires Android API 35 emulator instrumentation tests u
 ## YouTube OAuth iteration
 
 Read-only Google desktop OAuth authorization in the default browser, PKCE S256 and random state, ephemeral loopback callback, fixed Google endpoints, session-only tokens, channel identity and existing compatible RTMPS stream selection. Keys populate disabled destination rows, never automatically publish. Disconnect clears retrieved keys from tracked rows; Google consent revocation and explicitly saved keys are managed separately. No modifications to relay, pairing or capture. Developer-provided Desktop OAuth JSON and Google Cloud API/consent setup required; live OAuth and API tests with an authorized account pending. Native broadcast creation, thumbnails, direct dual-format control and multi-account token persistence remain future work.
+
+## Official OAuth distribution
+
+Official Windows releases embed only the installed desktop OAuth client ID and client secret from GOOGLE_OAUTH_CLIENT_JSON on the release runner; ordinary CI and source builds remain secret-free. Sign in with Google uses the packaged client directly, and custom client selection stays available under advanced setup. Resource presence and configuration equality are verified without printing credentials. Desktop OAuth credentials are inherently extractable from distributed binaries. Production consent verification and live Google account test remain outstanding.

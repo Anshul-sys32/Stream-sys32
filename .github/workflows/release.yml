@@ -48,7 +48,50 @@ jobs:
       - run: dotnet build src/Desktop/Desktop.csproj -c Release
       - run: dotnet build src/NetworkProbe/NetworkProbe.csproj -c Release
       - run: dotnet run --project tests/StudioCore.Smoke/StudioCore.Smoke.csproj -c Release
-      - run: dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows
+      - name: Package official Google desktop client
+        shell: pwsh
+        env:
+          GOOGLE_OAUTH_CLIENT_JSON: ${{ secrets.GOOGLE_OAUTH_CLIENT_JSON }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $raw = $env:GOOGLE_OAUTH_CLIENT_JSON
+          if ([string]::IsNullOrWhiteSpace($raw) -or $raw.Length -gt 65536) { throw 'Missing or invalid GOOGLE_OAUTH_CLIENT_JSON.' }
+          try {
+            $parsed = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+            $id = [string]$parsed.installed.client_id
+            $secret = [string]$parsed.installed.client_secret
+            if ($id -cnotmatch '\A[A-Za-z0-9_-]{1,200}\.apps\.googleusercontent\.com\z' -or $secret -cnotmatch '\A[A-Za-z0-9_-]{1,512}\z') { throw 'Invalid installed client.' }
+          } catch {
+            throw 'GOOGLE_OAUTH_CLIENT_JSON must contain valid Google Desktop app client credentials.'
+          }
+          $config = Join-Path $env:RUNNER_TEMP ('stream-sys32-oauth-' + [Guid]::NewGuid().ToString('N') + '.json')
+          try {
+            # Only installed-client ID and client secret, not the full downloaded file.
+            $minimal = @{ installed = @{ client_id = $id; client_secret = $secret } } | ConvertTo-Json -Depth 3 -Compress
+            [System.IO.File]::WriteAllText($config, $minimal, [System.Text.UTF8Encoding]::new($false))
+            Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
+            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows "-p:GoogleOAuthConfigPath=$config"
+            if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
+            $dll = (Resolve-Path 'artifacts/windows/Desktop.dll').Path
+            $assembly = [System.Reflection.Assembly]::LoadFrom($dll)
+            if ($assembly.GetManifestResourceNames() -cnotcontains 'StreamSys32.GoogleDesktopOAuth.json') {
+              throw 'Official OAuth client resource is missing from the published assembly.'
+            }
+            $resource = $assembly.GetManifestResourceStream('StreamSys32.GoogleDesktopOAuth.json')
+            try {
+              $reader = [System.IO.StreamReader]::new($resource)
+              try { $actual = ConvertFrom-Json -InputObject ($reader.ReadToEnd()) -ErrorAction Stop }
+              finally { $reader.Dispose() }
+              if ($actual.installed.client_id -cne $id -or $actual.installed.client_secret -cne $secret) {
+                throw 'Packaged OAuth client did not match release configuration.'
+              }
+            } finally { $resource.Dispose() }
+            Write-Output 'Official desktop OAuth client resource verified.'
+          } finally {
+            Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
+            $raw = $null; $minimal = $null; $secret = $null; $parsed = $null; $actual = $null
+          }
       - shell: pwsh
         run: Compress-Archive -Path artifacts/windows/* -DestinationPath Stream-sys32-Windows-x64.zip
       - uses: actions/upload-artifact@v4

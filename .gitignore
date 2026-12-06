@@ -12,3 +12,9 @@
 *.keystore
 *.user
 .vs/
+
+# Google OAuth client downloads/local development credentials
+client_secret*.json
+client_id*.json
+**/google-oauth-client.json
+**/google_oauth_client.json

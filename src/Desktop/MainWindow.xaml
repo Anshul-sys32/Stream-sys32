@@ -273,8 +273,8 @@
         <WrapPanel><Button x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
        </StackPanel>
        <Expander Header="Google OAuth setup and privacy"><StackPanel>
-        <TextBlock Foreground="{StaticResource MutedBrush}" Text="First sign-in requires a Google Cloud Desktop OAuth client JSON. Read-only YouTube access. Tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault. No automatic broadcast creation or publication."/>
-        <Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Official releases use the registered Stream-sys32 desktop client. Source builds can use a custom Google Cloud Desktop OAuth client. Read-only access; tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault."/>
+        <Button Content="Use custom OAuth client" Click="ConnectCustomYouTube" HorizontalAlignment="Left"/><Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
         <Button Content="Manage Google account access" Click="OpenGoogleAccess" HorizontalAlignment="Left"/>
        </StackPanel></Expander>
       </StackPanel>
