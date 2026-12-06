@@ -392,7 +392,13 @@
    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
     <StackPanel>
      <Button x:Name="PlatformCancel" Content="Cancel account login" Click="CancelPlatformLogin" Visibility="Collapsed" IsEnabled="False"/>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><Button x:Name="CameraToggle" Content="Full-screen camera" IsEnabled="False" Click="ToggleCameraScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+     <TextBlock FontSize="18" FontWeight="SemiBold" Text="Live monitor"/>
+     <Button x:Name="PreviewToggle" Content="Show preview" Click="TogglePreview"/>
+     <StackPanel x:Name="PreviewPanel" Visibility="Collapsed"><Border Background="#080D12" CornerRadius="6" Height="160"><Image x:Name="LivePreviewImage" Stretch="Uniform"/></Border><TextBlock x:Name="PreviewStatus" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"/></StackPanel>
+     <Button Content="Show comments" Click="ShowComments"/>
+    </StackPanel></Border>
+    <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><Button x:Name="CameraToggle" Content="Full-screen camera" IsEnabled="False" Click="ToggleCameraScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
      <Expander Header="Network telemetry"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      <Border x:Name="YouTubeLivePanel" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
         <TextBlock Style="{StaticResource Eyebrow}" Text="YOUTUBE"/>
