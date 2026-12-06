@@ -1,4 +1,5 @@
 using System.IO;
+using StreamSys32.Studio;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -47,9 +48,8 @@ internal sealed class NetworkTunnel : IAsyncDisposable
             if (route.Mode == RouteMode.Android)
             {
                 byte[] expected = Convert.FromHexString(route.Fingerprint);
-                relay = new SslStream(transport, false, (_, cert, _, _) => cert != null &&
-                    CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(cert.GetRawCertData())));
-                await relay.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "Stream-sys32 Relay" }, timeout.Token);
+                relay = new SslStream(transport, false, (_, cert, _, _) => PairingCertificate.Matches(cert,expected));
+                await relay.AuthenticateAsClientAsync(RelayTls.Options((route.Phone ?? throw new InvalidOperationException("Phone address required.")).Address), timeout.Token);
                 var request = Encoding.ASCII.GetBytes($"SS32/1\n{route.Token}\n{target.Server.IdnHost}\n{RemotePort(target.Server)}\n");
                 await relay.WriteAsync(request, timeout.Token);
                 await relay.FlushAsync(timeout.Token);

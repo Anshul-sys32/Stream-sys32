@@ -40,6 +40,7 @@ public partial class MainWindow
         Config.IsEnabled=false; StartButton.IsEnabled=false;
         PairingSummary.Text="Connecting to phone…";
         string stage="network";
+        bool certificateSeen=false, pinMatched=false;
         try
         {
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -49,8 +50,12 @@ public partial class MainWindow
             await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
             stage="certificate";
             var expected=Convert.FromHexString(fingerprint);
-            using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,expected));
-            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {TargetHost="Stream-sys32 Relay",EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},timeout.Token);
+            using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>{
+                certificateSeen=cert!=null;
+                pinMatched=PairingCertificate.Matches(cert,expected);
+                return pinMatched;
+            });
+            await tls.AuthenticateAsClientAsync(RelayTls.Options(phone.Address),timeout.Token);
             stage="token";
             var payload=Encoding.ASCII.GetBytes("SS32/CHECK/1\n"+token+"\n");
             try { await tls.WriteAsync(payload,timeout.Token); await tls.FlushAsync(timeout.Token); }
@@ -66,11 +71,12 @@ public partial class MainWindow
             };
             return reply=="OK\n" || (!requireCellular && reply=="NC\n");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             PairingSummary.Text=stage switch {
                 "network"=>"Cannot reach the phone at port 9443. Check hotspot connection, selected Wi-Fi adapter and phone relay address.",
-                "certificate"=>"Phone reached, but TLS identity verification failed. Copy the current fingerprint; do not bypass verification.",
+                "certificate" when certificateSeen && !pinMatched=>"Phone certificate fingerprint does not match. Restart relay and scan or paste fresh credentials. Do not bypass verification.",
+                "certificate"=> $"Phone TLS handshake failed ({ex.GetType().Name}, 0x{(ex.InnerException??ex).HResult:X8}). {(pinMatched ? "Fingerprint matched." : "No verified certificate received.")} Check Android relay status and update both apps.",
                 _=>"Phone did not confirm pairing. Update both apps, restart the relay, and paste fresh credentials."
             };
             return false;

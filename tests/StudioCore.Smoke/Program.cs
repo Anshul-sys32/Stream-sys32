@@ -224,9 +224,7 @@ async Task PairingTlsRoundTrip(bool correctPin)
         bool accepted=false;
         try
         {
-            await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions {
-                TargetHost="127.0.0.1",EnabledSslProtocols=System.Security.Authentication.SslProtocols.Tls12
-            },timeout.Token);
+            await tls.AuthenticateAsClientAsync(RelayTls.Options(System.Net.IPAddress.Loopback),timeout.Token);
             var bytes=new byte[1];
             await tls.ReadExactlyAsync(bytes,timeout.Token);
             accepted=bytes[0]==42;
@@ -244,3 +242,6 @@ async Task PairingTlsRoundTrip(bool correctPin)
 await PairingTlsRoundTrip(true);
 await PairingTlsRoundTrip(false);
 Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
+
+Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");
+Check(RelayTls.Options(System.Net.IPAddress.Loopback).EnabledSslProtocols==System.Security.Authentication.SslProtocols.Tls12,"Consistent relay TLS protocol.");

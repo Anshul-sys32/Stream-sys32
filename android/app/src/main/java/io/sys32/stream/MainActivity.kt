@@ -437,7 +437,7 @@ class MainActivity : Activity() {
         fun updateText(view: TextView, value: String) {
             if (view.text.toString() != value) view.text = value
         }
-        updateText(statusDetail, if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else state)
+        updateText(statusDetail, if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else listOf(state, lines.getOrNull(3).orEmpty()).filter { it.isNotBlank() }.joinToString("\n"))
         updateText(connections, lines.getOrNull(1)?.substringAfter(": ") ?: "0")
         updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
         startButton.isEnabled = !active && !starting

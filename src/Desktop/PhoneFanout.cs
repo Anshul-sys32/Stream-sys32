@@ -1,4 +1,5 @@
 using System.IO;
+using StreamSys32.Studio;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -23,9 +24,8 @@ internal static class PhoneFanout
         client.Client.Bind(new IPEndPoint(adapter.Address,0));
         await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
         byte[] expected = Convert.FromHexString(route.Fingerprint);
-        using var tls = new SslStream(client.GetStream(),false,(_,cert,_,_)=>cert != null &&
-            CryptographicOperations.FixedTimeEquals(expected,SHA256.HashData(cert.GetRawCertData())));
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost="Stream-sys32 Relay" },timeout.Token);
+        using var tls = new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,expected));
+        await tls.AuthenticateAsClientAsync(RelayTls.Options(phone.Address),timeout.Token);
         var lines = new List<string> { "SS32/FANOUT/1",route.Token,targets.Length.ToString() };
         foreach (var target in targets)
         {

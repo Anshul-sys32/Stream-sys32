@@ -92,3 +92,7 @@ Resume from these concrete gaps rather than assuming a production release.
 ## QR certificate compatibility fix
 
 The Windows QR listener now uses a temporary user-scoped PFX import instead of handing an ephemeral RSA certificate directly to Schannel (Windows TLS). The random identity, 90-second challenge window, TLS encryption and exact certificate pin remain. No root certificate is installed and no persistent-key flag is used. Added a live loopback TLS handshake test and wrong-pin rejection to StudioCore.Smoke. The original device error was consistent with the documented Schannel limitation; actual hotspot retest remains necessary.
+
+## Phone TLS compatibility iteration
+
+The PC-to-phone relay handshake is separate from PC QR listener TLS. The Android relay now uses a versioned P-256 ECDSA AndroidKeyStore key and an on-device loopback pinned TLS 1.2 self-test before advertising credentials. All Windows relay operations share actual-IP TLS 1.2 options and retain exact certificate pinning. The old RSA key is not deleted; upgrading changes the relay fingerprint, so users must restart and re-pair. Diagnostics distinguish fingerprint mismatch from handshake failure, with safe exception type/HResult and phone-side status. The change addresses possible provider/signature negotiation issues, not a confirmed device root cause. Hardware/AndroidKeyStore and cross-device handshake verification remain necessary.

@@ -22,9 +22,10 @@ class RelayService : Service() {
         private const val CHANNEL = "relay"
         @Volatile private var state = "Stopped"
         @Volatile private var pair = ""
+        @Volatile private var tlsDiagnostic = ""
         private val count = AtomicInteger()
         private val uploaded = AtomicLong()
-        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB"
+        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\n$tlsDiagnostic"
         fun pairing() = pair
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
@@ -73,7 +74,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; uploaded.set(0); state = "Starting relay"; stopReason = null
+        running = true; pair = ""; tlsDiagnostic = ""; uploaded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -104,11 +105,16 @@ class RelayService : Service() {
         try {
             val local = InetAddress.getByName(address)
             require(local is Inet4Address && local.isSiteLocalAddress)
-            val (context, fingerprint) = tlsContext()
+            val (context, fingerprint) = try { tlsContext() } catch (_: Exception) {
+                stopReason = "Stopped: relay TLS certificate self-test failed"
+                state = stopReason!!
+                stopSelf()
+                return
+            }
             val token = android.util.Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) },
                 android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
             val listener = context.serverSocketFactory.createServerSocket() as SSLServerSocket
-            listener.enabledProtocols = listener.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            listener.enabledProtocols = arrayOf("TLSv1.2")
             listener.bind(InetSocketAddress(local, PORT))
             synchronized(lifecycleLock) {
                 if (!running) { listener.close(); return }
@@ -130,31 +136,82 @@ class RelayService : Service() {
             if (running) { stopReason = "Relay listener failed"; state = stopReason!!; stopSelf() }
         }
     }
+    // Use an EC signing key in AndroidKeyStore, avoiding RSA-PSS provider
+    // interoperability differences. The old RSA alias is left untouched.
     private fun tlsContext(): Pair<SSLContext, String> {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val alias = "stream-sys32-relay"
+        val alias = "stream-sys32-relay-ec-v2"
         if (!ks.containsAlias(alias)) {
-            val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
-            generator.initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(2048).setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
-                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
-                .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=Stream-sys32 Relay")).build())
+            val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
+            generator.initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(java.security.spec.ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
+                .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=Stream-sys32 Relay"))
+                .setCertificateNotBefore(java.util.Date(System.currentTimeMillis()-86400000L))
+                .setCertificateNotAfter(java.util.Date(System.currentTimeMillis()+315360000000L))
+                .build())
             generator.generateKeyPair()
         }
         val cert = ks.getCertificate(alias) as X509Certificate
+        val key = ks.getKey(alias, null) as PrivateKey
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it.toInt() and 255) }
-        // Use only this key, not arbitrary keys in the application keystore.
+        fun supports(type: String?) = type == "EC" || type == "ECDSA" || type == "EC_EC"
         val manager = object : X509ExtendedKeyManager() {
             override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
             override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
-            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = if (keyType?.startsWith("RSA") == true) arrayOf(alias) else null
-            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = if (keyType?.startsWith("RSA") == true) alias else null
+            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = if (supports(keyType)) arrayOf(alias) else null
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = if (supports(keyType)) alias else null
+            override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?) = if (supports(keyType)) alias else null
             override fun getCertificateChain(name: String?) = if (name == alias) arrayOf(cert) else null
-            override fun getPrivateKey(name: String?) = if (name == alias) ks.getKey(alias, null) as PrivateKey else null
+            override fun getPrivateKey(name: String?) = if (name == alias) key else null
         }
-        return SSLContext.getInstance("TLS").apply { init(arrayOf<KeyManager>(manager), null, SecureRandom()) } to fingerprint
+        val context = SSLContext.getInstance("TLS").apply { init(arrayOf<KeyManager>(manager), null, SecureRandom()) }
+        // Prove that the device can present this certificate and sign a TLS
+        // handshake before advertising any credentials. No external network.
+        verifyLocalTls(context, cert)
+        return context to fingerprint
     }
+
+    private fun verifyLocalTls(context: SSLContext, certificate: X509Certificate) {
+        val pin = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+                throw java.security.cert.CertificateException("Client authentication not supported")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (chain.isEmpty() || !MessageDigest.isEqual(pin, MessageDigest.getInstance("SHA-256").digest(chain[0].encoded)))
+                    throw java.security.cert.CertificateException("Relay self-test pin mismatch")
+            }
+        }
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val clientContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), SecureRandom()) }
+        (context.serverSocketFactory.createServerSocket() as SSLServerSocket).use { listener ->
+            listener.enabledProtocols = arrayOf("TLSv1.2")
+            listener.soTimeout = 5000
+            listener.bind(InetSocketAddress(loopback, 0))
+            val serverTest = workers.submit {
+                (listener.accept() as SSLSocket).use { peer ->
+                    peer.soTimeout = 5000
+                    peer.startHandshake()
+                    peer.outputStream.write(42)
+                    peer.outputStream.flush()
+                }
+            }
+            try {
+                Socket().use { raw ->
+                    raw.connect(InetSocketAddress(loopback, listener.localPort), 5000)
+                    (clientContext.socketFactory.createSocket(raw, "127.0.0.1", listener.localPort, true) as SSLSocket).use { client ->
+                        client.enabledProtocols = arrayOf("TLSv1.2")
+                        client.soTimeout = 5000
+                        client.startHandshake()
+                        check(client.inputStream.read() == 42)
+                    }
+                }
+                serverTest.get(5, TimeUnit.SECONDS)
+            } finally { serverTest.cancel(true) }
+        }
+    }
+
     private fun line(input: InputStream, max: Int = 512): String {
         val bytes = ByteArrayOutputStream()
         while (bytes.size() <= max) {
@@ -179,7 +236,13 @@ class RelayService : Service() {
         var counted = false
         try {
             client.soTimeout = 10000
-            client.startHandshake()
+            try {
+                client.startHandshake()
+                tlsDiagnostic = ""
+            } catch (ex: Exception) {
+                tlsDiagnostic = "PC TLS handshake failed (" + ex.javaClass.simpleName + "). Update both apps and retry pairing."
+                return
+            }
             val input = client.inputStream
             val protocol = line(input)
             if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1")) return
