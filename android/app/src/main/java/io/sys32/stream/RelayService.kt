@@ -59,9 +59,13 @@ class RelayService : Service() {
         if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
         if (running) return START_NOT_STICKY
         val address = intent?.getStringExtra("address") ?: run { stopSelf(); return START_NOT_STICKY }
-        val allowed = intent.getStringExtra("hosts").orEmpty().split(Regex("\\s+"))
-            .map { it.trim().lowercase(Locale.ROOT) }.filter { it.matches(Regex("[a-z0-9.-]{1,253}")) }.toSet()
-        if (allowed.isEmpty()) { stopSelf(); return START_NOT_STICKY }
+        val allowed = RelayConfig.publishingHosts(intent.getStringExtra("hosts").orEmpty())
+        if (!RelayConfig.privateIpv4(address) || allowed == null) {
+            stopReason = "Stopped: invalid relay configuration"
+            state = stopReason!!
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming relay", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 1, Intent(this, RelayService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
