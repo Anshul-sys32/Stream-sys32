@@ -276,7 +276,16 @@
      <Button Content="Export profile" Click="ExportProfile"/>
      <Button Content="Check for updates" Click="CheckForUpdates"/>
     </WrapPanel>
-    <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
+    <Expander Header="Keyboard shortcuts" IsExpanded="True"><StackPanel>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Click a binding field and press your preferred key combination. Shortcuts work globally during an active session." Margin="0,0,0,8"/>
+      <TextBlock Text="Break screen toggle"/>
+      <DockPanel><Button DockPanel.Dock="Right" Content="Clear" Tag="break" Click="ClearSceneShortcut" Margin="8,6,0,14"/><TextBox x:Name="BreakBinding" IsReadOnly="True" PreviewKeyDown="CaptureSceneShortcut" AutomationProperties.Name="Break screen shortcut"/></DockPanel>
+      <TextBlock Text="Full-screen camera toggle"/>
+      <DockPanel><Button DockPanel.Dock="Right" Content="Clear" Tag="camera" Click="ClearSceneShortcut" Margin="8,6,0,14"/><TextBox x:Name="CameraBinding" IsReadOnly="True" PreviewKeyDown="CaptureSceneShortcut" AutomationProperties.Name="Full-screen camera shortcut"/></DockPanel>
+      <Button Content="Restore defaults" Click="ResetSceneShortcuts" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="ShortcutStatus" Foreground="{StaticResource MutedBrush}" Text="Changes apply to the next streaming session."/>
+      <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
+     </StackPanel></Expander>
     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
     <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
     <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
@@ -292,6 +301,14 @@
       <TextBlock x:Name="BreakImageLabel" Text="Built-in break screen" Foreground="{StaticResource MutedBrush}"/>
       <WrapPanel><Button Content="Choose image" Click="ChooseBreakImage"/><Button Content="Use default" Click="ResetBreakImage"/></WrapPanel>
       <TextBlock Foreground="{StaticResource MutedBrush}" Text="PNG/JPEG, up to 20 MB. Image is fitted with padding in both orientations. Audio stays live. Not a privacy guarantee; desktop capture continues behind the scene." Margin="0,8,0,0"/>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,12,0,0"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Full-screen camera"/>
+      <CheckBox x:Name="EnableCamera" Content="Enable camera scene for the next session" Margin="0,12,0,8"/>
+      <DockPanel><Button DockPanel.Dock="Right" Content="Detect cameras" Click="DetectCameraDevices" Margin="8,6,0,14"/><ComboBox x:Name="CameraChoices" SelectionChanged="CameraChoiceChanged" AutomationProperties.Name="Camera device"/></DockPanel>
+      <TextBlock x:Name="CameraStatus" Foreground="{StaticResource MutedBrush}" Text="Select a DirectShow camera before starting."/>
+      <Expander Header="Manual camera device"><StackPanel><TextBlock Text="Exact DirectShow video input name"/><TextBox x:Name="CameraDevice"/></StackPanel></Expander>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Camera stays open for the session but is not selected in the outgoing scene until toggled. Both orientations fit the camera image without stretching. Audio is unchanged." Margin="0,8,0,0"/>
      </StackPanel></Border>
     </StackPanel></ScrollViewer></TabItem>
     <TabItem Header="YouTube"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
@@ -336,7 +353,7 @@
    </TabControl>
    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
     <StackPanel>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><Button x:Name="CameraToggle" Content="Full-screen camera" IsEnabled="False" Click="ToggleCameraScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
      <Expander Header="Network telemetry"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      <Border x:Name="YouTubeLivePanel" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
         <TextBlock Style="{StaticResource Eyebrow}" Text="YOUTUBE"/>
