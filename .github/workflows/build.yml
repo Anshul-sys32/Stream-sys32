@@ -16,7 +16,29 @@ jobs:
       - run: dotnet build src/Desktop/Desktop.csproj -c Release
       - run: dotnet build src/NetworkProbe/NetworkProbe.csproj -c Release
       - run: dotnet run --project tests/StudioCore.Smoke/StudioCore.Smoke.csproj -c Release
-      - run: dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows
+      - name: Publish Windows build with public OAuth identifiers
+        shell: pwsh
+        env:
+          TWITCH_CLIENT_ID: ${{ vars.TWITCH_CLIENT_ID }}
+          KICK_CLIENT_ID: ${{ vars.KICK_CLIENT_ID }}
+          KICK_OAUTH_BACKEND_URL: ${{ vars.KICK_OAUTH_BACKEND_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = Join-Path $env:RUNNER_TEMP ('stream-sys32-public-' + [Guid]::NewGuid().ToString('N') + '.json')
+          try {
+            $twitch = [string]$env:TWITCH_CLIENT_ID
+            $kick = [string]$env:KICK_CLIENT_ID
+            $backend = [string]$env:KICK_OAUTH_BACKEND_URL
+            foreach ($id in @($twitch, $kick)) {
+              if ($id -and $id -cnotmatch '\A[A-Za-z0-9_-]{1,512}\z') { throw 'Invalid platform client ID.' }
+            }
+            $json = @{ twitchClientId = $twitch; kickClientId = $kick; kickBackendUrl = $backend } | ConvertTo-Json -Compress
+            [System.IO.File]::WriteAllText($config, $json, [System.Text.UTF8Encoding]::new($false))
+            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows "-p:PlatformOAuthConfigPath=$config"
+            if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
+          } finally {
+            Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Stream-sys32-Windows
