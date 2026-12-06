@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -21,9 +21,12 @@ internal sealed class StreamingSession
     private int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
     public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&!Completion.IsCompleted;
-    public async Task<bool> SetBreakAsync(bool enabled)
+    public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&!Completion.IsCompleted;
+    public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
+    public Task<bool> SetCameraAsync(bool enabled)=>SetOverlayAsync("camera",enabled,CanSwitchCamera);
+    private async Task<bool> SetOverlayAsync(string overlay,bool enabled,bool available)
     {
-        if(!CanSwitchScene||!await sceneGate.WaitAsync(0))return false;
+        if(!available||!await sceneGate.WaitAsync(0))return false;
         try
         {
             int port=breakPort,count=breakFeeds;
@@ -33,13 +36,13 @@ internal sealed class StreamingSession
                 socket.Connect($"tcp://127.0.0.1:{port}");
                 for(int i=0;i<count;i++)
                 {
-                    if(!socket.TrySendFrame(TimeSpan.FromSeconds(2),$"overlay@break{i} enable {(enabled?1:0)}")||
+                    if(!socket.TrySendFrame(TimeSpan.FromSeconds(2),$"overlay@{overlay}{i} enable {(enabled?1:0)}")||
                        !socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)||!reply.StartsWith("0 ",StringComparison.Ordinal))return false;
                 }
                 return true;
             });
             if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
-            else status(enabled?"Break screen selected · audio remains live.":"Desktop scene selected.");
+            else status((overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
             return ok;
         }
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
@@ -110,25 +113,51 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
                 args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
-            if(config.BreakImage!=null)
+            bool sceneGraph=config.BreakImage!=null||config.CameraDevice!=null;
+            if(sceneGraph)
             {
-                // Only local loopback is used for filter commands. No stream keys enter the graph.
                 var reservation=new TcpListener(IPAddress.Loopback,0);
                 reservation.Start();
                 breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
                 reservation.Stop();
                 breakFeeds=feeds.Count;
-                args.AddRange(new[]{"-i",config.BreakImage});
+                int nextInput=2, cameraInput=-1, breakInput=-1;
+                if(config.CameraDevice!=null)
+                {
+                    cameraInput=nextInput++;
+                    args.AddRange(new[]{"-thread_queue_size","128","-f","dshow","-i","video="+config.CameraDevice});
+                }
+                if(config.BreakImage!=null)
+                {
+                    breakInput=nextInput++;
+                    args.AddRange(new[]{"-i",config.BreakImage});
+                }
                 var graph=new List<string>();
-                graph.Add($"[0:v]zmq=bind_address='tcp\\://127.0.0.1\\:{breakPort}'"+(feeds.Count==1?"[d0]":",split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[d{i}]"))));
-                if(feeds.Count>1)graph.Add("[2:v]split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[b{i}]")));
+                string Split(string prefix)=>feeds.Count==1?$"[{prefix}0]":",split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[{prefix}{i}]"));
+                graph.Add($"[0:v]zmq=bind_address='tcp\\://127.0.0.1\\:{breakPort}'"+Split("d"));
+                void Source(int input,string prefix)
+                {
+                    if(input>=0)graph.Add($"[{input}:v]setpts=PTS-STARTPTS"+Split(prefix));
+                }
+                Source(cameraInput,"c");Source(breakInput,"b");
                 for(int i=0;i<feeds.Count;i++)
                 {
                     int w=feeds[i].Vertical?1080:1920,h=feeds[i].Vertical?1920:1080;
                     string fit=$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
                     graph.Add($"[d{i}]{fit}[base{i}]");
-                    graph.Add($"{(feeds.Count==1?"[2:v]":$"[b{i}]")}{fit},format=yuv420p[slide{i}]");
-                    graph.Add($"[base{i}][slide{i}]overlay@break{i}=enable=0:repeatlast=1:eof_action=repeat[out{i}]");
+                    string current=$"[base{i}]";
+                    if(cameraInput>=0)
+                    {
+                        graph.Add($"[c{i}]{fit},format=yuv420p[cam{i}]");
+                        string output=breakInput>=0?$"[cameraout{i}]":$"[out{i}]";
+                        graph.Add($"{current}[cam{i}]overlay@camera{i}=enable=0:repeatlast=1:eof_action=repeat{output}");
+                        current=output;
+                    }
+                    if(breakInput>=0)
+                    {
+                        graph.Add($"[b{i}]{fit},format=yuv420p[slide{i}]");
+                        graph.Add($"{current}[slide{i}]overlay@break{i}=enable=0:repeatlast=1:eof_action=repeat[out{i}]");
+                    }
                 }
                 args.AddRange(new[]{"-filter_complex",string.Join(";",graph)});
             }
@@ -136,8 +165,8 @@ internal sealed class StreamingSession
             {
                 var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                args.AddRange(new[] {"-map",config.BreakImage==null?"0:v:0":$"[out{i}]","-map","1:a:0"});
-                if(config.BreakImage==null)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
+                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map","1:a:0"});
+                if(!sceneGraph)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
                 args.AddRange(new[] {
                     "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
                     "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
