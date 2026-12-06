@@ -257,7 +257,7 @@
       </StackPanel></Border>
       <Expander Header="Capture engine and diagnostics"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Create your broadcast on the streaming platform, then enter its ingest server and stream key below. Start with an unlisted test."/><Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,14,0,8">
+    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Connect YouTube to manage broadcasts here, or enter another platform’s ingest server and stream key. Start with an unlisted test."/><Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,14,0,8">
       <StackPanel>
        <TextBlock FontWeight="SemiBold" FontSize="17" Text="YouTube account"/>
        <TextBlock x:Name="YouTubeAccountStatus" Foreground="{StaticResource MutedBrush}" Text="Connect your channel through Google. No password or stream-key copy needed." Margin="0,6,0,8"/>
@@ -271,9 +271,24 @@
         <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
         <TextBlock x:Name="YouTubeStreamStatus" Foreground="{StaticResource MutedBrush}"/>
         <WrapPanel><Button x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
+        <StackPanel x:Name="YouTubeBroadcastControls" Margin="0,14,0,0">
+         <TextBlock FontSize="17" FontWeight="SemiBold" Text="Broadcast controls"/>
+         <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="Create a broadcast using the selected ingest stream, start the local stream, then go live here. Ending a broadcast is permanent."/>
+         <TextBlock Text="Broadcast title" Margin="0,8,0,0"/>
+         <TextBox x:Name="YouTubeBroadcastTitle" MaxLength="100"/>
+         <TextBlock Text="Visibility"/>
+         <ComboBox x:Name="YouTubePrivacy" SelectedIndex="0"><ComboBoxItem Content="unlisted"/><ComboBoxItem Content="private"/><ComboBoxItem Content="public"/></ComboBox>
+         <TextBlock Text="Audience"/>
+         <ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
+         <Button Content="Create and bind broadcast" Click="CreateYouTubeBroadcast" HorizontalAlignment="Left"/>
+         <TextBlock Text="Upcoming / active broadcasts" Margin="0,8,0,0"/>
+         <ComboBox x:Name="YouTubeBroadcastList"/>
+         <WrapPanel><Button Content="Refresh broadcasts" Click="RefreshBroadcasts"/><Button Content="Go live on YouTube" Click="GoLiveYouTube"/><Button Content="End broadcast" Click="EndYouTubeBroadcast"/></WrapPanel>
+         <TextBlock x:Name="YouTubeBroadcastStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
        </StackPanel>
        <Expander Header="Google OAuth setup and privacy"><StackPanel>
-        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Official releases use the registered Stream-sys32 desktop client. Source builds can use a custom Google Cloud Desktop OAuth client. Read-only access; tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault."/>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Official releases use the registered Stream-sys32 desktop client. Source builds can use a custom Google Cloud Desktop OAuth client. Broadcast management access; tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault."/>
         <Button Content="Use custom OAuth client" Click="ConnectCustomYouTube" HorizontalAlignment="Left"/><Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
         <Button Content="Manage Google account access" Click="OpenGoogleAccess" HorizontalAlignment="Left"/>
        </StackPanel></Expander>
