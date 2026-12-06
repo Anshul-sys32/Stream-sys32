@@ -87,3 +87,16 @@ try
 }
 catch(System.Text.Json.JsonException) { }
 Console.WriteLine("Portable profile smoke tests passed.");
+
+var pin = new string('a', 64);
+var pairingSecret = new string('Z', 43) + "=";
+var payload = $"192.168.43.1:9443\n{pin}\n{pairingSecret}";
+Check(PhonePairing.TryParse(payload, out var pairAddress, out var pairPin, out var pairToken), "Valid Android pairing.");
+Check(pairAddress == "192.168.43.1:9443" && pairPin == pin && pairToken == pairingSecret, "Pairing round trip.");
+Check(PhonePairing.TryParse(payload.Replace("\n","\r\n"), out _, out _, out _), "Windows clipboard line endings.");
+foreach (var bad in new[] { "", payload.Replace("192.168.43.1","8.8.8.8"), payload.Replace("9443","443"), payload.Replace("192.168.43.1","192.168.043.1"), payload.Replace("192.168.43.1","192.168.43.256"), payload.Replace(pin,"invalid"), payload.Replace(pairingSecret,"short"), payload+"\nextra", new string('x',513) })
+{
+    Check(!PhonePairing.TryParse(bad, out var badAddress, out var badPin, out var badToken), "Malformed pairing rejected.");
+    Check(badAddress == "" && badPin == "" && badToken == "", "No partial pairing data returned.");
+}
+Console.WriteLine("Android pairing parser smoke tests passed.");
