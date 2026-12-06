@@ -363,9 +363,30 @@
 
      <Button Content="Open YouTube Studio" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/>
     </StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Twitch / Kick"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+     <TextBlock Style="{StaticResource SectionTitle}" Text="Connected accounts"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Authorize a channel in your browser, import its secure stream key, then enable its destination. Repeat for additional accounts." Margin="0,0,0,12"/>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Twitch"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Register a Public application once. No client secret required."/>
+      <TextBlock Text="Client ID" Margin="0,8,0,0"/><TextBox x:Name="TwitchClientId"/>
+      <WrapPanel><Button Content="Connect Twitch" Click="ConnectTwitch"/><Button Content="Developer console" Click="OpenTwitchDeveloper"/></WrapPanel>
+      <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53681/"/></Expander>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use your own developer app credentials. The secret is cleared after authorization and is never saved."/>
+      <TextBlock Text="Client ID" Margin="0,8,0,0"/><TextBox x:Name="KickClientId"/>
+      <TextBlock Text="Client secret"/><PasswordBox x:Name="KickClientSecret"/>
+      <WrapPanel><Button Content="Connect Kick" Click="ConnectKick"/><Button Content="Developer settings" Click="OpenKickDeveloper"/></WrapPanel>
+      <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53682/"/></Expander>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Imported accounts"/><ComboBox x:Name="PlatformAccounts"/><Button Content="Disconnect selected account" Click="DisconnectPlatform" HorizontalAlignment="Left"/><TextBlock x:Name="PlatformStatus" Foreground="{StaticResource MutedBrush}" Text="No accounts imported."/></StackPanel></Border>
+    </StackPanel></ScrollViewer></TabItem>
    </TabControl>
    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
     <StackPanel>
+     <Button x:Name="PlatformCancel" Content="Cancel account login" Click="CancelPlatformLogin" Visibility="Collapsed" IsEnabled="False"/>
      <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><Button x:Name="CameraToggle" Content="Full-screen camera" IsEnabled="False" Click="ToggleCameraScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
      <Expander Header="Network telemetry"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      <Border x:Name="YouTubeLivePanel" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
