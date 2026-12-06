@@ -10,6 +10,7 @@ public partial class MainWindow
     private bool studioBusy;
     private string? loadedAudioInput;
     private bool? audioMuted;
+    private bool? replayActive;
 
     private void RenderStudio()
     {
@@ -20,6 +21,9 @@ public partial class MainWindow
         AudioMuteButton.IsEnabled = audioReady;
         AudioVolumeSlider.IsEnabled = audioReady;
         ApplyAudioButton.IsEnabled = audioReady;
+        ReplayStartButton.IsEnabled = !studioBusy && replayActive == false;
+        ReplayStopButton.IsEnabled = !studioBusy && replayActive == true;
+        ReplaySaveButton.IsEnabled = !studioBusy && replayActive == true;
         AudioMuteButton.Content = audioMuted switch { true => "Unmute", false => "Mute", _ => "Mute / unmute" };
     }
 
@@ -37,6 +41,7 @@ public partial class MainWindow
         catch
         {
             loadedAudioInput=null; audioMuted=null; ProgramPreview.Source=null;
+            replayActive=null; ReplayStatus.Text="Replay state unknown; refresh.";
             StudioStatus.Text="OBS operation failed or state is unknown. Check the local WebSocket and refresh before changing controls.";
         }
         finally { studioBusy=false; RenderStudio(); }
@@ -109,6 +114,31 @@ public partial class MainWindow
             await RefreshAudio(obs,input);
         });
     }
+
+    private async Task RefreshReplay(ObsCameraClient obs)
+    {
+        replayActive=await obs.ReplayActive();
+        ReplayStatus.Text=replayActive==true?"OBS replay buffer active.":"OBS replay buffer stopped.";
+    }
+
+    private async void ReadReplay(object sender,RoutedEventArgs e) =>
+        await StudioAction(RefreshReplay);
+
+    private async void StartReplay(object sender,RoutedEventArgs e) =>
+        await StudioAction(async obs => { await obs.SetReplayActive(true); await RefreshReplay(obs); });
+
+    private async void StopReplay(object sender,RoutedEventArgs e) =>
+        await StudioAction(async obs => { await obs.SetReplayActive(false); await RefreshReplay(obs); });
+
+    private async void SaveReplay(object sender,RoutedEventArgs e) =>
+        await StudioAction(async obs =>
+        {
+            await obs.SaveReplay();
+            ReplayStatus.Text="OBS accepted save request. Verify the clip in its configured replay directory.";
+        });
+
+    private async void ReadPerformance(object sender,RoutedEventArgs e) =>
+        await StudioAction(async obs => { StudioStatus.Text=await obs.PerformanceSnapshot(); });
 
     private async void SnapshotProgram(object sender,RoutedEventArgs e)
     {
