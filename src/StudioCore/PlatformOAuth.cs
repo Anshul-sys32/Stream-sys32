@@ -51,9 +51,10 @@ public static class PlatformOAuth
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Platform API request failed (HTTP "+(int)response.StatusCode+"). Check permissions and channel eligibility.");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
-    public static async Task<PlatformAccount> Connect(bool kick,string clientId,string? personalSecret,Action<string> openBrowser,CancellationToken cancellation)
+    public static async Task<PlatformAccount> Connect(bool kick,string clientId,string? personalSecret,Action<string> openBrowser,CancellationToken cancellation,Uri? kickBackend=null)
     {
-        if(!Credential(clientId)||(kick&&(personalSecret==null||!Credential(personalSecret))))
+        if(kickBackend!=null&&(!kick||kickBackend.Scheme!="https"||kickBackend.UserInfo.Length!=0||kickBackend.AbsolutePath!="/"||kickBackend.Query.Length!=0||kickBackend.Fragment.Length!=0))throw new ArgumentException("Invalid Kick OAuth backend origin.");
+        if(!Credential(clientId)||(kick&&kickBackend==null&&(personalSecret==null||!Credential(personalSecret))))
             throw new ArgumentException("Enter valid developer application credentials.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));var ct=timeout.Token;
@@ -92,9 +93,10 @@ public static class PlatformOAuth
         }
         finally{listener.Stop();}
         var form=new Dictionary<string,string>{{"client_id",clientId},{"redirect_uri",redirect},{"code",code},{"code_verifier",verifier},{"grant_type","authorization_code"}};
-        if(kick)form["client_secret"]=personalSecret!;
+        if(kick&&kickBackend==null)form["client_secret"]=personalSecret!;
         using var body=new FormUrlEncodedContent(form);
-        using var response=await Http.PostAsync(kick?"https://id.kick.com/oauth/token":"https://id.twitch.tv/oauth2/token",body,ct);
+        string endpoint=kickBackend!=null?new Uri(kickBackend,"/oauth/token").AbsoluteUri:kick?"https://id.kick.com/oauth/token":"https://id.twitch.tv/oauth2/token";
+        using var response=await Http.PostAsync(endpoint,body,ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Token exchange failed (HTTP "+(int)response.StatusCode+"). Verify application type and registered callback.");
         using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         string token=String(json.RootElement,"access_token");
