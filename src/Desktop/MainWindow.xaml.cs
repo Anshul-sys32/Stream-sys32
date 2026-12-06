@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LoadShortcutSettings();
+        CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
         LoadAdapters();
@@ -396,8 +397,34 @@ public partial class MainWindow : Window
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
-            if(cameraDevice!=null&&(cameraDevice.Length==0||cameraDevice.Length>256||cameraDevice.Any(char.IsControl)))
-                throw new ArgumentException("Select a valid camera device in Scenes.");
+            CameraEffect background=cameraDevice==null?CameraEffect.None:SelectedCameraEffect();
+            if(cameraDevice!=null)
+            {
+                string? cameraError=null;
+                if(cameraDevice.Length==0||cameraDevice.Length>256||cameraDevice.Any(char.IsControl))
+                    cameraError="Select a valid camera device in Scenes.";
+                else if(background!=CameraEffect.None)
+                {
+                    try {await Task.Run(()=>{using var model=new CameraEffects(CameraEffects.ModelPath);});}
+                    catch {cameraError="Install or reimport the verified PP-HumanSeg model in Scenes.";}
+                }
+                if(cameraError==null)
+                {
+                    try
+                    {
+                        using var cameraTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                        var probe=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","video="+cameraDevice,"-frames:v","1","-an","-f","null","-"},cameraTimeout.Token);
+                        if(probe.Code!=0)cameraError="Could not open selected camera. Check Windows permissions and close apps using the camera.";
+                    }
+                    catch {cameraError="Camera test failed or timed out.";}
+                }
+                if(cameraError!=null)
+                {
+                    if(MessageBox.Show(this,cameraError+" Continue this session without a camera?","Optional camera",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+                    cameraDevice=null;background=CameraEffect.None;
+                    Log("Continuing without camera by user choice.");
+                }
+            }
             if(EnableBreak.IsChecked==true||cameraDevice!=null)
             {
                 using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -405,13 +432,7 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
                     throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
-            if(cameraDevice!=null)
-            {
-                using var cameraTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
-                var probe=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","video="+cameraDevice,"-frames:v","1","-an","-f","null","-"},cameraTimeout.Token);
-                if(probe.Code!=0)throw new ArgumentException("Could not open selected camera. Check Windows permissions and close apps using the camera.");
-            }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value);
             captureProbeBusy=false;
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
