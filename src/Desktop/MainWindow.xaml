@@ -387,7 +387,25 @@
       <TextBlock Text="Client secret"/><PasswordBox x:Name="KickClientSecret"/>
       <WrapPanel><Button Content="Connect Kick" Click="ConnectKick"/><Button Content="Developer settings" Click="OpenKickDeveloper"/></WrapPanel>
       <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53682/"/></Expander>
-      <Expander Header="Incoming Kick comments (self-hosted webhook)"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Deploy the optional Kick chat worker, enable its /webhook URL in Kick developer settings, then select an imported Kick account below."/><TextBlock Text="Reader HTTPS origin" Margin="0,8,0,0"/><TextBox x:Name="KickReaderUrl"/><TextBlock Text="Reader token"/><PasswordBox x:Name="KickReaderToken"/><Button Content="Subscribe selected Kick account" Click="SubscribeKickChat"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Reader settings stay in memory. Reopen comments after changing them."/></StackPanel></Expander>
+      <Expander Header="Incoming Kick comments" IsExpanded="False"><StackPanel>
+       <CheckBox x:Name="KickWebhooksEnabled" Content="Enable official webhooks" IsChecked="False" Checked="KickChatTransportChanged" Unchecked="KickChatTransportChanged"/>
+       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Webhooks are disabled by default. Enable only after configuring your Cloudflare Worker and Kick developer app." TextWrapping="Wrap"/>
+       <StackPanel x:Name="KickDirectOptions">
+        <TextBlock Text="Experimental direct chat (no backend)" FontWeight="SemiBold" Margin="0,8,0,0"/>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Uses an undocumented public chat connection. It may stop working and may be restricted by Kick's terms. Only enable with Kick's authorization. No anti-bot bypasses." TextWrapping="Wrap"/>
+        <CheckBox x:Name="KickDirectAllowed" Content="Enable experimental direct chat" IsChecked="False" Checked="KickChatTransportChanged" Unchecked="KickChatTransportChanged"/>
+        <TextBlock Text="Optional authorized chatroom ID for selected imported account" TextWrapping="Wrap" Margin="0,8,0,0"/>
+        <TextBox x:Name="KickChatroomId" MaxLength="19"/>
+        <Button Content="Apply chatroom ID (blank = automatic)" Click="SetKickChatroom"/>
+       </StackPanel>
+       <StackPanel x:Name="KickWebhookOptions" Visibility="Collapsed">
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Deploy the optional Kick chat worker, enable its /webhook URL in Kick developer settings, then reconnect your account for events permission and subscribe." TextWrapping="Wrap"/>
+        <TextBlock Text="Reader HTTPS origin" Margin="0,8,0,0"/><TextBox x:Name="KickReaderUrl"/>
+        <TextBlock Text="Reader token"/><PasswordBox x:Name="KickReaderToken"/>
+        <Button Content="Subscribe selected Kick account" Click="SubscribeKickChat"/>
+       </StackPanel>
+       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Settings stay in memory. Reopen comments after changing the transport. Sending uses the official Kick API in either mode." TextWrapping="Wrap"/>
+      </StackPanel></Expander>
      </StackPanel></Border>
      <Border Style="{StaticResource Card}"><StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Imported accounts"/><ComboBox x:Name="PlatformAccounts"/><Button Content="Disconnect selected account" Click="DisconnectPlatform" HorizontalAlignment="Left"/><TextBlock x:Name="PlatformStatus" Foreground="{StaticResource MutedBrush}" Text="No accounts imported."/></StackPanel></Border>
     </StackPanel></ScrollViewer></TabItem>
