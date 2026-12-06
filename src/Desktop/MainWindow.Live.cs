@@ -209,7 +209,7 @@ public partial class MainWindow
         Grid.SetRow(list,1);root.Children.Add(list);
         var bottom=new StackPanel();var row=new DockPanel();
         var input=new TextBox{MaxLength=200,Background=field,Foreground=ink,Padding=new Thickness(8),MinHeight=38};
-        var send=new Button{Content="Send",Padding=new Thickness(12,8),Margin=new Thickness(6,0,0,0)};
+        var send=new Button{Content="Send",Padding=new Thickness(12,8,12,8),Margin=new Thickness(6,0,0,0)};
         DockPanel.SetDock(send,Dock.Right);row.Children.Add(send);row.Children.Add(input);bottom.Children.Add(row);
         var result=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)};bottom.Children.Add(result);
         Grid.SetRow(bottom,2);root.Children.Add(bottom);
