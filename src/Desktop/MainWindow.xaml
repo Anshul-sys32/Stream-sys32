@@ -171,7 +171,11 @@
      <DockPanel><Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshAdapters"/><ComboBox x:Name="Adapter"/></DockPanel>
     </StackPanel>
     <StackPanel x:Name="PhonePanel">
-     <Button HorizontalAlignment="Left" Content="Paste pairing details" Click="PastePairing"/>
+     <WrapPanel>
+      <Button Content="Pair with phone QR" Click="ShowPairingQr"/>
+      <Button Content="Paste pairing details" Click="PastePairing"/>
+     </WrapPanel>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Select the streaming adapter, start the phone relay, then scan this PC's QR in the Android app. No clipboard required." TextWrapping="Wrap"/>
      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Copy pairing in the Android app, transfer it privately, and paste here. The clipboard is not monitored." Margin="0,0,0,10"/>
      <TextBlock Text="Phone address and port (e.g. 192.168.43.1:9443)"/><TextBox x:Name="PhoneAddress"/>
      <TextBlock Text="Certificate SHA-256 fingerprint from Android"/><TextBox x:Name="Fingerprint"/>
