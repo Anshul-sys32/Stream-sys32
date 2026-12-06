@@ -427,6 +427,7 @@ class MainActivity : Activity() {
 
     private fun showPage(index: Int) {
         if(selectedPage==2&&index!=2)LiveControl.send("preview",false)
+        if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
         selectedPage=index.coerceIn(0,3)
         revealPairing = false
         manualPairingExpanded = false
@@ -777,6 +778,7 @@ class MainActivity : Activity() {
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
         LiveControl.send("preview",false)
+        LiveControl.send("chat-close");openedChat=null
         revealPairing = false
         manualPairingExpanded = false
         updateDashboard()
