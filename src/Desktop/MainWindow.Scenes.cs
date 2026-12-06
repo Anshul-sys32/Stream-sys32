@@ -92,13 +92,14 @@ public partial class MainWindow
         if(CameraChoices.SelectedItem is string name)CameraDevice.Text=name;
     }
     private CameraEffect SelectedCameraEffect()=>CameraBackground.SelectedIndex switch {1=>CameraEffect.Blur,2=>CameraEffect.Remove,_=>CameraEffect.None};
+    private void CameraOffloadChanged(object sender,RoutedEventArgs e)=>CameraOptionsChanged(sender,e);
     private void CameraOptionsChanged(object sender,RoutedEventArgs e)
     {
         if(CameraOptions==null||CameraBackground==null||BlurOptions==null||CameraModelOptions==null)return;
         CameraOptions.Visibility=EnableCamera.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
         BlurOptions.Visibility=SelectedCameraEffect()==CameraEffect.Blur?Visibility.Visible:Visibility.Collapsed;
         CameraModelOptions.Visibility=SelectedCameraEffect()!=CameraEffect.None?Visibility.Visible:Visibility.Collapsed;
-        CameraModelStatus.Text=File.Exists(CameraEffects.ModelPath)?"Model installed; verified before each session. Android relay uses phone AI; direct routes use PC AI.":"Install the segmentation model once to use background effects on either device.";
+        CameraModelStatus.Text=File.Exists(CameraEffects.ModelPath)?(ExperimentalCameraOffload?.IsChecked==true?"Model installed. Experimental phone offloading enabled for Android streaming.":"Model installed. Background AI runs on the PC."):"Install the segmentation model once to use background effects." ;
     }
     private async void InstallCameraModel(object sender,RoutedEventArgs e)
     {
