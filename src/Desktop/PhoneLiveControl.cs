@@ -50,7 +50,7 @@ internal static class PhoneLiveControl
             if(length is <1 or >MaxCommand)throw new IOException("Invalid live command.");
             var command=new byte[length];await tls.ReadExactlyAsync(command,deadline.Token);
             var request=JsonSerializer.Deserialize<PhoneLiveCommand>(command,Json);
-            if(request!=null&&request.Action is ("preview" or "break" or "camera" or "chat-open" or "chat-send"))
+            if(request!=null&&request.Action is ("preview" or "break" or "camera" or "chat-open" or "chat-close" or "chat-send"))
             {
                 if(request.Account?.Length>256||request.Text?.Length>200)throw new IOException("Invalid command.");
                 await handle(request);
