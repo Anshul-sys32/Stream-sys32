@@ -21,6 +21,7 @@ public partial class MainWindow : Window
         public required PasswordBox Key { get; init; }
         public required ComboBox Format { get; init; }
         public required TextBox RemoteIp { get; init; }
+        public required FrameworkElement RemoteIpPanel { get; init; }
         public required CheckBox Enabled { get; init; }
     }
     private readonly List<DestinationRow> rows = new();
@@ -47,7 +48,11 @@ public partial class MainWindow : Window
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
-        if (AdapterPanel == null || PhonePanel == null || RouteHelp == null || GamePanel == null) return;
+        if (AdapterPanel == null || PhonePanel == null || RouteHelp == null || GamePanel == null || PhoneModeCard == null || DedicatedModeCard == null || DirectModeCard == null || CompatibilityMode == null) return;
+        PhoneModeCard.IsChecked = NetworkMode.SelectedIndex is 0 or 3;
+        DedicatedModeCard.IsChecked = NetworkMode.SelectedIndex == 1;
+        DirectModeCard.IsChecked = NetworkMode.SelectedIndex == 2;
+        CompatibilityMode.IsChecked = NetworkMode.SelectedIndex == 3;
         GamePanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         PhonePanel.Visibility = NetworkMode.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
@@ -57,7 +62,25 @@ public partial class MainWindow : Window
             1 => "Enter a current public IPv4 address for every ingest host. No default-route DNS or IPv6 fallback is performed.",
             _ => "Unprotected: streaming may use your gaming network. Use only if this is intentional."
         };
-        foreach (var row in rows) row.RemoteIp.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var row in rows) row.RemoteIpPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void SelectRouteCard(object sender, RoutedEventArgs e)
+    {
+        if (session is not null || sender is not RadioButton button || !int.TryParse(button.Tag?.ToString(),out int mode)) return;
+        if (mode==0 && NetworkMode.SelectedIndex==3) return;
+        NetworkMode.SelectedIndex=mode;
+        NetworkChanged(this,null);
+    }
+    private void CompatibilityChanged(object sender, RoutedEventArgs e)
+    {
+        if (session is not null || NetworkMode.SelectedIndex is not (0 or 3)) return;
+        NetworkMode.SelectedIndex=CompatibilityMode.IsChecked==true?3:0;
+    }
+    private void PairingFieldsChanged(object sender, RoutedEventArgs e)
+    {
+        if (PairingSummary==null || PhoneAddress==null || Fingerprint==null || Token==null) return;
+        bool valid=PhonePairing.TryParse(PhoneAddress.Text+"\n"+Fingerprint.Text+"\n"+Token.Password,out _,out _,out _);
+        PairingSummary.Text=valid?"Pairing details ready · "+PhoneAddress.Text.Trim()+"\nConnection is verified when you start streaming.":"Start the relay on Android and scan your PC's QR.";
     }
     private void EstimateBandwidth(object sender, RoutedEventArgs e)
     {
@@ -125,18 +148,18 @@ public partial class MainWindow : Window
         var card = new Border { Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
             Background = (System.Windows.Media.Brush)FindResource("FieldBrush"), BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(1) };
         var header = new DockPanel();
-        var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right };
+        var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(8,0,0,0) };
         DockPanel.SetDock(remove,Dock.Right); header.Children.Add(remove);
-        var enabled = new CheckBox { Content="Include this destination", IsChecked=true };
+        var enabled = new CheckBox { Content="Enabled", IsChecked=true };
         header.Children.Add(enabled); panel.Children.Add(header);
         TextBox Field(string caption, string value) {
             panel.Children.Add(new TextBlock { Text=caption });
             var box = new TextBox { Text=value };
             panel.Children.Add(box); return box;
         }
-        var label = Field("Account / feed label", name);
-        var url = Field("Ingest server URL (application path, no stream key)", server);
-        panel.Children.Add(new TextBlock { Text="Stream key (in memory unless explicitly saved)" });
+        var label = Field("Account name", name);
+        var url = Field("Ingest server", server);
+        panel.Children.Add(new TextBlock { Text="Stream key" });
         var key = new PasswordBox(); panel.Children.Add(key);
         var vaultActions = new WrapPanel();
         void VaultButton(string title, Action action)
@@ -172,20 +195,22 @@ public partial class MainWindow : Window
             key.Clear();
             Log(removed ? "Saved stream key removed." : "No saved stream key found.");
         });
-        panel.Children.Add(vaultActions);
-        panel.Children.Add(new TextBlock { Text="Optional Windows-only vault · same label and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush"), Margin=new Thickness(0,0,0,10) });
-        panel.Children.Add(new TextBlock { Text="Feed layout (YouTube automatic dual = horizontal)" });
+        var vaultPanel=new StackPanel(); vaultPanel.Children.Add(vaultActions);
+        vaultPanel.Children.Add(new TextBlock { Text="Windows-only · same account name and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush") });
+        panel.Children.Add(new Expander { Header="Saved stream key", Content=vaultPanel });
+        panel.Children.Add(new TextBlock { Text="Feed layout", Margin=new Thickness(0,10,0,0) });
         var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
         panel.Children.Add(format);
-        var ip = Field("Remote IPv4 address (dedicated interface mode only)", "");
-        var ipLabel = panel.Children[panel.Children.Count-2] as TextBlock;
-        // Keep explanatory text visible; IP field is always present for clarity.
-        if (ipLabel != null) ipLabel.Text = "Remote IPv4 address (required only for dedicated interface mode)";
-        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, Enabled=enabled };
+        var ipPanel = new StackPanel();
+        ipPanel.Children.Add(new TextBlock { Text="Remote IPv4 (required for dedicated network)" });
+        var ip = new TextBox();
+        ipPanel.Children.Add(ip);
+        panel.Children.Add(ipPanel);
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled };
         remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); };
         rows.Add(row);
         Destinations.Children.Add(card);
-        ip.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ExportProfile(object sender, RoutedEventArgs e)
     {
