@@ -304,5 +304,10 @@ public partial class MainWindow : Window
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
         finally { telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
+    private void OpenDeveloperProfile(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/Anshul-sys32") { UseShellExecute = true }); }
+        catch { MessageBox.Show(this, "https://github.com/Anshul-sys32", "Developer GitHub profile"); }
+    }
     private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; session?.Stop(); }
 }
