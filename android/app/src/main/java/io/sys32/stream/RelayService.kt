@@ -182,7 +182,20 @@ class RelayService : Service() {
             client.startHandshake()
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1") || !MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1")) return
+            if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
+                if (protocol == "SS32/CHECK/1") {
+                    client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
+                    client.outputStream.flush()
+                }
+                return
+            }
+            if (protocol == "SS32/CHECK/1") {
+                val reply = if (cell != null) "OK\n" else "NC\n"
+                client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
+                client.outputStream.flush()
+                return
+            }
             if (protocol == "SS32/FANOUT/1") {
                 handleFanout(client, input, allowed)
                 return
