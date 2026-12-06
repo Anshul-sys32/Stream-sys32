@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         DedicatedModeCard.IsChecked = NetworkMode.SelectedIndex == 1;
         DirectModeCard.IsChecked = NetworkMode.SelectedIndex == 2;
         CompatibilityMode.IsChecked = NetworkMode.SelectedIndex == 3;
+        if (SelectedRouteSummary != null) SelectedRouteSummary.Text = NetworkMode.SelectedIndex switch { 0=>"Phone relay · protected route", 1=>"Dedicated network · protected route", 3=>"Phone relay · compatibility tunnel", _=>"Direct stream · shared system route" };
         GamePanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         PhonePanel.Visibility = NetworkMode.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
