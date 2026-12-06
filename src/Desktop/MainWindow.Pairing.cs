@@ -49,8 +49,7 @@ public partial class MainWindow
             await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
             stage="certificate";
             var expected=Convert.FromHexString(fingerprint);
-            using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>cert!=null &&
-                CryptographicOperations.FixedTimeEquals(expected,SHA256.HashData(cert.GetRawCertData())));
+            using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,expected));
             await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {TargetHost="Stream-sys32 Relay",EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},timeout.Token);
             stage="token";
             var payload=Encoding.ASCII.GetBytes("SS32/CHECK/1\n"+token+"\n");
@@ -90,15 +89,7 @@ public partial class MainWindow
 
         try
         {
-            using var rsa = RSA.Create(2048);
-            var request = new CertificateRequest("CN=Stream-sys32 one-time pairing", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
-            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,true));
-            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection {new Oid("1.3.6.1.5.5.7.3.1")},false));
-            var san = new SubjectAlternativeNameBuilder();
-            san.AddIpAddress(adapter.Address);
-            request.CertificateExtensions.Add(san.Build());
-            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(10));
+            using var certificate = PairingCertificate.Create(adapter.Address);
             string pin = Convert.ToHexString(SHA256.HashData(certificate.RawData)).ToLowerInvariant();
             string challenge = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
@@ -149,12 +140,16 @@ public partial class MainWindow
                             if (client.Client.RemoteEndPoint is not IPEndPoint peer || !PhonePairing.IsPrivateIpv4(peer.Address)) continue;
                             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
                             attempt.CancelAfter(TimeSpan.FromSeconds(10));
+                            string stage = "TLS handshake";
                             try
                             {
+                                status.Text="Phone connected · establishing TLS…";
                                 using var tls = new SslStream(client.GetStream(),false);
                                 await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions {
                                     ServerCertificate=certificate, EnabledSslProtocols=SslProtocols.Tls12 | SslProtocols.Tls13
                                 },attempt.Token);
+                                stage="credential response";
+                                status.Text="TLS established · waiting for pairing response…";
                                 byte[] length = new byte[2];
                                 await tls.ReadExactlyAsync(length,attempt.Token);
                                 int count=BinaryPrimitives.ReadUInt16BigEndian(length);
@@ -174,7 +169,7 @@ public partial class MainWindow
                                 }
                                 finally { CryptographicOperations.ZeroMemory(bytes); }
                             }
-                            catch when (!timeout.IsCancellationRequested) { if (!closed) status.Text="Pairing attempt rejected. Scan again before the code expires."; }
+                            catch (Exception ex) when (!timeout.IsCancellationRequested) { if (!closed) status.Text=$"{stage} failed ({ex.GetType().Name}, 0x{(ex.InnerException??ex).HResult:X8}). Scan again before expiry."; }
                         }
                     }
                     catch when (timeout.IsCancellationRequested) {}

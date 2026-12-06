@@ -193,3 +193,54 @@ Check(!meldMigration.Profile.Outputs[0].Enabled,"Meld output requires review.");
 Reject(()=>ExternalProfile.Meld("""{"scenes":[{"name":"Unsupported"}]}""",migrationBase));
 Reject(()=>ExternalProfile.Meld("""{"sources":[],"scene_order":[],"outputs":[]}""",migrationBase));
 Console.WriteLine("External profile migration tests passed.");
+
+/* Exercise the same server certificate as the production Windows QR listener.
+   This catches Schannel key acquisition failures that parser tests miss. */
+async Task PairingTlsRoundTrip(bool correctPin)
+{
+    using var cert=PairingCertificate.Create(System.Net.IPAddress.Loopback);
+    var expected=System.Security.Cryptography.SHA256.HashData(cert.RawData);
+    if(!correctPin) expected[0]^=1;
+    var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+    listener.Start();
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    try
+    {
+        async Task Server()
+        {
+            using var peer=await listener.AcceptTcpClientAsync(timeout.Token);
+            using var stream=new System.Net.Security.SslStream(peer.GetStream(),false);
+            await stream.AuthenticateAsServerAsync(new System.Net.Security.SslServerAuthenticationOptions {
+                ServerCertificate=cert,
+                EnabledSslProtocols=System.Security.Authentication.SslProtocols.Tls12|System.Security.Authentication.SslProtocols.Tls13
+            },timeout.Token);
+            await stream.WriteAsync(new byte[]{42},timeout.Token);
+            await stream.FlushAsync(timeout.Token);
+        }
+        var server=Server();
+        using var client=new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback,((System.Net.IPEndPoint)listener.LocalEndpoint).Port,timeout.Token);
+        using var tls=new System.Net.Security.SslStream(client.GetStream(),false,(_,presented,_,_)=>PairingCertificate.Matches(presented,expected));
+        bool accepted=false;
+        try
+        {
+            await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions {
+                TargetHost="127.0.0.1",EnabledSslProtocols=System.Security.Authentication.SslProtocols.Tls12
+            },timeout.Token);
+            var bytes=new byte[1];
+            await tls.ReadExactlyAsync(bytes,timeout.Token);
+            accepted=bytes[0]==42;
+        }
+        catch(System.Security.Authentication.AuthenticationException) when(!correctPin) {}
+        finally
+        {
+            tls.Dispose();
+            try {await server;} catch when(!correctPin) {}
+        }
+        Check(accepted==correctPin,"Pairing TLS must accept the exact certificate and reject a mismatched pin.");
+    }
+    finally { listener.Stop(); }
+}
+await PairingTlsRoundTrip(true);
+await PairingTlsRoundTrip(false);
+Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
