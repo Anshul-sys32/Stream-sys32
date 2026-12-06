@@ -12,6 +12,20 @@ public partial class MainWindow
     private bool captureProbeBusy;
     private bool updatingAudioChoices;
 
+    private void LoadCaptureDisplays()
+    {
+        var selected=CaptureDisplay.SelectedItem as DisplayCapture;
+        var items=new List<object>{"All displays (entire desktop)"};
+        try{items.AddRange(DisplayCapture.Enumerate());}catch{}
+        CaptureDisplay.ItemsSource=items;
+        CaptureDisplay.SelectedItem=selected!=null&&items.Contains(selected)?selected:items.OfType<DisplayCapture>().FirstOrDefault(x=>x.Primary);
+        if(CaptureDisplay.SelectedItem==null)CaptureDisplay.SelectedIndex=0;
+    }
+    private void RefreshCaptureDisplays(object sender,RoutedEventArgs e)
+    {
+        if(session==null&&!captureProbeBusy&&!pairingBusy&&youtubeOperation==null)LoadCaptureDisplays();
+    }
+
     private string EnginePath()
     {
         var configured=Ffmpeg.Text.Trim();
