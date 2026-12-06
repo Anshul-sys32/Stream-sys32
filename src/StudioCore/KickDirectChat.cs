@@ -91,13 +91,16 @@ public static class KickDirectChat
             {
                 using var socket=new ClientWebSocket();
                 socket.Options.KeepAliveInterval=TimeSpan.FromSeconds(25);
+                socket.Options.CollectHttpResponseDetails=true;
                 using(var connect=CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     connect.CancelAfter(TimeSpan.FromSeconds(15));
                     status("Connecting to experimental Kick chat…");
-                    await socket.ConnectAsync(SocketUrl,connect.Token);
+                    try{await socket.ConnectAsync(SocketUrl,connect.Token);}
+                    catch(WebSocketException) when(socket.HttpStatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
+                    {throw new UnauthorizedAccessException("Kick direct chat denied or rate limited. Stopped without retrying.");}
                 }
-                using(var handshake=JsonDocument.Parse("{}"))
+                
                 {
                     bool subscribed=false,requested=false;
                     while(!ct.IsCancellationRequested)
@@ -128,8 +131,6 @@ public static class KickDirectChat
             }
             catch when(ct.IsCancellationRequested){return;}
             catch(UnauthorizedAccessException ex){status(ex.Message);return;}
-            catch(WebSocketException ex) when(ex.HttpStatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
-            {status("Kick direct chat denied or rate limited. Stopped without retrying.");return;}
             catch
             {
                 if(attempt==4){status("Experimental Kick chat disconnected. Reopen comments to retry or use official webhooks.");return;}
