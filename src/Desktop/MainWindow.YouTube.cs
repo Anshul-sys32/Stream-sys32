@@ -23,6 +23,8 @@ public partial class MainWindow
         YouTubeCancel.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         YouTubeConnectedPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         YouTubeBroadcastControls.IsEnabled=connected&&!busy;
+        YouTubeLivePanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        YouTubeLivePanel.IsEnabled=connected&&!busy;
         YouTubeRefresh.IsEnabled=connected&&!busy;
         YouTubeStreams.IsEnabled=connected&&!busy;
         YouTubeUseStream.IsEnabled=connected&&!busy&&YouTubeStreams.SelectedItem is YouTubeStream;
