@@ -60,6 +60,23 @@ class MainActivity : Activity() {
     private lateinit var hosts: EditText
     private lateinit var overview: ScrollView
     private lateinit var settings: ScrollView
+    private lateinit var previewPage: ScrollView
+    private lateinit var commentsPage: LinearLayout
+    private lateinit var liveImage: ImageView
+    private lateinit var previewButton: Button
+    private lateinit var breakButton: Button
+    private lateinit var cameraButton: Button
+    private lateinit var liveStatus: TextView
+    private lateinit var chatSelector: Spinner
+    private lateinit var chatStatus: TextView
+    private lateinit var chatMessages: TextView
+    private lateinit var chatScroll: ScrollView
+    private lateinit var chatInput: EditText
+    private lateinit var chatSend: Button
+    private var chatIds=emptyList<String>()
+    private var chatLabels=emptyList<String>()
+    private var openedChat: String?=null
+    private var previousImage: String?=null
     private lateinit var overviewTab: Button
     private lateinit var settingsTab: Button
     private var selectedPage = 0
@@ -71,7 +88,7 @@ class MainActivity : Activity() {
     private val refresh = object : Runnable {
         override fun run() {
             updateDashboard()
-            handler.postDelayed(this, 1000)
+            handler.postDelayed(this, 500)
         }
     }
 
@@ -278,6 +295,12 @@ class MainActivity : Activity() {
         home.block(network, 14)
         home.block(pairing, 14)
         home.block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply."), 14)
+        val liveMenu=card()
+        liveMenu.block(heading("Live studio"))
+        liveMenu.block(caption("Monitor your outgoing stream and control scenes from the paired PC."),6)
+        liveMenu.block(button("Preview and scene controls") { showPage(2) },10)
+        liveMenu.block(button("Show comments") { showPage(3) },6)
+        home.block(liveMenu,14)
         overview = scroll(home)
 
         val preferences = page()
@@ -308,9 +331,71 @@ class MainActivity : Activity() {
         preferences.block(about, 14)
         settings = scroll(preferences)
 
+        val live=page()
+        live.block(button("‹ Back") { showPage(0) })
+        live.block(text("Stream preview",23f,ink,true),12)
+        liveStatus=caption("Waiting for paired desktop session.")
+        live.block(liveStatus,6)
+        liveImage=ImageView(this).apply {
+            setBackgroundColor(field)
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="Outgoing stream preview"
+            visibility=View.GONE
+        }
+        live.addView(liveImage,LinearLayout.LayoutParams(-1,dp(240)).apply{topMargin=dp(12)})
+        previewButton=button("Show preview") {
+            val current=LiveControl.snapshot
+            if(LiveControl.send("preview",!(current?.optBoolean("preview")?:false)))previewButton.isEnabled=false
+        }
+        breakButton=button("Show break screen") {
+            val current=LiveControl.snapshot
+            if(LiveControl.send("break",!(current?.optBoolean("breakActive")?:false)))breakButton.isEnabled=false
+        }
+        cameraButton=button("Full-screen camera") {
+            val current=LiveControl.snapshot
+            if(LiveControl.send("camera",!(current?.optBoolean("cameraActive")?:false)))cameraButton.isEnabled=false
+        }
+        live.block(previewButton,10);live.block(breakButton,8);live.block(cameraButton,8)
+        live.block(button("Show comments") { showPage(3) },12)
+        live.block(caption("Preview is a local monitor, not confirmation that the platform is receiving the stream."),8)
+        previewPage=scroll(live)
+
+        commentsPage=page()
+        commentsPage.block(button("‹ Back to overview") { showPage(0) })
+        commentsPage.block(text("Comments",23f,ink,true),10)
+        chatSelector=Spinner(this,Spinner.MODE_DROPDOWN).apply {
+            background=shape(field,12,border);minimumHeight=dp(48)
+            setPopupBackgroundDrawable(shape(surface,12,border))
+            contentDescription="Choose streaming account"
+        }
+        commentsPage.block(chatSelector,8)
+        chatStatus=caption("Waiting for paired desktop accounts.")
+        commentsPage.block(chatStatus,8)
+        chatMessages=text("",14f,ink).apply { setPadding(dp(12),dp(12),dp(12),dp(12)) }
+        chatScroll=ScrollView(this).apply { background=shape(field,12,border);addView(chatMessages,ViewGroup.LayoutParams(-1,-2)) }
+        commentsPage.addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(10);bottomMargin=dp(10)})
+        chatInput=input("Write a comment").apply { filters=arrayOf(android.text.InputFilter.LengthFilter(200)) }
+        chatSend=button("Send",true) {
+            val id=chatIds.getOrNull(chatSelector.selectedItemPosition)
+            val value=chatInput.text.toString().trim()
+            if(id!=null&&LiveControl.send("chat-send",account=id,text=value)) {
+                chatInput.text.clear()
+                chatStatus.text="Message queued for desktop authorization…"
+            }
+        }
+        val compose=horizontal()
+        compose.weighted(chatInput)
+        compose.addView(chatSend,LinearLayout.LayoutParams(-2,-2).apply{leftMargin=dp(8)})
+        commentsPage.block(compose)
+        chatSelector.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){openedChat=null;updateLivePages()}
+            override fun onNothingSelected(parent:AdapterView<*>?){openedChat=null}
+        }
         val pages = FrameLayout(this)
         pages.addView(overview, FrameLayout.LayoutParams(-1, -1))
         pages.addView(settings, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(previewPage,FrameLayout.LayoutParams(-1,-1))
+        pages.addView(commentsPage,FrameLayout.LayoutParams(-1,-1))
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = vertical().apply {
             setPadding(dp(20), dp(12), dp(20), dp(12))
@@ -341,13 +426,16 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
-        selectedPage = if (index == 1) 1 else 0
+        if(selectedPage==2&&index!=2)LiveControl.send("preview",false)
+        selectedPage=index.coerceIn(0,3)
         revealPairing = false
         manualPairingExpanded = false
         overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
         settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
+        previewPage.visibility=if(selectedPage==2)View.VISIBLE else View.GONE
+        commentsPage.visibility=if(selectedPage==3)View.VISIBLE else View.GONE
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
-            val selected = i == selectedPage
+            val selected = i == selectedPage || (i==0&&selectedPage>=2)
             view.isSelected = selected
             view.background = ripple(if (selected) accent else surface, 10)
             view.setTextColor(if (selected) bg else muted)
@@ -356,6 +444,75 @@ class MainActivity : Activity() {
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .hideSoftInputFromWindow(overview.windowToken, 0)
         updateDashboard()
+    }
+
+    private fun updateLivePages() {
+        if(!::previewPage.isInitialized||!::commentsPage.isInitialized)return
+        val snap=LiveControl.snapshot
+        val active=LiveControl.connected&&snap?.optBoolean("active")==true
+        val preview=active&&snap?.optBoolean("preview")==true
+        val brk=active&&snap?.optBoolean("breakActive")==true
+        val cam=active&&snap?.optBoolean("cameraActive")==true
+        liveStatus.text=if(!active)"Waiting for paired desktop session." else if(brk)"Break screen active" else if(cam)"Full-screen camera active" else "Desktop scene active"
+        previewButton.text=if(preview)"Hide preview" else "Show preview"
+        previewButton.isEnabled=active
+        breakButton.text=if(brk)"Resume previous scene" else "Show break screen"
+        breakButton.isEnabled=active&&snap?.optBoolean("canBreak")==true
+        cameraButton.text=if(cam)"Return to desktop" else "Full-screen camera"
+        cameraButton.isEnabled=active&&snap?.optBoolean("canCamera")==true
+        liveImage.visibility=if(preview&&selectedPage==2)View.VISIBLE else View.GONE
+        val image=if(preview&&selectedPage==2)snap?.optString("image","")?.takeIf{it.isNotEmpty()&&it!="null"} else null
+        if(image!=previousImage){
+            previousImage=image
+            if(image==null)liveImage.setImageDrawable(null)
+            else runCatching{
+                val bytes=android.util.Base64.decode(image,android.util.Base64.DEFAULT)
+                require(bytes.size<=256*1024)
+                val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+                require(bounds.outWidth in 1..480&&bounds.outHeight in 1..270)
+                liveImage.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
+            }.onFailure{liveImage.setImageDrawable(null)}
+        }
+        val accounts=if(active)snap?.optJSONArray("accounts") else null
+        val ids=mutableListOf<String>();val labels=mutableListOf<String>()
+        if(accounts!=null)for(i in 0 until accounts.length()){
+            val account=accounts.optJSONObject(i)?:continue
+            ids.add(account.optString("id"));labels.add(account.optString("label"))
+        }
+        if(ids!=chatIds||labels!=chatLabels){
+            val selected=chatIds.getOrNull(chatSelector.selectedItemPosition)
+            chatIds=ids;chatLabels=labels;openedChat=null
+            val options=labels.ifEmpty{listOf("No connected accounts")}
+            chatSelector.adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,options){
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View=text(getItem(position).orEmpty()+"  ▾",14f,ink).apply{minHeight=dp(48);gravity=Gravity.CENTER_VERTICAL}
+                override fun getDropDownView(position:Int,convertView:View?,parent:ViewGroup):View=text(getItem(position).orEmpty(),14f,ink).apply{setPadding(dp(12),dp(12),dp(12),dp(12));setBackgroundColor(surface)}
+            }
+            val index=ids.indexOf(selected)
+            if(index>=0)chatSelector.setSelection(index)
+        }
+        val id=chatIds.getOrNull(chatSelector.selectedItemPosition)
+        if(selectedPage==3&&active&&id!=null&&openedChat!=id){
+            if(LiveControl.send("chat-open",account=id))openedChat=id
+        }
+        val chats=snap?.optJSONArray("chats")
+        var room:org.json.JSONObject?=null
+        if(chats!=null&&id!=null)for(i in 0 until chats.length()){
+            val candidate=chats.optJSONObject(i)?:continue
+            if(candidate.optString("id")==id){room=candidate;break}
+        }
+        chatStatus.text=if(!active)"Waiting for paired desktop session." else if(id==null)"Connect streaming accounts on your desktop." else listOf(room?.optString("status")?:"Opening chat…",snap?.optString("result").orEmpty()).filter{it.isNotBlank()}.joinToString("\n")
+        val lines=room?.optJSONArray("lines")
+        val text=if(lines==null)"" else (0 until lines.length()).joinToString("\n\n"){lines.optString(it)}
+        if(chatMessages.text.toString()!=text){chatMessages.text=text;chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}}
+        chatSend.isEnabled=active&&room?.optBoolean("canSend")==true
+        chatInput.isEnabled=chatSend.isEnabled
+        if(!active)openedChat=null
+    }
+
+    @Deprecated("Activity result API")
+    override fun onBackPressed() {
+        if(selectedPage!=0)showPage(0) else super.onBackPressed()
     }
 
     private fun reloadAddresses(preferred: String? = addresses.selectedItem?.toString()) {
@@ -465,6 +622,7 @@ class MainActivity : Activity() {
         pairingToggle.isEnabled = pair.isNotBlank()
         copyButton.isEnabled = pair.isNotBlank()
         scanButton.isEnabled = pair.isNotBlank() && transferSocket == null
+        updateLivePages()
     }
 
     private fun scanPairing() {
@@ -618,6 +776,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
+        LiveControl.send("preview",false)
         revealPairing = false
         manualPairingExpanded = false
         updateDashboard()
