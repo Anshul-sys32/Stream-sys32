@@ -22,19 +22,19 @@ public partial class MainWindow
     private bool pairingBusy;
     private async void PairPhoneClick(object sender, RoutedEventArgs e) => await VerifyPhonePairingAsync();
 
-    private async Task VerifyPhonePairingAsync()
+    private async Task<bool> VerifyPhonePairingAsync(bool requireCellular=false)
     {
-        if (pairingBusy || session is not null) return;
+        if (pairingBusy || session is not null || captureProbeBusy) return false;
         if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
         {
             PairingSummary.Text="Select the PC's private Wi-Fi or USB streaming adapter first.";
-            return;
+            return false;
         }
         if (!PhonePairing.TryParse(PhoneAddress.Text+"\n"+Fingerprint.Text+"\n"+Token.Password,out var endpoint,out var fingerprint,out var token) ||
             !IPEndPoint.TryParse(endpoint,out var phone))
         {
             PairingSummary.Text="Paste or enter the complete address, fingerprint and token from the running phone relay.";
-            return;
+            return false;
         }
         pairingBusy=true;
         Config.IsEnabled=false; StartButton.IsEnabled=false;
@@ -58,12 +58,14 @@ public partial class MainWindow
             finally { CryptographicOperations.ZeroMemory(payload); }
             var response=new byte[3];
             await tls.ReadExactlyAsync(response,timeout.Token);
-            PairingSummary.Text=Encoding.ASCII.GetString(response) switch {
+            string reply=Encoding.ASCII.GetString(response);
+            PairingSummary.Text=reply switch {
                 "OK\n"=>"Paired ✓ · phone reachable, certificate and token verified; cellular ready.",
                 "NC\n"=>"Paired ✓ · phone reachable and authenticated. Enable mobile data; cellular is not ready.",
                 "NO\n"=>"Phone reachable, but token rejected. Copy fresh details after starting the relay.",
                 _=>"Unexpected relay reply. Update both apps to the same version."
             };
+            return reply=="OK\n" || (!requireCellular && reply=="NC\n");
         }
         catch (Exception)
         {
@@ -72,6 +74,7 @@ public partial class MainWindow
                 "certificate"=>"Phone reached, but TLS identity verification failed. Copy the current fingerprint; do not bypass verification.",
                 _=>"Phone did not confirm pairing. Update both apps, restart the relay, and paste fresh credentials."
             };
+            return false;
         }
         finally { pairingBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }
     }
