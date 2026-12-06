@@ -59,6 +59,26 @@ public partial class MainWindow : Window
         };
         foreach (var row in rows) row.RemoteIp.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
+    private void PastePairing(object sender, RoutedEventArgs e)
+    {
+        // Clipboard access is explicit; never log or persist pairing material.
+        try
+        {
+            if (!PhonePairing.TryParse(Clipboard.GetText(), out var address, out var fingerprint, out var token))
+            {
+                MessageBox.Show(this, "Copy pairing details in Stream-sys32 on your phone, then paste the complete three-line payload.", "Pair phone", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            PhoneAddress.Text = address;
+            Fingerprint.Text = fingerprint;
+            Token.Password = token;
+            Log("Phone pairing fields populated. Verify the phone identity before streaming.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show(this, "Clipboard is temporarily unavailable. Try again or enter pairing details manually.", "Pair phone");
+        }
+    }
     private void RefreshAdapters(object sender, RoutedEventArgs e) => LoadAdapters();
     private void LoadAdapters()
     {
