@@ -179,9 +179,28 @@ internal sealed class ObsCameraClient : IDisposable
         var name=current.GetProperty("currentProgramSceneName").GetString() ?? throw new IOException("No scene selected.");
         var data=await Request("GetSourceScreenshot",new {sourceName=name,imageFormat="jpg",imageWidth=480,imageHeight=270,imageCompressionQuality=65});
         var uri=data.GetProperty("imageData").GetString() ?? "";
-        const string prefix="data:image/jpeg;base64,";
+        string prefix = uri.StartsWith("data:image/jpeg;base64,",StringComparison.OrdinalIgnoreCase) ? "data:image/jpeg;base64," : "data:image/jpg;base64,";
         if(!uri.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) || uri.Length>1_400_000) throw new IOException("Unexpected preview format.");
         return Convert.FromBase64String(uri[prefix.Length..]);
+    }
+    public async Task<bool> ReplayActive()
+    {
+        var state=await Request("GetReplayBufferStatus");
+        return state.GetProperty("outputActive").GetBoolean();
+    }
+    public async Task SetReplayActive(bool active)
+    {
+        if(await ReplayActive()!=active) await Request(active?"StartReplayBuffer":"StopReplayBuffer");
+    }
+    public async Task SaveReplay()
+    {
+        if(!await ReplayActive()) throw new InvalidOperationException("Replay buffer is not active.");
+        await Request("SaveReplayBuffer");
+    }
+    public async Task<string> PerformanceSnapshot()
+    {
+        var s=await Request("GetStats");
+        return $"OBS CPU {s.GetProperty("cpuUsage").GetDouble():F1}% · FPS {s.GetProperty("activeFps").GetDouble():F1} · render {s.GetProperty("averageFrameRenderTime").GetDouble():F2} ms\nRender skipped {s.GetProperty("renderSkippedFrames").GetInt64()}/{s.GetProperty("renderTotalFrames").GetInt64()} · output skipped {s.GetProperty("outputSkippedFrames").GetInt64()}/{s.GetProperty("outputTotalFrames").GetInt64()}";
     }
     public void Dispose()=>socket.Dispose();
 }
