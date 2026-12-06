@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AudioChoices.ItemsSource = new[] {"No audio (silence)"};
+        AudioChoices.SelectedIndex=0;
         LoadAdapters();
         AddRow("YouTube — Main", "rtmps://a.rtmps.youtube.com/live2");
         NetworkChanged(this, null);
@@ -81,7 +83,7 @@ public partial class MainWindow : Window
     {
         if (PairingSummary==null || PhoneAddress==null || Fingerprint==null || Token==null) return;
         bool valid=PhonePairing.TryParse(PhoneAddress.Text+"\n"+Fingerprint.Text+"\n"+Token.Password,out _,out _,out _);
-        PairingSummary.Text=valid?"Pairing details ready · "+PhoneAddress.Text.Trim()+"\nConnection is verified when you start streaming.":"Start the relay on Android and scan your PC's QR.";
+        PairingSummary.Text=valid?"Pairing details ready · "+PhoneAddress.Text.Trim()+"\nClick Pair / verify phone to authenticate the connection.":"Start the relay on Android and scan your PC's QR.";
     }
     private void EstimateBandwidth(object sender, RoutedEventArgs e)
     {
@@ -218,7 +220,7 @@ public partial class MainWindow : Window
         try
         {
             if(!int.TryParse(Bitrate.Text,out var bitrate)) throw new ArgumentException("Invalid bitrate.");
-            var profile = new StreamingProfile(1,CaptureMode.SelectedIndex==0 ? "obs" : "desktop",
+            var profile = new StreamingProfile(1,"desktop",
                 ComboText(Encoder),bitrate,int.Parse(ComboText(Fps)),AudioDevice.Text.Trim(),
                 rows.Select(r=>new ProfileOutput(r.Label.Text.Trim(),r.Server.Text.Trim(),r.Format.SelectedIndex==1,r.Enabled.IsChecked==true)).ToArray());
             var content=ProfileCodec.Encode(profile);
@@ -236,7 +238,7 @@ public partial class MainWindow : Window
             if(new FileInfo(picker.FileName).Length>1_048_576) throw new ArgumentException();
             var profile=ProfileCodec.Decode(File.ReadAllText(picker.FileName));
             if(MessageBox.Show(this,"Replace current capture settings and destination rows? Existing session keys will be cleared. Network and FFmpeg paths are not imported.","Import profile",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            CaptureMode.SelectedIndex=profile.Capture=="obs"?0:1;
+            CaptureMode.SelectedIndex=1;
             for(int i=0;i<Encoder.Items.Count;i++) if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
@@ -329,7 +331,7 @@ public partial class MainWindow : Window
     }
     private async void StartClick(object sender, RoutedEventArgs e)
     {
-        if (session != null) return;
+        if (session != null || pairingBusy || captureProbeBusy) return;
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
@@ -392,8 +394,11 @@ public partial class MainWindow : Window
                 ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
                 : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
                 "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            var capture = new CaptureConfig(Ffmpeg.Text.Trim(),CaptureMode.SelectedIndex==0,ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
-            if (capture.Ffmpeg.Length==0) throw new ArgumentException("Choose the FFmpeg executable.");
+            Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
+            SessionStatus.Text="Testing capture engine…";
+            if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            var capture = new CaptureConfig(EnginePath(),false,ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
+            captureProbeBusy=false;
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
@@ -405,7 +410,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
