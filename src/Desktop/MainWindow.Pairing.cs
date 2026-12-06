@@ -19,9 +19,66 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private void ShowPairingQr(object sender, RoutedEventArgs e)
+    private bool pairingBusy;
+    private async void PairPhoneClick(object sender, RoutedEventArgs e) => await VerifyPhonePairingAsync();
+
+    private async Task VerifyPhonePairingAsync()
     {
-        if (session is not null) return;
+        if (pairingBusy || session is not null) return;
+        if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
+        {
+            PairingSummary.Text="Select the PC's private Wi-Fi or USB streaming adapter first.";
+            return;
+        }
+        if (!PhonePairing.TryParse(PhoneAddress.Text+"\n"+Fingerprint.Text+"\n"+Token.Password,out var endpoint,out var fingerprint,out var token) ||
+            !IPEndPoint.TryParse(endpoint,out var phone))
+        {
+            PairingSummary.Text="Paste or enter the complete address, fingerprint and token from the running phone relay.";
+            return;
+        }
+        pairingBusy=true;
+        Config.IsEnabled=false; StartButton.IsEnabled=false;
+        PairingSummary.Text="Connecting to phone…";
+        string stage="network";
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var client=new TcpClient(AddressFamily.InterNetwork);
+            client.Client.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(adapter.Index));
+            client.Client.Bind(new IPEndPoint(adapter.Address,0));
+            await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
+            stage="certificate";
+            var expected=Convert.FromHexString(fingerprint);
+            using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>cert!=null &&
+                CryptographicOperations.FixedTimeEquals(expected,SHA256.HashData(cert.GetRawCertData())));
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {TargetHost="Stream-sys32 Relay",EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},timeout.Token);
+            stage="token";
+            var payload=Encoding.ASCII.GetBytes("SS32/CHECK/1\n"+token+"\n");
+            try { await tls.WriteAsync(payload,timeout.Token); await tls.FlushAsync(timeout.Token); }
+            finally { CryptographicOperations.ZeroMemory(payload); }
+            var response=new byte[3];
+            await tls.ReadExactlyAsync(response,timeout.Token);
+            PairingSummary.Text=Encoding.ASCII.GetString(response) switch {
+                "OK\n"=>"Paired ✓ · phone reachable, certificate and token verified; cellular ready.",
+                "NC\n"=>"Paired ✓ · phone reachable and authenticated. Enable mobile data; cellular is not ready.",
+                "NO\n"=>"Phone reachable, but token rejected. Copy fresh details after starting the relay.",
+                _=>"Unexpected relay reply. Update both apps to the same version."
+            };
+        }
+        catch (Exception)
+        {
+            PairingSummary.Text=stage switch {
+                "network"=>"Cannot reach the phone at port 9443. Check hotspot connection, selected Wi-Fi adapter and phone relay address.",
+                "certificate"=>"Phone reached, but TLS identity verification failed. Copy the current fingerprint; do not bypass verification.",
+                _=>"Phone did not confirm pairing. Update both apps, restart the relay, and paste fresh credentials."
+            };
+        }
+        finally { pairingBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }
+    }
+
+    private async void ShowPairingQr(object sender, RoutedEventArgs e)
+    {
+        if (session is not null || pairingBusy) return;
         if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
         {
             MessageBox.Show(this, "Select your private IPv4 streaming adapter (the phone hotspot or shared Wi-Fi) first.", "Pair phone");
@@ -34,6 +91,7 @@ public partial class MainWindow
             var request = new CertificateRequest("CN=Stream-sys32 one-time pairing", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection {new Oid("1.3.6.1.5.5.7.3.1")},false));
             var san = new SubjectAlternativeNameBuilder();
             san.AddIpAddress(adapter.Address);
             request.CertificateExtensions.Add(san.Build());
@@ -41,7 +99,7 @@ public partial class MainWindow
             string pin = Convert.ToHexString(SHA256.HashData(certificate.RawData)).ToLowerInvariant();
             string challenge = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
-            var listener = new TcpListener(adapter.Address, 0);
+            var listener = new TcpListener(adapter.Address, 9444);
             listener.Start(2);
             try
             {
@@ -61,12 +119,12 @@ public partial class MainWindow
                     Margin=new Thickness(0,12,0,8), Foreground=(Brush)FindResource("MutedBrush") };
                 var panel = new StackPanel { Margin=new Thickness(24) };
                 panel.Children.Add(new TextBlock { Text="Pair your phone", FontSize=23, FontWeight=FontWeights.SemiBold });
-                panel.Children.Add(new TextBlock { Text="Start the Android relay, select Scan desktop QR, then approve pairing. The code expires in 90 seconds. Keep this window private.",
+                panel.Children.Add(new TextBlock { Text="Start the Android relay, scan this code, then approve pairing. Expires in 90 seconds. If Windows Firewall prompts, allow only trusted private networks.",
                     TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,10,0,12) });
                 var image = new Image { Source=bitmap, Width=360, Height=360, Stretch=Stretch.Uniform };
                 RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.NearestNeighbor);
                 panel.Children.Add(image);
-                panel.Children.Add(new TextBlock { Text=$"Streaming adapter: {adapter.Address}", Margin=new Thickness(0,12,0,0) });
+                panel.Children.Add(new TextBlock { Text=$"PC pairing endpoint: {adapter.Address}:9444", Margin=new Thickness(0,12,0,0) });
                 panel.Children.Add(status);
                 var cancel = new Button { Content="Cancel", HorizontalAlignment=HorizontalAlignment.Right, Padding=new Thickness(20,8,20,8), IsCancel=true };
                 panel.Children.Add(cancel);
@@ -134,11 +192,12 @@ public partial class MainWindow
                     PhoneAddress.Text=accepted.Address;
                     Fingerprint.Text=accepted.Fingerprint;
                     Token.Password=accepted.Token;
-                    Log("Phone QR pairing completed. Relay credentials are in session memory.");
+                    Log("QR details received. Verifying phone identity and token.");
+                    await VerifyPhonePairingAsync();
                 }
             }
             finally { listener.Stop(); }
         }
-        catch { MessageBox.Show(this,"Could not open local QR pairing. Check the selected adapter and Windows firewall, or use manual pairing.","Pair phone"); }
+        catch { MessageBox.Show(this,"Could not open local QR pairing on TCP 9444. Check the selected adapter and whether the port is already in use, or use manual pairing.","Pair phone"); }
     }
 }
