@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -112,7 +112,9 @@ internal sealed class StreamingSession
                 var feed = new Feed(vertical, listener, sinks);
                 feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
-            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString(),"-i","desktop"};
+            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString()};
+            if(config.Display!=null)args.AddRange(config.Display.Arguments());
+            args.AddRange(new[]{"-i","desktop"});
             if (string.IsNullOrWhiteSpace(config.AudioDevice))
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
