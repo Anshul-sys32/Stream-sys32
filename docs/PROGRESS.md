@@ -5,7 +5,7 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Feature | Status |
 |---|---|
 | Android Gradle project and official wrapper | Implemented |
-| Android dashboard and Windows studio redesign | Implemented; real-device visual checks outstanding |
+| Android dashboard and Windows studio redesign | Implemented; three visible route cards, compatibility advanced, grouped QR and manual fallback, collapsible OBS controls and logs; real-device visual checks outstanding |
 | Desktop clipboard pairing import | Implemented; strict three-line validation, no persistence or logging |
 | Android relay configuration validation | Implemented at both UI and service boundaries; regression tests added |
 | Relay startup/listener failure status | Preserved after service shutdown |
@@ -19,6 +19,8 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Multi-account and landscape/portrait | Implemented manually; official YouTube event setup stays in Studio |
 | Recording | Horizontal MKV output implemented |
 | Portable profiles and read-only OBS scene inspection | Implemented; no secrets included in profiles |
+| OBS profile migration | Implemented for basic.ini and optional service/encoder JSON; review and disabled imported outputs; native scene migration pending |
+| Meld session migration | Experimental explicit JSON subset; real export schema fixture and native scene migration pending |
 | Foreground operation and thermal shutdown | Implemented; screen-off testing outstanding |
 | CI and core smoke/media tests | Configured; check Actions for exact commit |
 | Versioned Windows/Android release pipeline and manual update check | Implemented; first signed tag release and real update installation pending; see [release guide](RELEASING.md) |
@@ -74,3 +76,9 @@ Resume from these concrete gaps rather than assuming a production release.
 
 - Android scans a Stream-sys32-specific QR displayed by the PC, using the Camera2/ZXing scanner adapted from CamRelay. The PC binds a temporary listener to the selected private IPv4 streaming adapter for at most 90 seconds. The QR encodes the PC address, ephemeral TLS certificate fingerprint and random challenge. After user approval, the phone binds its outgoing socket to its configured relay IPv4 address, pins the PC certificate, and transfers the existing relay address, certificate fingerprint and token through TLS. The desktop requires the one-time challenge and matches the claimed relay IP to the actual peer address, then closes the listener on success. No credentials are exported or logged, and the normal relay TLS pin/token checks remain unchanged. The manual paste fallback is retained.
 - Android QR request and desktop response parser tests cover malformed payloads, wrong protocol, public IP, invalid ports, wrong challenge and mismatched socket peer. Physical camera orientation, Windows Firewall, Android hotspot connectivity, and successful pairing on a real PC/phone must still be tested. No automatic discovery or route changes are performed.
+
+## UI and migration iteration
+
+- First desktop page now exposes three streaming routes as radio cards with explicit protection labels; internal route indices and compatibility tunnel remain unchanged. Connection fields are contextual; QR pairing is primary and secrets are collapsed. Destination vault/remote IP, OBS connection/camera/studio, logs and advanced output controls are progressively disclosed. Android emphasizes relay status, QR pairing and a single contextual start/stop action. No changes to route binding or encoder behavior.
+- OBS migration reads local exports without modification, maps supported quality settings and clean ingest endpoints, displays a confirmation summary and appends disabled output rows. Meld's exported JSON is supported only for an explicit experimental subset; no verified actual export sample yet. Neither migrates scenes, layers, effects or account credentials. Portable native profiles still exclude secrets; no automatic activation.
+- Windows UI and migration smoke tests passed [run 47648620920](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47648620920) (Windows job). Check latest CI for Android and final UI revisions. Real Windows/Android visual checks, OBS/Meld import workflows and native compositor remain outstanding.
