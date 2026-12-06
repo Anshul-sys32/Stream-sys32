@@ -175,7 +175,7 @@ var migrationBase = new StreamingProfile(1,"obs","h264_nvenc",4500,60,"",Array.E
 var obsIni = "[Output]\nMode=Simple\n[Video]\nFPSType=0\nFPSCommon=30\nOutputCX=1080\nOutputCY=1920\n[SimpleOutput]\nVBitrate=6000\nStreamEncoder=x264\n";
 var obsService = """{"settings":{"server":"rtmps://a.rtmps.youtube.com/live2","key":"DO-NOT-IMPORT-KEY","password":"DO-NOT-IMPORT-PASS"}}""";
 var obsMigration=ExternalProfile.Obs(obsIni,obsService,null,migrationBase);
-Check(obsMigration.Profile.BitrateKbps==6000 && obsMigration.Profile.Fps==30 && obsMigration.Profile.Encoder=="libx264","OBS simple output migration.");
+Check(obsMigration.Profile.Capture=="desktop" && obsMigration.Profile.BitrateKbps==6000 && obsMigration.Profile.Fps==30 && obsMigration.Profile.Encoder=="libx264","OBS simple output migration.");
 Check(obsMigration.Profile.Outputs.Count==1 && obsMigration.Profile.Outputs[0].Vertical && !obsMigration.Profile.Outputs[0].Enabled,"Imported OBS destination requires explicit review.");
 Check(!ProfileCodec.Encode(obsMigration.Profile).Contains("DO-NOT-IMPORT"),"External secrets excluded.");
 var obsAdvanced=ExternalProfile.Obs("[Output]\nMode=Advanced\n[Video]\nFPSType=2\nFPSNum=30000\nFPSDen=1001\n[AdvOut]\nEncoder=obs_nvenc_h264_tex",null,"{\"bitrate\":7000}",migrationBase);
@@ -187,7 +187,7 @@ foreach(var unsafeServer in new[]{"rtmp://user:secret@example.com/live","rtmps:/
 }
 var meldJson="""{"session":{"scenes":[{"name":"Gameplay"}],"video":{"fps":30},"stream":{"bitrateKbps":5500,"encoder":"h264_nvenc"},"outputs":[{"server":"rtmps://a.rtmps.youtube.com/live2","orientation":"portrait","key":"SECRET"},{"server":"rtmp://example.com/live/secret"}]}}""";
 var meldMigration=ExternalProfile.Meld(meldJson,migrationBase);
-Check(meldMigration.Profile.BitrateKbps==5500 && meldMigration.Profile.Fps==30 && meldMigration.SceneCount==1 && meldMigration.Profile.Outputs.Count==1 && meldMigration.Profile.Outputs[0].Vertical,"Supported Meld JSON subset.");
+Check(meldMigration.Profile.Capture=="desktop" && meldMigration.Profile.BitrateKbps==5500 && meldMigration.Profile.Fps==30 && meldMigration.SceneCount==1 && meldMigration.Profile.Outputs.Count==1 && meldMigration.Profile.Outputs[0].Vertical,"Supported Meld JSON subset.");
 Check(!ProfileCodec.Encode(meldMigration.Profile).Contains("SECRET"),"Meld secrets excluded.");
 Check(!meldMigration.Profile.Outputs[0].Enabled,"Meld output requires review.");
 Reject(()=>ExternalProfile.Meld("""{"scenes":[{"name":"Unsupported"}]}""",migrationBase));
