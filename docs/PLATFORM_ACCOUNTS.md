@@ -10,7 +10,7 @@ Register a Public application at https://dev.twitch.tv/console/apps with the exa
 
 Use your own developer application from https://kick.com/settings/developer. Register `http://localhost:53682/` if the developer console permits it. Enter its client ID and client secret locally, then choose Connect Kick. The secret is cleared after the operation, never packaged or saved. Kick's documented token exchange requires a client secret, so a shared production client requires a secure backend; do not embed a production secret in a distributed desktop app. If your registration does not accept the local redirect, use manual RTMPS destination setup until a compatible authorization backend is available.
 
-Scopes: `user:read channel:read streamkey:read chat:write events:subscribe`. The app imports the authenticated user's own channel, not another broadcaster's key.
+Scopes: `user:read channel:read streamkey:read chat:write (and events:subscribe only when official webhooks are enabled)`. The app imports the authenticated user's own channel, not another broadcaster's key.
 
 ## Multistream
 
@@ -27,3 +27,5 @@ Windows builds read public GitHub Actions repository variables `TWITCH_CLIENT_ID
 Register `http://localhost:53681/` for Twitch and `http://localhost:53682/` for Kick. The latter is also the official broker flow's redirect: the desktop receives the authorization code and exchanges it together with its PKCE verifier at the configured HTTPS Worker. The Worker supplies its server-side secret to the fixed Kick token endpoint, and returns only the short-lived access token. It never persists tokens or returns the secret. Do not register an HTTPS callback for this implementation.
 
 Deploy the Worker from main using the **Deploy Kick OAuth and chat worker** Actions workflow. Configure `CLOUDFLARE_API_TOKEN` and `KICK_CLIENT_SECRET` as repository secrets, and `CLOUDFLARE_ACCOUNT_ID` and `KICK_CLIENT_ID` as repository variables. After deploying, set `KICK_OAUTH_BACKEND_URL` to the HTTPS origin of that Worker (no /callback or /oauth/token suffix). Rebuild the desktop client. Apply Cloudflare rate limiting to /oauth/token before public operation. Kick's incoming chat receiver remains separately configured per the live monitor guide. Without a deployed broker origin the release supports only custom Kick developer app authorization, not official one-click Kick login.
+
+Kick comments support experimental direct reading (explicit authorization/opt-in) or official webhooks (disabled by default). See [Live monitor](LIVE_MONITOR.md).
