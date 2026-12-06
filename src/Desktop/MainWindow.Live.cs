@@ -18,7 +18,7 @@ public partial class MainWindow
     private readonly Dictionary<string,Window> chatWindows=new();
     private string remoteResult="";
     private int remoteChatGeneration;
-    private bool phoneControlEnabled=true;
+    private string? phoneChatId;
     private void InitLiveControls()
     {
         liveTimer.Tick+=(_,_)=>RefreshLivePreview();
@@ -60,25 +60,35 @@ public partial class MainWindow
     {
         try
         {
-            await PhoneLiveControl.Run(route,BuildPhoneSnapshot,HandlePhoneCommand,stop.Token);
+            while(!stop.IsCancellationRequested&&session!=null)
+            {
+                try{await PhoneLiveControl.Run(route,BuildPhoneSnapshot,HandlePhoneCommand,stop.Token);}
+                catch when(stop.IsCancellationRequested){break;}
+                catch
+                {
+                    if(phoneControlStop!=stop)break;
+                    phonePreview=false;ClearPhoneChat();RefreshLivePreview();
+                    Log("Phone live controls disconnected; streaming is unaffected. Retrying local connection.");
+                    await Task.Delay(5000,stop.Token);
+                }
+            }
         }
         catch when(stop.IsCancellationRequested){}
-        catch{if(phoneControlStop==stop)Log("Phone live controls disconnected; streaming is unaffected.");}
         finally
         {
-            if(phoneControlStop==stop){phoneControlStop=null;phonePreview=false;RefreshLivePreview();}
+            if(phoneControlStop==stop){phoneControlStop=null;phonePreview=false;ClearPhoneChat();RefreshLivePreview();}
             stop.Dispose();
         }
     }
     private void StopPhoneControls()
     {
         var previous=phoneControlStop;phoneControlStop=null;previous?.Cancel();
-        phonePreview=false;remoteResult="";remoteChatGeneration++;RefreshLivePreview();
+        phonePreview=false;ClearPhoneChat();remoteResult="";remoteChatGeneration++;RefreshLivePreview();
     }
     private PhoneLiveSnapshot BuildPhoneSnapshot()
     {
         var active=session;
-        var chats=chatRooms.Values.Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(20).ToArray())).ToArray();
+        var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
         return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive,
             phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult);
@@ -92,10 +102,15 @@ public partial class MainWindow
             case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false);break;
             case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true);break;
             case "chat-open":
-                if(AvailableChatAccounts().FirstOrDefault(a=>a.Id==cmd.Account) is { } selected)OpenRoom(selected);
+                if(AvailableChatAccounts().FirstOrDefault(a=>a.Id==cmd.Account) is { } selected)
+                {
+                    if(phoneChatId!=selected.Id){ClearPhoneChat();phoneChatId=selected.Id;}
+                    OpenRoom(selected);
+                }
                 break;
+            case "chat-close":ClearPhoneChat();break;
             case "chat-send":
-                if(cmd.Account!=null&&cmd.Text!=null&&chatRooms.TryGetValue(cmd.Account,out var room))
+                if(cmd.Account!=null&&cmd.Account==phoneChatId&&cmd.Text!=null&&chatRooms.TryGetValue(cmd.Account,out var room))
                 {
                     // Do not block the preview/control heartbeat on a provider API request.
                     int generation=remoteChatGeneration;
@@ -106,7 +121,7 @@ public partial class MainWindow
     }
     private async Task SendFromPhone(LiveChatRoom room,string message,int generation)
     {
-        try{await room.Send(message);if(generation==remoteChatGeneration)remoteResult=room.Label+": message sent.";}
+        try{await room.Send(message);if(generation==remoteChatGeneration)remoteResult=room.Label+(room.Platform=="Twitch"?": message submitted to Twitch.":": message sent.");}
         catch{if(generation==remoteChatGeneration)remoteResult=room.Label+": message not confirmed. Check connection and permissions.";}
     }
     private sealed record ChatChoice(string Id,string Label,string Platform,Func<LiveChatRoom> Create)
@@ -130,10 +145,16 @@ public partial class MainWindow
         if(chatRooms.TryGetValue(choice.Id,out var existing))return existing;
         var room=choice.Create();chatRooms.Add(choice.Id,room);return room;
     }
+    private void ClearPhoneChat()
+    {
+        var id=phoneChatId;phoneChatId=null;remoteResult="";remoteChatGeneration++;
+        if(id!=null&&!chatWindows.ContainsKey(id)&&chatRooms.Remove(id,out var room))room.Dispose();
+    }
     private void RemoveChatRoom(string id)
     {
         if(chatWindows.Remove(id,out var window))window.Close();
         if(chatRooms.Remove(id,out var room))room.Dispose();
+        if(phoneChatId==id){phoneChatId=null;remoteChatGeneration++;remoteResult="";}
     }
     private void CloseYouTubeChatRooms()
     {
@@ -197,14 +218,14 @@ public partial class MainWindow
         async Task Send()
         {
             if(sending||!room.CanSend)return;sending=true;send.IsEnabled=false;
-            try{await room.Send(input.Text);input.Clear();result.Text="Message sent.";}
+            try{await room.Send(input.Text);input.Clear();result.Text=room.Platform=="Twitch"?"Message submitted to Twitch.":"Message sent.";}
             catch{result.Text="Message not confirmed. Check connection, permissions and length.";}
             finally{sending=false;}
         }
         send.Click+=async (_,_)=>await Send();
         input.KeyDown+=async (_,args)=>{if(args.Key==System.Windows.Input.Key.Enter){args.Handled=true;await Send();}};
         window.Content=root;chatWindows[choice.Id]=window;
-        window.Closed+=(_,_)=>{timer.Stop();chatWindows.Remove(choice.Id);};
+        window.Closed+=(_,_)=>{timer.Stop();chatWindows.Remove(choice.Id);if(phoneChatId!=choice.Id&&chatRooms.Remove(choice.Id,out var unused))unused.Dispose();};
         timer.Start();window.Show();
     }
 }
