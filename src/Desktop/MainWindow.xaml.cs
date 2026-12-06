@@ -136,8 +136,44 @@ public partial class MainWindow : Window
         }
         var label = Field("Account / feed label", name);
         var url = Field("Ingest server URL (application path, no stream key)", server);
-        panel.Children.Add(new TextBlock { Text="Stream key (session memory only)" });
+        panel.Children.Add(new TextBlock { Text="Stream key (in memory unless explicitly saved)" });
         var key = new PasswordBox(); panel.Children.Add(key);
+        var vaultActions = new WrapPanel();
+        void VaultButton(string title, Action action)
+        {
+            var button = new Button { Content=title };
+            button.Click += (_,_) =>
+            {
+                try { action(); }
+                catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Stream key vault"); }
+                catch { MessageBox.Show(this,"Windows Credential Manager operation failed. No key was logged.","Stream key vault"); }
+            };
+            vaultActions.Children.Add(button);
+        }
+        string VaultTarget() => StreamKeyVault.Target(label.Text,url.Text);
+        VaultButton("Save key", () =>
+        {
+            var target=VaultTarget();
+            if (MessageBox.Show(this,"Save or replace this account's stream key in Windows Credential Manager for your Windows user? Keep the same account label and server to load it later. Portable profiles never include saved keys.","Save stream key",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            StreamKeyVault.Save(target,key.Password);
+            Log("Stream key saved in Windows Credential Manager.");
+        });
+        VaultButton("Load key", () =>
+        {
+            var saved=StreamKeyVault.Load(VaultTarget());
+            if (saved is null) { MessageBox.Show(this,"No saved key for this account label and ingest server.","Stream key vault"); return; }
+            key.Password=saved;
+            Log("Saved stream key loaded.");
+        });
+        VaultButton("Forget key", () =>
+        {
+            if (MessageBox.Show(this,"Remove the saved key for this account label and ingest server from Windows Credential Manager?","Forget stream key",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes) return;
+            var removed=StreamKeyVault.Delete(VaultTarget());
+            key.Clear();
+            Log(removed ? "Saved stream key removed." : "No saved stream key found.");
+        });
+        panel.Children.Add(vaultActions);
+        panel.Children.Add(new TextBlock { Text="Optional Windows-only vault · same label and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush"), Margin=new Thickness(0,0,0,10) });
         panel.Children.Add(new TextBlock { Text="Feed layout (YouTube automatic dual = horizontal)" });
         var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
         panel.Children.Add(format);
