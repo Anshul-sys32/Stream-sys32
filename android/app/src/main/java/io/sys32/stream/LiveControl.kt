@@ -15,7 +15,7 @@ internal object LiveControl {
         private set
 
     fun send(action:String,enabled:Boolean=false,account:String?=null,text:String?=null):Boolean {
-        if(action !in setOf("preview","break","camera","chat-open","chat-send"))return false
+        if(action !in setOf("preview","break","camera","chat-open","chat-close","chat-send"))return false
         if(account!=null&&account.length>256)return false
         if(text!=null&&(text.isBlank()||text.length>200||text.any{it.isISOControl()}))return false
         val cmd=JSONObject().put("action",action).put("enabled",enabled)
