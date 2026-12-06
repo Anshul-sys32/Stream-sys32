@@ -197,6 +197,8 @@
      <Button Content="Inspect OBS scenes" Click="InspectObs"/>
      <Button Content="Check for updates" Click="CheckForUpdates"/>
     </WrapPanel>
+    <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F12)"/>
+    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
     <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
    </TabControl>
    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
