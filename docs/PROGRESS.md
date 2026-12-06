@@ -18,16 +18,19 @@ The current MVP is native Windows WPF + Kotlin Android, not browser-based. Do no
 | Phone-side bounded keyframe reconnect | Implemented; failure-injection testing outstanding |
 | Multi-account and landscape/portrait | Implemented manually; official YouTube event setup stays in Studio |
 | Recording | Horizontal MKV output implemented |
-| Portable profiles and read-only OBS scene inspection | Implemented; no secrets saved |
+| Portable profiles and read-only OBS scene inspection | Implemented; no secrets included in profiles |
 | Foreground operation and thermal shutdown | Implemented; screen-off testing outstanding |
 | CI and core smoke/media tests | Configured; check Actions for exact commit |
 | Versioned Windows/Android release pipeline and manual update check | Implemented; first signed tag release and real update installation pending; see [release guide](RELEASING.md) |
 | Full GPU scene compositor, preview, scenes and overlays | Pending |
 | WASAPI per-app audio, mixer, multitrack recording | Pending |
-| OAuth/account vault, chat, analytics, stream management | Pending |
-| Direct/compatibility reconnect and adaptive bitrate | Pending |
+| Stream-key vault | Implemented: optional per-user Windows Credential Manager; real Windows validation pending |
+| OAuth, chat, analytics, stream management | Pending |
+| Direct/compatibility reconnect | Implemented; bounded four retries and FLV keyframe bootstrap; live interruption testing pending |
+| Adaptive bitrate | Pending; explicit bandwidth planner implemented (estimate, not adaptive control) |
 | IPv6-protected Windows routing, USB-specific discovery, mDNS/QR | Pending |
-| Replay/clipping, global hotkeys, Stream Deck, remote controls | Pending |
+| Emergency stop hotkey | Implemented; opt-in session-only Ctrl+Alt+Shift+F11; Windows validation pending |
+| Replay/clipping, configurable global hotkeys, Stream Deck, remote controls | Pending |
 | External capture Android encoding, optional remote fan-out | Pending |
 | Installers, real-device and competitive gaming benchmarks | Pending |
 
@@ -50,3 +53,12 @@ Resume from these concrete gaps rather than assuming a production release.
 - Android real-device validation: hotspot binding, screen-off, cellular loss, thermal shutdown and visual layout remain unverified by CI.
 - Newly added regression cases: private IPv4 and exact hostname allowlist, LF/CRLF pairing payload, malformed fingerprint/token, public or noncanonical address, incorrect port and oversized payload.
 - Remaining feature roadmap above is not complete. Hardware-dependent work must be evaluated using the acceptance sequence; no guaranteed zero latency or packet loss claims.
+
+## Autonomous development iteration — 2026-12-06
+
+- Baseline after release/update work: both CI jobs passed at `fdf56ef26e05ccfdae4215c6bdbec7d5cfa70dd1` ([run 47639777405](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47639777405)).
+- Direct and Android compatibility publishers now retry independently on transport/process failure with 1/2/4/8-second backoff. Each attempt uses the same route and restarts with FLV header, current metadata and codec configs, and next H.264 keyframe. Bounded queue overflow still isolates the stalled output; never silently drop bytes or switch adapters. Synthetic framing, malformed input and retry-policy tests passed in [run 47640311744](https://github.com/Anshul-sys32/Stream-sys32/actions/runs/47640311744). Real FFmpeg restart/ingest interruption and multi-output fault injection remain unverified.
+- Bandwidth planning in Network calculates per-layout and aggregate publishing load with 30% planning headroom; it is not a speed test or live bitrate adaptation. OBS must match the configured bitrate.
+- Profiles offers an optional session-only emergency stop shortcut; Windows registration and behavior in games require real testing.
+- Destinations offers explicit Windows Credential Manager Save/Load/Forget. Credentials are keyed by account label and ingest server. Profiles remain credential-free. Direct/compatibility FFmpeg publishing still exposes keys to local process arguments; the vault does not remove this limitation.
+- Remaining priorities: live fault injection; adaptive rate control; discovery/QR; protected IPv6; GPU compositor/preview; WASAPI mixer; replay/clip; OAuth and platform integrations; external capture; installers and signed release validation. No production or zero-impact claim.
