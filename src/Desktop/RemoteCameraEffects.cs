@@ -116,19 +116,35 @@ internal sealed class RemoteCameraEffects : IDisposable
                     latest.Writer.TryComplete();
                 }catch(Exception ex){latest.Writer.TryComplete(ex);}
             });
-            try
+            byte[]? latestProcessed=null;
+            var processing=Task.Run(async ()=>{
+                await foreach(var rgb in latest.Reader.ReadAllAsync(pumpStop.Token))
+                {
+                    // Android performs the inference and compositing; the PC only encodes JPEG.
+                    var processed=await ProcessFrame(EncodeJpeg(rgb),pumpStop.Token);
+                    Volatile.Write(ref latestProcessed,processed);
+                }
+                if(!pumpStop.IsCancellationRequested)throw new IOException("Camera feed ended.");
+            });
+            async Task WriteFrames()
             {
                 using var stream=local.GetStream();
-                await foreach(var rgb in latest.Reader.ReadAllAsync(ct))
+                using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/CameraEffects.Fps));
+                // Pace the compositor independently of inference. Repeat the most recent
+                // processed frame if Android is slow, never a raw camera frame.
+                while(await timer.WaitForNextTickAsync(pumpStop.Token))
                 {
-                    // Android returns a processed camera JPEG; the existing PC FFmpeg
-                    // compositor handles scaling, scene switches, recording and final encode.
-                    var processed=await ProcessFrame(EncodeJpeg(rgb),ct);
-                    await stream.WriteAsync(processed,ct);
+                    var frame=Volatile.Read(ref latestProcessed);
+                    if(frame!=null)await stream.WriteAsync(frame,pumpStop.Token);
                 }
-                if(!ct.IsCancellationRequested)throw new IOException("Camera feed ended.");
             }
-            finally {pumpStop.Cancel();Kill();try{await pump;}catch{}}
+            var writing=WriteFrames();
+            try {await await Task.WhenAny(processing,writing);}
+            finally
+            {
+                pumpStop.Cancel();Dispose();local.Dispose();Kill();
+                try{await Task.WhenAll(pump,processing,writing);}catch{}
+            }
         }
         finally {Kill();try{await capture.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}catch{}}
     }
