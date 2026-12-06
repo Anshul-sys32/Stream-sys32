@@ -149,3 +149,13 @@ try { await malformedReader.ReadAsync(default); throw new Exception("Malformed F
 catch (InvalidDataException) {}
 Check(Enumerable.Range(1,PublisherRetry.MaxRetries).Select(i=>PublisherRetry.Delay(i).TotalSeconds).SequenceEqual(new double[]{1,2,4,8}),"Bounded retry delays.");
 Console.WriteLine("FLV recovery framing and retry policy smoke tests passed.");
+
+var cellularPlan = BandwidthPlan.Estimate(2,1,5840,160,true,false);
+Check(cellularPlan.PcUplinkMbps==12 && cellularPlan.CellularUplinkMbps==18 && cellularPlan.EncodedFeeds==2,"Phone fanout saves duplicate PC traffic only.");
+Check(Math.Abs(cellularPlan.SuggestedCellularMbps-23.4)<.001,"Bandwidth headroom.");
+var directPlan = BandwidthPlan.Estimate(2,1,5840,160,false,false);
+Check(directPlan.PcUplinkMbps==18 && directPlan.CellularUplinkMbps==0,"Direct publishing aggregate.");
+var compatibilityPlan = BandwidthPlan.Estimate(3,0,5840,160,false,true);
+Check(compatibilityPlan.PcUplinkMbps==18 && compatibilityPlan.CellularUplinkMbps==18,"Compatibility tunnel does not deduplicate.");
+Reject(()=>BandwidthPlan.Estimate(17,0,6000,160,true,false));
+Console.WriteLine("Bandwidth planning smoke tests passed.");
