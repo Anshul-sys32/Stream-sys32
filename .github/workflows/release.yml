@@ -4,12 +4,16 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+    paths:
+      - '.github/release-request'
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: stream-sys32-stable-release
   cancel-in-progress: false
 
 jobs:
@@ -25,7 +29,12 @@ jobs:
           set -euo pipefail
           version="$(tr -d '\r\n' < VERSION)"
           [[ "$version" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          else
+            [[ "$GITHUB_REF" == "refs/heads/main" ]]
+            [[ "$(cat .github/release-request)" == "v$version" ]]
+          fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -120,12 +129,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           test -s Stream-sys32-Windows-x64.zip
           test -s Stream-sys32-Android.apk
           sha256sum Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk > SHA256SUMS.txt
+          tag="v$RELEASE_VERSION"
+          # Do not publish a version older than or equal to the current stable release.
+          latest="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
+          while IFS= read -r old; do
+            [[ -z "$old" ]] && continue
+            if [[ "$old" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              [[ "$old" != "$tag" ]]
+              [[ "$(printf '%s\n%s\n' "$old" "$tag" | sort -V | tail -n1)" == "$tag" ]]
+            fi
+          done <<< "$latest"
+          if [[ "$GITHUB_REF_TYPE" == "branch" ]]; then
+            # Create an immutable lightweight tag for exactly the tested commit.
+            # A retry can reuse only an identical tag; never move an existing one.
+            if ! gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
+              actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
+              [[ "$actual" == "$GITHUB_SHA" ]]
+            fi
+          fi
           # Refuse to overwrite an existing release or its assets.
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Stream-sys32 $GITHUB_REF_NAME" --generate-notes \
+          gh release create "$tag" --verify-tag --draft --title "Stream-sys32 $tag" --generate-notes \
             Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk SHA256SUMS.txt
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release edit "$tag" --draft=false --latest
