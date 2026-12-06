@@ -59,6 +59,24 @@ public partial class MainWindow : Window
         };
         foreach (var row in rows) row.RemoteIp.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
+    private void EstimateBandwidth(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(Bitrate.Text, out int bitrate))
+        {
+            MessageBox.Show(this, "Enter a valid planned video bitrate in Capture.", "Bandwidth estimate");
+            return;
+        }
+        try
+        {
+            var enabled = rows.Where(r => r.Enabled.IsChecked == true).ToArray();
+            var plan = BandwidthPlan.Estimate(enabled.Count(r=>r.Format.SelectedIndex==0), enabled.Count(r=>r.Format.SelectedIndex==1),
+                bitrate, 160, NetworkMode.SelectedIndex==0, NetworkMode.SelectedIndex==3);
+            BandwidthSummary.Text = $"PC streaming path: {plan.PcUplinkMbps:F2} Mbps payload / {plan.SuggestedPcMbps:F2} Mbps with headroom.\n" +
+                (plan.CellularUplinkMbps > 0 ? $"Cellular: {plan.CellularUplinkMbps:F2} Mbps payload / {plan.SuggestedCellularMbps:F2} Mbps with headroom.\n" : "") +
+                $"{plan.EncodedFeeds} network feed layout(s). Estimate only; OBS must use the planned bitrate.";
+        }
+        catch (ArgumentException) { BandwidthSummary.Text = "Choose a valid bitrate and at most 16 enabled destinations."; }
+    }
     private void PastePairing(object sender, RoutedEventArgs e)
     {
         // Clipboard access is explicit; never log or persist pairing material.
