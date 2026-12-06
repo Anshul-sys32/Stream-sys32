@@ -384,20 +384,28 @@ public partial class MainWindow : Window
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record);
+            if(EnableBreak.IsChecked==true)
+            {
+                using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},sceneTimeout.Token);
+                if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
+                    throw new ArgumentException("Break screens need an FFmpeg build with the zmq video filter. Use a compatible full build or disable break screens.");
+            }
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage());
             captureProbeBusy=false;
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            breakActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             await active.Completion;
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
