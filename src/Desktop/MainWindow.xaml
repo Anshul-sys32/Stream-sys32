@@ -382,8 +382,8 @@
      </StackPanel></Border>
      <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
       <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick"/>
-      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use your own developer app credentials. The secret is cleared after authorization and is never saved."/>
-      <TextBlock Text="Client ID" Margin="0,8,0,0"/><TextBox x:Name="KickClientId"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use official login if configured, or your own developer app. Custom secrets are cleared after authorization and never saved."/>
+      <TextBlock Text="Client ID" Margin="0,8,0,0"/><TextBox x:Name="KickClientId" TextChanged="KickClientIdChanged"/><TextBlock x:Name="KickOfficialStatus" Foreground="{StaticResource MutedBrush}" Text="Custom developer app login."/>
       <TextBlock Text="Client secret"/><PasswordBox x:Name="KickClientSecret"/>
       <WrapPanel><Button Content="Connect Kick" Click="ConnectKick"/><Button Content="Developer settings" Click="OpenKickDeveloper"/></WrapPanel>
       <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53682/"/></Expander>
