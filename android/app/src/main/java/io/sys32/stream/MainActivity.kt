@@ -104,6 +104,8 @@ class MainActivity : Activity() {
         label("About · Developed by Anshul Chauhan", 14f)
         button("GitHub · Anshul-sys32") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Anshul-sys32"))) }
                 catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "GitHub: https://github.com/Anshul-sys32", Toast.LENGTH_LONG).show() } }
+        button("Buy me a coffee") { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://support.anshulchauhan405405.workers.dev/"))) }
+                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "Support: https://support.anshulchauhan405405.workers.dev/", Toast.LENGTH_LONG).show() } }
         setContentView(ScrollView(this).apply { addView(page) })
     }
     override fun onStart() { super.onStart(); handler.post(refresh) }
