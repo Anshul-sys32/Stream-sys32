@@ -285,7 +285,7 @@
      <Border Style="{StaticResource Card}" Margin="0,0,0,12">
       <StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel>
      </Border>
-     <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><Expander Header="Event log"><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></Expander></StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><TextBlock x:Name="LatestActivity" Foreground="{StaticResource MutedBrush}" Text="No active session." Margin="0,4,0,8"/><Expander Header="Event log"><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></Expander></StackPanel></Border>
     </StackPanel>
    </ScrollViewer>
   </Grid>
