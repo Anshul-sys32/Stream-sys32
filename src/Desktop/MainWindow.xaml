@@ -287,6 +287,11 @@
       <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
      </StackPanel></Expander>
     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
+    <Expander Header="Experimental" IsExpanded="False"><StackPanel>
+     <CheckBox x:Name="ExperimentalCameraOffload" IsChecked="False" Content="PC offloading for camera processing" Checked="CameraOffloadChanged" Unchecked="CameraOffloadChanged"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use the paired Android phone for AI background blur and removal during phone-relay streaming. Direct streaming and recording-only sessions keep PC processing. Requires matching app versions and a stable local link." Margin="0,8,0,0"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Experimental: may increase phone temperature, local-network traffic and camera latency. Applies to the next session; defaults to off each time the studio opens." Margin="0,6,0,0"/>
+    </StackPanel></Expander>
     <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/></StackPanel></Border></ScrollViewer></TabItem>
     <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
      <TextBlock Style="{StaticResource SectionTitle}" Text="Scenes"/>
@@ -318,7 +323,7 @@
       <StackPanel x:Name="CameraModelOptions" Visibility="Collapsed">
        <TextBlock x:Name="CameraModelStatus" Foreground="{StaticResource MutedBrush}" Text="Install the local segmentation model once to use background effects."/>
        <WrapPanel><Button Content="Install AI model (~6 MB)" Click="InstallCameraModel"/><Button Content="Import model" Click="ImportCameraModel"/></WrapPanel>
-       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Automatic AI placement: paired Android relay uses the phone; direct and recording-only sessions use the PC. 640 × 360, up to 15 fps. Phone mode exchanges compressed camera frames only over the paired local link; no cloud AI."/>
+       <TextBlock Foreground="{StaticResource MutedBrush}" Text="AI background effects run on the PC by default. Enable phone offloading in Settings → Experimental if desired. 640 × 360, up to 15 fps; no cloud AI."/>
       </StackPanel>
       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Camera stays open for the session but is not selected in the outgoing scene until toggled. Both orientations fit the camera image without stretching. Audio is unchanged." Margin="0,8,0,0"/>
       </StackPanel>
