@@ -357,7 +357,7 @@ public partial class MainWindow : Window
                 MessageBox.Show(this, $"You are up to date (v{current.ToString(3)}).", "Updates");
                 return;
             }
-            if (MessageBox.Show(this, $"Installed: v{current.ToString(3)}\\nAvailable: v{latest.ToString(3)}\\n\\nOpen the official release page to download the Windows update?", "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            if (MessageBox.Show(this, $"Installed: v{current.ToString(3)}\nAvailable: v{latest.ToString(3)}\n\nOpen the official release page to download the Windows update?", "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
                     "https://github.com/Anshul-sys32/Stream-sys32/releases/tag/v" + latest.ToString(3)) { UseShellExecute = true });
         }
