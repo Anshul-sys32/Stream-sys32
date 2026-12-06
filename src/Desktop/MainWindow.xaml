@@ -280,6 +280,13 @@
      </Border>
      <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
       <TextBlock Style="{StaticResource Eyebrow}" Text="OBS COMPANION"/>
+      <Expander Header="OBS connection">
+       <StackPanel>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Local WebSocket · password stays in memory."/>
+        <TextBlock Text="Port" Margin="0,8,0,0"/><TextBox x:Name="ObsPort" Text="4455"/>
+        <TextBlock Text="Password"/><PasswordBox x:Name="ObsPassword"/>
+       </StackPanel>
+      </Expander>
       <Expander Header="Camera and background blur">
       <StackPanel x:Name="CameraControls" Margin="0,4,0,8">
     <WrapPanel>
@@ -288,21 +295,14 @@
      <Button Content="Refresh camera state" Click="RefreshCamera"/>
     </WrapPanel>
     <TextBlock x:Name="CameraStatus" Text="Camera controls: not connected to OBS" Foreground="#9FB1C4"/>
-    <Expander Header="Connect to OBS" Foreground="White" Margin="0,4,0,0">
-     <StackPanel>
-      <TextBlock Text="Local OBS WebSocket port and password (not saved)"/>
-      <WrapPanel>
-       <TextBox x:Name="ObsPort" Text="4455" Width="85" Margin="0,4,8,8"/>
-       <PasswordBox x:Name="ObsPassword" Width="230" Margin="0,4,8,8"/>
-       <Button Content="Load camera sources" Click="LoadCameras"/>
-      </WrapPanel>
-      <TextBlock Text="Choose the camera placement to hide/show (scene or group)"/>
+    <Button Content="Load camera sources" Click="LoadCameras" HorizontalAlignment="Left"/>
+      <TextBlock Text="Camera placement"/>
       <ComboBox x:Name="CameraSource" SelectionChanged="CameraSelected"/>
-      <TextBlock Text="Choose the installed portrait background-blur filter. It affects every placement of this OBS source."/>
+      <TextBlock Text="Background-blur filter (configured in OBS)"/>
       <ComboBox x:Name="BlurFilter" SelectionChanged="FilterSelected"/>
-      <TextBlock Text="Hiding video does not mute microphone audio. Configure background blur in OBS before enabling it here." Foreground="#9FB1C4"/>
-     </StackPanel>
-    </Expander>
+      <TextBlock Text="Hiding video does not mute audio." Foreground="#9FB1C4"/>
+
+
    </StackPanel>
       </Expander>
      </StackPanel></Border>
