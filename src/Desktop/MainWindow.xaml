@@ -182,7 +182,7 @@
      <StackPanel>
       <TextBlock Style="{StaticResource Eyebrow}" Text="01  /  CONNECTION"/>
       <TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Choose how you stream"/>
-      <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,18" Text="Your game stays on Ethernet. Choose a separate streaming path when available."/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,18" Text="Choose an independent streaming path when available. Direct streaming may share your game connection."/>
       <ComboBox x:Name="NetworkMode" SelectedIndex="0" SelectionChanged="NetworkChanged" Visibility="Collapsed" IsTabStop="False">
        <ComboBoxItem Content="Android single-feed cellular relay (protected)"/>
        <ComboBoxItem Content="Dedicated Windows interface (protected)"/>
@@ -231,23 +231,22 @@
       <Expander Header="Bandwidth estimate"><StackPanel><Button HorizontalAlignment="Left" Content="Estimate bandwidth" Click="EstimateBandwidth"/><TextBlock x:Name="BandwidthSummary" Foreground="{StaticResource MutedBrush}" Text="Estimate the configured destinations before going live." Margin="0,4,0,8"/></StackPanel></Expander>
      </StackPanel>
     </ScrollViewer></TabItem>
-    <TabItem Header="Capture"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Capture source"/><TextBlock Text="Use OBS for existing scenes, or capture the Windows desktop directly."/>
+    <TabItem Header="Capture"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Capture source"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Choose the encoded feed source. OBS or another compatible RTMP encoder keeps its own scenes and audio."/>
     <ComboBox x:Name="CaptureMode" SelectedIndex="0">
-     <ComboBoxItem Content="OBS companion (local RTMP, copy encoded feed)"/>
-     <ComboBoxItem Content="Desktop capture (FFmpeg GDI, experimental)"/>
+     <ComboBoxItem Content="External encoder · OBS / compatible RTMP"/>
+     <ComboBoxItem Content="Desktop capture · experimental"/>
     </ComboBox>
-    <TextBlock Text="FFmpeg executable (installed separately)"/>
-    <TextBox x:Name="Ffmpeg" Text="ffmpeg"/>
-    <Expander Header="Capture quality and audio (desktop capture)" Foreground="White" Margin="0,4,0,12">
+    <Expander Header="FFmpeg location"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Install FFmpeg separately, or choose its executable path."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/></StackPanel></Expander>
+    <Expander Header="Quality and audio settings" Foreground="White" Margin="0,4,0,12">
      <StackPanel>
       <TextBlock Text="Encoder (explicit choice; no silent CPU fallback)"/>
       <ComboBox x:Name="Encoder" SelectedIndex="0">
        <ComboBoxItem Content="h264_nvenc"/><ComboBoxItem Content="h264_amf"/>
        <ComboBoxItem Content="h264_qsv"/><ComboBoxItem Content="libx264"/>
       </ComboBox>
-      <TextBlock Text="Video bitrate (kbps per feed)"/><TextBox x:Name="Bitrate" Text="4500"/>
+      <TextBlock Text="Planned bitrate (kbps per feed; match external encoder)"/><TextBox x:Name="Bitrate" Text="4500"/>
       <TextBlock Text="Frame rate"/><ComboBox x:Name="Fps" SelectedIndex="1"><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/></ComboBox>
-      <TextBlock Text="DirectShow audio input name (optional; blank = silence). OBS mode uses OBS audio."/>
+      <TextBlock Text="Desktop audio device (optional; blank = silence). External encoders supply their own audio."/>
       <TextBox x:Name="AudioDevice"/>
      </StackPanel>
     </Expander></StackPanel></Border></ScrollViewer></TabItem>
@@ -350,7 +349,7 @@
   </Grid>
   <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16,12">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION STATUS"/><TextBlock x:Name="SessionStatus" Text="Idle" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION STATUS"/><TextBlock x:Name="SessionStatus" Text="Idle" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="SelectedRouteSummary" Text="Phone relay" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,2,0,0"/></StackPanel>
     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
      <Button x:Name="StartButton" Background="{StaticResource AccentBrush}" Foreground="{StaticResource CanvasBrush}" BorderBrush="{StaticResource AccentBrush}" Padding="22,12" Content="Go Live / Record" Click="StartClick"/>
      <Button x:Name="StopButton" Content="Stop" Padding="20,12" IsEnabled="False" Click="StopClick" Margin="0,4,0,4"/>
