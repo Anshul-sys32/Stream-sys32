@@ -1,2 +1,15 @@
-# Stream
-a simple and easy to use tool that makes you go live 
+# Stream-sys32
+
+Game first. Stream everywhere.
+
+Experimental native Windows and Android streaming toolkit for competitive gamers. Use OBS as a companion or capture the Windows desktop, distribute H.264/AAC streams across multiple accounts, and keep stream traffic on a selected Windows interface or a paired Android phone's cellular network.
+
+- Android Studio project: [android/](android/)
+- Windows desktop: [src/Desktop/](src/Desktop/)
+- [Build and first-stream guide](docs/GETTING_STARTED.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Build artifacts and test results](https://github.com/Anshul-sys32/Stream-sys32/actions)
+
+The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, OAuth, advanced audio, reconnection and game-performance adaptation remain work in progress.
+
+See [LICENSE](LICENSE).

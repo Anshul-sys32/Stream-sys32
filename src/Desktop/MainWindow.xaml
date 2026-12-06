@@ -64,6 +64,12 @@
      <TextBlock Text="Pairing token from Android"/><PasswordBox x:Name="Token"/>
     </StackPanel>
     <TextBlock x:Name="RouteHelp" Foreground="#F0BA66"/>
+    <StackPanel x:Name="GamePanel" Margin="0,8,0,0">
+     <TextBlock Text="Gaming Ethernet adapter (protected modes)"/>
+     <ComboBox x:Name="GameAdapter"/>
+     <TextBlock Text="Preflight checks the OS route to sample IPv4/IPv6 addresses. This is not a measurement of the game's actual ping." Foreground="#9FB1C4"/>
+    </StackPanel>
+    <TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="#9FB1C4" Margin="0,8,0,0"/>
     <TextBlock FontWeight="SemiBold" FontSize="20" Margin="0,16,0,0" Text="3. Destinations"/>
     <TextBlock Text="Add each account independently. For YouTube custom dual, add two rows for the same channel and configure the two linked keys in Live Control Room. Automatic dual uses a single horizontal row."/>
     <StackPanel x:Name="Destinations"/>

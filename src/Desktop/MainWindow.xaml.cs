@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace StreamSys32.Desktop;
@@ -23,12 +24,17 @@ public partial class MainWindow : Window
     private readonly List<DestinationRow> rows = new();
     private StreamingSession? session;
     private bool closingAfterStop;
+    private readonly DispatcherTimer telemetry = new() { Interval=TimeSpan.FromSeconds(1) };
+    private AdapterChoice? monitoredGame, monitoredStream;
+    private long lastGameTx, lastGameRx, lastStreamTx, lastStreamRx;
+    private DateTime lastMeasurement;
     public MainWindow()
     {
         InitializeComponent();
         LoadAdapters();
         AddRow("YouTube — Main", "rtmps://a.rtmps.youtube.com/live2");
         NetworkChanged(this, null);
+        telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
@@ -39,7 +45,8 @@ public partial class MainWindow : Window
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
-        if (AdapterPanel == null || PhonePanel == null || RouteHelp == null) return;
+        if (AdapterPanel == null || PhonePanel == null || RouteHelp == null || GamePanel == null) return;
+        GamePanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         PhonePanel.Visibility = NetworkMode.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
         RouteHelp.Text = NetworkMode.SelectedIndex switch {
@@ -54,6 +61,7 @@ public partial class MainWindow : Window
     private void LoadAdapters()
     {
         var current = Adapter.SelectedItem as AdapterChoice;
+        var game = GameAdapter.SelectedItem as AdapterChoice;
         try
         {
             var choices = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up &&
@@ -65,8 +73,10 @@ public partial class MainWindow : Window
                 }).ToArray();
             Adapter.ItemsSource = choices;
             Adapter.SelectedItem = choices.FirstOrDefault(c => c == current);
+            GameAdapter.ItemsSource = choices;
+            GameAdapter.SelectedItem = choices.FirstOrDefault(c => c == game);
             // Require explicit selection, never auto-select Ethernet or Wi-Fi.
-        } catch { Adapter.ItemsSource = null; }
+        } catch { Adapter.ItemsSource = null; GameAdapter.ItemsSource = null; }
     }
     private void AddDestination(object sender, RoutedEventArgs e) => AddRow("Account " + (rows.Count+1), "");
     private void AddRow(string name, string server)
@@ -122,6 +132,36 @@ public partial class MainWindow : Window
         if (Events.Text.Length > 18000) Events.Text = Events.Text[^12000..];
         Events.ScrollToEnd();
     }
+    private void StartTelemetry(AdapterChoice? game, AdapterChoice? stream)
+    {
+        monitoredGame=game; monitoredStream=stream;
+        lastMeasurement=DateTime.MinValue;
+        telemetry.Start();
+        UpdateTelemetry();
+    }
+    private void UpdateTelemetry()
+    {
+        if (monitoredGame is null || monitoredStream is null) return;
+        try
+        {
+            var game = GameProtection.Read(monitoredGame);
+            var stream = GameProtection.Read(monitoredStream);
+            if (!game.Up || !stream.Up || !GameProtection.IsSampleDefaultRoute(monitoredGame))
+            {
+                Log("Protected network changed or disconnected; stopping session. No fallback.");
+                session?.Stop(); telemetry.Stop(); return;
+            }
+            var now = DateTime.UtcNow;
+            if (lastMeasurement != DateTime.MinValue)
+            {
+                var elapsed = Math.Max(0.1,(now-lastMeasurement).TotalSeconds);
+                double Mbps(long nowBytes,long before)=>Math.Max(0,nowBytes-before)*8/1_000_000.0/elapsed;
+                NetworkHealth.Text=$"Gaming adapter ↓{Mbps(game.Rx,lastGameRx):F2} ↑{Mbps(game.Tx,lastGameTx):F2} Mbps   |   Streaming adapter ↓{Mbps(stream.Rx,lastStreamRx):F2} ↑{Mbps(stream.Tx,lastStreamTx):F2} Mbps";
+            }
+            lastMeasurement=now; lastGameTx=game.Tx; lastGameRx=game.Rx; lastStreamTx=stream.Tx; lastStreamRx=stream.Rx;
+        }
+        catch { Log("Unable to verify protected adapter; stopping session."); session?.Stop(); telemetry.Stop(); }
+    }
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null) return;
@@ -174,6 +214,14 @@ public partial class MainWindow : Window
                 record = RecordPath.Text;
             }
             if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
+            var game = GameAdapter.SelectedItem as AdapterChoice;
+            if (mode != RouteMode.Default && targets.Count>0)
+            {
+                if (game is null || adapter is null || game.Index==adapter.Index)
+                    throw new ArgumentException("Select distinct gaming and streaming adapters.");
+                if (!GameProtection.IsSampleDefaultRoute(game))
+                    throw new ArgumentException("The OS default route does not point to the selected gaming adapter for all available IP families. Correct Windows network metrics/routing before streaming.");
+            }
             if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             if (targets.Count>0 && MessageBox.Show(this,mode == RouteMode.AndroidFanout
                 ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
@@ -186,11 +234,12 @@ public partial class MainWindow : Window
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             await active.Completion;
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; Config.IsEnabled=true; StartButton.IsEnabled=true; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; session?.Stop(); }
 }

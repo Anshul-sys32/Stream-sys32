@@ -8,7 +8,7 @@ Install .NET 8 SDK and FFmpeg (Windows build with RTMP, FLV, gdigrab, desired en
 ```powershell
 dotnet run --project src/Desktop/Desktop.csproj
 ```
-A framework-dependent Windows build and Android debug APK are available from successful GitHub Actions runs. FFmpeg is not bundled. Use only trusted binaries. On the phone, start the relay, choose the local hotspot/LAN address, allow exact ingest hosts, then transfer the address, fingerprint and pairing token privately to the desktop. Select Wi-Fi (not gaming Ethernet) in the desktop app.
+A framework-dependent Windows build and Android debug APK are available from successful GitHub Actions runs. FFmpeg is not bundled. Use only trusted binaries. On the phone, start the relay, choose the local hotspot/LAN address, allow exact ingest hosts, then transfer the address, fingerprint and pairing token privately to the desktop. Select Wi-Fi (not gaming Ethernet) in the desktop app, and separately select the gaming Ethernet adapter. Protected modes check sample OS routes and stop when adapters or routes change. Actual game-server routes and latency still need validation.
 
 ## First test: OBS companion + phone
 1. Connect PC Ethernet to game internet and Wi-Fi to phone hotspot. Verify actual OS game route separately. Enable cellular data.
