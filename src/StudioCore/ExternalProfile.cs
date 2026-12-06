@@ -51,7 +51,7 @@ public static class ExternalProfile
         if(fps is not (30 or 60)) { fps=current.Fps; notes.Add("Frame rate unavailable or unsupported; current value retained."); }
         if(encoder is null) { encoder=current.Encoder; notes.Add("Encoder unavailable or unsupported; current value retained."); }
         if(outputs.Count==0) notes.Add("No safely recognizable ingest endpoint; existing destination rows will be retained.");
-        var profile=new StreamingProfile(1,"obs",encoder,bitrate.Value,fps.Value,current.AudioDevice,outputs);
+        var profile=new StreamingProfile(1,"desktop",encoder,bitrate.Value,fps.Value,current.AudioDevice,outputs);
         _=ProfileCodec.Encode(profile);
         return profile;
     }
@@ -73,7 +73,7 @@ public static class ExternalProfile
         if(!fields.Keys.Any(k=>k.StartsWith("Video/",StringComparison.OrdinalIgnoreCase)||
             k.StartsWith("SimpleOutput/",StringComparison.OrdinalIgnoreCase)||k.StartsWith("AdvOut/",StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Not a recognized OBS basic.ini.");
-        var notes=new List<string>{"OBS companion uses the original encoder and scenes; imported quality settings are planning/desktop-capture values.",
+        var notes=new List<string>{"Compatible quality settings are converted to Stream-sys32 desktop capture. OBS is not required.",
             "No stream keys, OAuth tokens, devices, paths, scene content, plugins or per-track audio settings are transferred."};
         bool advanced=string.Equals(Read("Output/Mode"),"Advanced",StringComparison.OrdinalIgnoreCase);
         int? bitrate=advanced?null:Int("SimpleOutput/VBitrate");
@@ -118,8 +118,8 @@ public static class ExternalProfile
         if(scenes==0 && outputsNode.ValueKind!=JsonValueKind.Array && Count(session,"canvases")==0)
             throw new ArgumentException("Unsupported Meld export structure; no changes made.");
         var notes=new List<string>{"Experimental Meld JSON migration: only the explicit supported settings below are interpreted.",
-            "Scenes, layers, media, transitions, effects and audio routing remain in Meld; native scene rendering is not implemented.",
-            "Use an external H.264/AAC RTMP encoder for original scenes. Local ingest uses the existing companion mode.",
+            "Scenes, layers, media, transitions, effects and audio routing are not imported; native scene rendering is not implemented.",
+            "Compatible settings are converted to Stream-sys32 desktop capture. Meld is not required.",
             "No stream keys, account tokens, arbitrary URLs or file paths are imported."};
         var settings=Property(session,"settings");
         var video=Property(settings,"video");
@@ -140,7 +140,7 @@ public static class ExternalProfile
             }
         }
         if(skipped>0) notes.Add($"{skipped} output(s) skipped because endpoints or structure could not be safely mapped.");
-        if(scenes>0) notes.Add($"{scenes} scene entries detected; scene rendering remains external.");
+        if(scenes>0) notes.Add($"{scenes} scene entries detected; scene entries are not imported.");
         if(outputs.Count==0 && Number(stream,"bitrateKbps")==null && Number(video,"fps")==null && Encoder(StringValue(stream,"encoder"))==null)
             throw new ArgumentException("Meld session detected, but no supported output or quality settings could be mapped. Original file unchanged.");
         return new(Build(current,Number(stream,"bitrateKbps"),Number(video,"fps"),Encoder(StringValue(stream,"encoder")),outputs,notes),"Meld session (experimental)",notes,scenes);
