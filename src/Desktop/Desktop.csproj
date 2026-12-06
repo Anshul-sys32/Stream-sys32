@@ -10,7 +10,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../StudioCore/StudioCore.csproj" /></ItemGroup>
-  <ItemGroup><PackageReference Include="ZXing.Net" Version="0.16.11" /></ItemGroup>
+  <ItemGroup><PackageReference Include="ZXing.Net" Version="0.16.11" /><PackageReference Include="NetMQ" Version="4.0.4.5" /></ItemGroup>
   <!-- Generated only on trusted release runners. Never include original JSON in Git. -->
   <ItemGroup Condition="'$(GoogleOAuthConfigPath)' != ''">
     <EmbeddedResource Include="$(GoogleOAuthConfigPath)" LogicalName="StreamSys32.GoogleDesktopOAuth.json" />
