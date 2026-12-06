@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         LoadShortcutSettings();
+        InitLiveControls();
         CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
@@ -44,6 +45,7 @@ public partial class MainWindow : Window
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
             youtubeOperation?.Cancel();
+            StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
             if(session==null) { youtube?.Dispose(); }
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
@@ -224,7 +226,7 @@ public partial class MainWindow : Window
         summary.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
         panel.Children.Add(new Expander {Header=summary,Content=details,IsExpanded=server.Length==0});
         var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); RefreshPlatformAccounts(); };
         rows.Add(row);
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -454,12 +456,14 @@ public partial class MainWindow : Window
             pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false; RenderSceneControls();
             RegisterSessionHotkey();
+            StartPhoneControls(route,targets.Count>0);
+            RefreshLivePreview();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             await active.Completion;
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { StopPhoneControls(); pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
