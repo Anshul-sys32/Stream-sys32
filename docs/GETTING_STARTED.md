@@ -1,7 +1,7 @@
 # Experimental MVP: build and test
 
 ## Android Studio
-Open the repository's **android/** directory (not src/StudioCore). Use JDK 17, Android SDK 35 and Gradle 8.9. If your checkout has no wrapper JAR, select a local Gradle 8.9 distribution in Android Studio or run `gradle wrapper --gradle-version 8.9` from android/ with Gradle 8.9 installed. CI generates the official wrapper as a separate artifact. Run app on Android 8+; actual hotspot, cellular and background behavior is OEM-dependent.
+Open the repository's **android/** directory (not src/StudioCore). Use JDK 17, Android SDK 35 and Gradle 8.9. The official Gradle wrapper is included. Run `./gradlew :app:assembleDebug` (Windows: `gradlew.bat :app:assembleDebug`) from android/ if you prefer the terminal. Run app on Android 8+; actual hotspot, cellular and background behavior is OEM-dependent.
 
 ## Windows
 Install .NET 8 SDK and FFmpeg (Windows build with RTMP, FLV, gdigrab, desired encoders). From repo root:
@@ -24,4 +24,4 @@ Standalone desktop capture uses GDI via FFmpeg; optional DirectShow audio source
 - Protected Windows connections use explicit IPv4 adapter binding. Direct dedicated mode requires explicit destination IPv4; Android resolves ingest hostnames on cellular. IPv6-only protected Windows paths are not implemented.
 - Pairing TLS certificate is pinned; stream keys are in memory only in the phone-side publisher mode. PC FFmpeg publishing modes expose keys to local process inspection; do not use on untrusted/shared PCs. Plain RTMP is opt-in and is not encrypted beyond relay.
 - No guaranteed gaming latency/FPS impact; validate on real hardware and network. Current GDI capture can be expensive. No anti-cheat injection.
-- No guaranteed reconnection, full scene editor, chat API, replay buffer, automated encoder adaptation, or installers yet. This is an experimental MVP, not a production release.
+- Phone-side publishers attempt bounded independent reconnects from the next H.264 keyframe. Direct/compatibility publishers still need automatic reconnect. Full scene editor, chat API, replay buffer, automated encoder adaptation and installers remain pending. This is an experimental MVP, not a production release.

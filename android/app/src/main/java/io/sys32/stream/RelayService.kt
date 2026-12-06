@@ -37,6 +37,8 @@ class RelayService : Service() {
     @Volatile private var server: SSLServerSocket? = null
     private var registered = false
     private var wake: PowerManager.WakeLock? = null
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+    private var stopReason: String? = null
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (running && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
@@ -67,10 +69,24 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; uploaded.set(0); state = "Starting relay"
+        running = true; pair = ""; uploaded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val power = getSystemService(PowerManager::class.java)
+                val listener = PowerManager.OnThermalStatusChangedListener { thermal ->
+                    if (thermal >= PowerManager.THERMAL_STATUS_CRITICAL && running) {
+                        stopReason = "Stopped: phone temperature critical"
+                        stopSelf()
+                    }
+                }
+                thermalListener = listener
+                power.addThermalStatusListener(listener)
+                if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL) {
+                    stopReason = "Stopped: phone temperature critical"; stopSelf(); return START_NOT_STICKY
+                }
             }
             cm.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
@@ -261,9 +277,12 @@ class RelayService : Service() {
             running = false; cell = null; pair = ""; runCatching { server?.close() }; closeActive()
         }
         if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
+        if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {
+            getSystemService(PowerManager::class.java).removeThermalStatusListener(it)
+        }
         workers.shutdownNow()
         wake?.let { if (it.isHeld) it.release() }
-        state = "Stopped"
+        state = stopReason ?: "Stopped"
         super.onDestroy()
     }
 }

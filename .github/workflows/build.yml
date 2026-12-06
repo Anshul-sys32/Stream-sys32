@@ -38,16 +38,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest wrapper
+      - run: |
+          ffmpeg -version
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
           name: Stream-sys32-Android-debug
           path: android/app/build/outputs/apk/debug/*.apk
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Android-Gradle-wrapper
-          path: |
-            android/gradlew
-            android/gradlew.bat
-            android/gradle/wrapper/
+          name: Android-test-results
+          path: android/app/build/test-results/testDebugUnitTest/

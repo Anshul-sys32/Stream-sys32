@@ -21,9 +21,12 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var addresses: Spinner
     private lateinit var hosts: EditText
+    private lateinit var pairingDetails: TextView
+    private var revealPairing = false
     private val refresh = object : Runnable {
         override fun run() {
             status.text = RelayService.snapshot()
+            pairingDetails.text = if (revealPairing) RelayService.pairing() else "Pairing credentials hidden"
             handler.postDelayed(this, 1000)
         }
     }
@@ -60,6 +63,12 @@ class MainActivity : Activity() {
         }
         button("Refresh local addresses") { reload() }
         reload()
+        label("Manual phone IPv4 address (optional, if hotspot address is not listed)")
+        val manual = EditText(this).apply {
+            setSingleLine(true); hint = "192.168.x.x"; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+        }
+        page.addView(manual, ViewGroup.LayoutParams(-1,-2))
         label("Allowed publishing hosts (exact hostnames, separated by spaces)")
         hosts = EditText(this).apply {
             setText("a.rtmp.youtube.com a.rtmps.youtube.com b.rtmp.youtube.com b.rtmps.youtube.com live.twitch.tv")
@@ -67,7 +76,8 @@ class MainActivity : Activity() {
         }
         page.addView(hosts, ViewGroup.LayoutParams(-1, -2))
         button("Start relay") {
-            val ip = addresses.selectedItem?.toString()
+            val ip = manual.text.toString().trim().ifBlank { addresses.selectedItem?.toString().orEmpty() }
+                .takeIf { it.matches(Regex("[0-9.]{7,15}")) }
             if (ip == null || hosts.text.isBlank()) {
                 Toast.makeText(this, "Select a local address and allowed hosts.", Toast.LENGTH_LONG).show()
             } else {
@@ -76,6 +86,11 @@ class MainActivity : Activity() {
         }
         button("Stop relay") { stopService(Intent(this, RelayService::class.java)) }
         status = label(RelayService.snapshot(), 14f).apply { setTextIsSelectable(true) }
+        pairingDetails = label("Pairing credentials hidden", 14f).apply { setTextIsSelectable(true) }
+        button("Show / hide pairing details") {
+            revealPairing = !revealPairing
+            pairingDetails.text = if (revealPairing) RelayService.pairing() else "Pairing credentials hidden"
+        }
         button("Copy pairing details") {
             val value = RelayService.pairing()
             if (value.isBlank()) Toast.makeText(this, "Start relay first", Toast.LENGTH_SHORT).show()

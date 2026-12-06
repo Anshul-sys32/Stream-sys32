@@ -49,7 +49,7 @@ internal static class PhoneFanout
                 if (line == null) throw new IOException("Phone relay disconnected.");
                 var parts = line.Split(' ',3);
                 if (parts.Length == 3 && parts[0]=="S" && int.TryParse(parts[1],out int i) && i>=0 && i<targets.Length &&
-                    parts[2] is "connecting" or "publishing" or "ended" or "failed" or "buffer-full")
+                    parts[2] is "connecting" or "publishing" or "ended" or "failed" or "buffer-full" or "reconnecting")
                     status(targets[i].Label + ": " + parts[2]);
             }
         }
