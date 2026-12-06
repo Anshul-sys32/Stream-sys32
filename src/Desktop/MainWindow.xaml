@@ -257,10 +257,17 @@
     <Expander Header="Advanced destination settings"><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></Expander></StackPanel></Border></ScrollViewer></TabItem>
     <TabItem Header="Recording"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Local recording"/><TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,16" Text="Save the horizontal feed to a new Matroska file."/><CheckBox x:Name="Record" Content="Record horizontal feed to MKV"/>
     <DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="BrowseRecording"/><TextBox x:Name="RecordPath"/></DockPanel></StackPanel></Border></ScrollViewer></TabItem>
-    <TabItem Header="Profiles"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Streaming profiles"/><WrapPanel>
+    <TabItem Header="Profiles"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="WORKSPACE"/>
+    <TextBlock Style="{StaticResource SectionTitle}" Text="Profiles and migration"/>
+    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Move supported settings between studios without copying secrets." Margin="0,0,0,14"/>
+    <Border Background="{StaticResource FieldBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
+     <StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Move from another studio"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Review supported settings before applying. Original scenes stay in your existing studio." Margin="0,6,0,8"/>
+      <WrapPanel><Button Content="Import OBS profile" Click="ImportObsProfile"/><Button Content="Import Meld session" Click="ImportMeldSession"/><Button Content="Inspect OBS scenes" Click="InspectObs"/></WrapPanel>
+     </StackPanel>
+    </Border>
+    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Stream-sys32 profiles" Margin="0,0,0,4"/><WrapPanel>
      <Button Content="Import profile" Click="ImportProfile"/>
      <Button Content="Export profile" Click="ExportProfile"/>
-     <Button Content="Inspect OBS scenes" Click="InspectObs"/>
      <Button Content="Check for updates" Click="CheckForUpdates"/>
     </WrapPanel>
     <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
