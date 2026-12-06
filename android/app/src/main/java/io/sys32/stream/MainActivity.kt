@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private var chatIds=emptyList<String>()
     private var chatLabels=emptyList<String>()
     private var openedChat: String?=null
+    private var liveForeground=false
     private var previousImage: String?=null
     private lateinit var overviewTab: Button
     private lateinit var settingsTab: Button
@@ -493,7 +494,7 @@ class MainActivity : Activity() {
             if(index>=0)chatSelector.setSelection(index)
         }
         val id=chatIds.getOrNull(chatSelector.selectedItemPosition)
-        if(selectedPage==3&&active&&id!=null&&openedChat!=id){
+        if(liveForeground&&selectedPage==3&&active&&id!=null&&openedChat!=id){
             if(LiveControl.send("chat-open",account=id))openedChat=id
         }
         val chats=snap?.optJSONArray("chats")
@@ -771,10 +772,12 @@ class MainActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        liveForeground=true
         handler.removeCallbacks(refresh)
         handler.post(refresh)
     }
     override fun onStop() {
+        liveForeground=false
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
         LiveControl.send("preview",false)
