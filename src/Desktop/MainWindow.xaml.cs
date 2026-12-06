@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         LoadShortcutSettings();
         InitLiveControls();
+        LoadCaptureDisplays();
         CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
@@ -395,7 +396,9 @@ public partial class MainWindow : Window
                 ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
                 : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
                 "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            if (MessageBox.Show(this,"Stream-sys32 captures your desktop, including visible private windows. Close sensitive content and confirm that you want to start capture.","Start desktop capture",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            var display=CaptureDisplay.SelectedItem as DisplayCapture;
+            if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
+            if (MessageBox.Show(this,display==null?"Stream-sys32 captures the entire desktop, including all displays and visible private windows. Continue?":"Stream-sys32 captures "+display+". Close sensitive windows and verify the outgoing preview before going live. Continue?","Start desktop capture",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
@@ -447,7 +450,7 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
                     throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display);
             captureProbeBusy=false;
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
