@@ -304,11 +304,24 @@
      </StackPanel></Border>
      <Border Style="{StaticResource Card}" Margin="0,12,0,0"><StackPanel>
       <TextBlock FontSize="18" FontWeight="SemiBold" Text="Full-screen camera"/>
-      <CheckBox x:Name="EnableCamera" Content="Enable camera scene for the next session" Margin="0,12,0,8"/>
+      <CheckBox x:Name="EnableCamera" IsChecked="False" Content="Enable optional camera scene" Checked="CameraOptionsChanged" Unchecked="CameraOptionsChanged" Margin="0,12,0,8"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Leave off for desktop-only streams. No camera device is opened when disabled." Margin="0,0,0,8"/>
+      <StackPanel x:Name="CameraOptions" Visibility="Collapsed">
       <DockPanel><Button DockPanel.Dock="Right" Content="Detect cameras" Click="DetectCameraDevices" Margin="8,6,0,14"/><ComboBox x:Name="CameraChoices" SelectionChanged="CameraChoiceChanged" AutomationProperties.Name="Camera device"/></DockPanel>
       <TextBlock x:Name="CameraStatus" Foreground="{StaticResource MutedBrush}" Text="Select a DirectShow camera before starting."/>
       <Expander Header="Manual camera device"><StackPanel><TextBlock Text="Exact DirectShow video input name"/><TextBox x:Name="CameraDevice"/></StackPanel></Expander>
+      <TextBlock Text="Background effect" Margin="0,12,0,0"/>
+      <ComboBox x:Name="CameraBackground" SelectedIndex="0" SelectionChanged="CameraOptionsChanged"><ComboBoxItem Content="None · lowest overhead"/><ComboBoxItem Content="Blur background"/><ComboBoxItem Content="Remove background · solid color"/></ComboBox>
+      <StackPanel x:Name="BlurOptions" Visibility="Collapsed">
+       <TextBlock Text="Blur strength"/><Slider x:Name="CameraBlurStrength" Minimum="1" Maximum="5" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" AutoToolTipPlacement="TopLeft"/>
+      </StackPanel>
+      <StackPanel x:Name="CameraModelOptions" Visibility="Collapsed">
+       <TextBlock x:Name="CameraModelStatus" Foreground="{StaticResource MutedBrush}" Text="Install the local segmentation model once to use background effects."/>
+       <WrapPanel><Button Content="Install AI model (~6 MB)" Click="InstallCameraModel"/><Button Content="Import model" Click="ImportCameraModel"/></WrapPanel>
+       <TextBlock Foreground="{StaticResource MutedBrush}" Text="PP-HumanSeg runs locally on CPU at 640 × 360, targeting 15 fps. No camera frames are uploaded for AI processing."/>
+      </StackPanel>
       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Camera stays open for the session but is not selected in the outgoing scene until toggled. Both orientations fit the camera image without stretching. Audio is unchanged." Margin="0,8,0,0"/>
+      </StackPanel>
      </StackPanel></Border>
     </StackPanel></ScrollViewer></TabItem>
     <TabItem Header="YouTube"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
