@@ -38,6 +38,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Install FFmpeg for host-side media tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: |
           ffmpeg -version
           ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
