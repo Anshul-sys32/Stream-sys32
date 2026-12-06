@@ -40,9 +40,14 @@ public sealed class YouTubeStream
     public override string ToString()=>Title+" · "+Status;
 }
 
+public sealed record YouTubeBroadcast(string Id,string Title,string Status,string StreamId)
+{
+    public override string ToString()=>Title+" · "+Status;
+}
+
 public sealed class YouTubeOAuth : IDisposable
 {
-    public const string Scope="https://www.googleapis.com/auth/youtube.readonly";
+    public const string Scope="https://www.googleapis.com/auth/youtube.force-ssl";
     private static readonly HttpClient Http=new(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}) {
         Timeout=TimeSpan.FromSeconds(20), MaxResponseContentBufferSize=2*1024*1024
     };
@@ -171,6 +176,64 @@ public sealed class YouTubeOAuth : IDisposable
         using var response=await Http.SendAsync(request,ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"YouTube API request failed (HTTP {(int)response.StatusCode}). Verify API access, quota and channel live eligibility.");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+    }
+    private async Task<JsonDocument> Write(string path,object? body,CancellationToken ct)
+    {
+        var token=accessToken;
+        if(token==null||!IsConnected)throw new InvalidOperationException("Session expired. Sign in again.");
+        using var request=new HttpRequestMessage(HttpMethod.Post,"https://youtube.googleapis.com/youtube/v3/"+path);
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        if(body!=null)request.Content=new StringContent(JsonSerializer.Serialize(body),Encoding.UTF8,"application/json");
+        using var response=await Http.SendAsync(request,ct);
+        if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"YouTube rejected the operation (HTTP {(int)response.StatusCode}). Check broadcast state, ingest health and permissions.");
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+    }
+    private static YouTubeBroadcast Broadcast(JsonElement item)
+    {
+        var details=item.GetProperty("contentDetails");
+        return new(item.GetProperty("id").GetString()??"",
+            Clean(item.GetProperty("snippet").GetProperty("title").GetString(),"YouTube broadcast"),
+            item.GetProperty("status").GetProperty("lifeCycleStatus").GetString()??"unknown",
+            details.TryGetProperty("boundStreamId",out var bound)?bound.GetString()??"":"");
+    }
+    public async Task<IReadOnlyList<YouTubeBroadcast>> Broadcasts(CancellationToken ct)
+    {
+        var list=new List<YouTubeBroadcast>();
+        foreach(var state in new[]{"active","upcoming"})
+        {
+            string page="";
+            for(int i=0;i<4;i++)
+            {
+                using var doc=await Get("liveBroadcasts?part=snippet,status,contentDetails&broadcastStatus="+state+"&broadcastType=all&maxResults=50"+(page.Length>0?"&pageToken="+Uri.EscapeDataString(page):""),ct);
+                foreach(var item in doc.RootElement.GetProperty("items").EnumerateArray())list.Add(Broadcast(item));
+                page=doc.RootElement.TryGetProperty("nextPageToken",out var next)?next.GetString()??"":"";
+                if(page.Length==0)break;
+            }
+        }
+        return list;
+    }
+    public async Task<YouTubeBroadcast> CreateBroadcast(string title,string privacy,string streamId,bool madeForKids,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(title)||title.Length>100||privacy is not ("private" or "unlisted" or "public")||string.IsNullOrWhiteSpace(streamId))
+            throw new ArgumentException("Enter a title, privacy and existing stream.");
+        using var doc=await Write("liveBroadcasts?part=snippet,status,contentDetails",new {
+            snippet=new {title=title.Trim(),scheduledStartTime=DateTimeOffset.UtcNow.AddMinutes(1).ToString("O")},
+            status=new {privacyStatus=privacy,selfDeclaredMadeForKids=madeForKids},
+            contentDetails=new {enableAutoStart=false,enableAutoStop=false,monitorStream=new {enableMonitorStream=false}}
+        },ct);
+        var created=Broadcast(doc.RootElement);
+        try
+        {
+            using var bound=await Write("liveBroadcasts/bind?part=snippet,status,contentDetails&id="+Uri.EscapeDataString(created.Id)+"&streamId="+Uri.EscapeDataString(streamId),null,ct);
+            return Broadcast(bound.RootElement);
+        }
+        catch(InvalidOperationException){throw new InvalidOperationException("Broadcast created but binding failed. Refresh broadcasts before retrying.");}
+    }
+    public async Task<YouTubeBroadcast> Transition(string id,string state,CancellationToken ct)
+    {
+        if(state is not ("live" or "complete"))throw new ArgumentException("Unsupported broadcast transition.");
+        using var doc=await Write("liveBroadcasts/transition?part=snippet,status,contentDetails&id="+Uri.EscapeDataString(id)+"&broadcastStatus="+state,null,ct);
+        return Broadcast(doc.RootElement);
     }
     public async Task<string> ChannelTitle(CancellationToken ct)
     {
