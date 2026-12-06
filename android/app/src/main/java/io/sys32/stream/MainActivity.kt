@@ -48,6 +48,9 @@ class MainActivity : Activity() {
     private lateinit var pairingToggle: Button
     private lateinit var copyButton: Button
     private lateinit var scanButton: Button
+    private lateinit var manualPairingPanel: LinearLayout
+    private lateinit var manualPairingButton: Button
+    private var manualPairingExpanded = false
     private var transferSocket: java.net.Socket? = null
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
@@ -205,7 +208,7 @@ class MainActivity : Activity() {
 
         val home = page()
         val statusCard = card()
-        statusCard.block(text("RELAY STATUS", 11f, accent, true))
+        statusCard.block(text("CELLULAR RELAY", 11f, accent, true))
         statusTitle = text("Stopped", 24f, ink, true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         statusCard.block(statusTitle, 8)
         statusDetail = caption("Start a relay to share your cellular connection.")
@@ -224,9 +227,9 @@ class MainActivity : Activity() {
         statusCard.block(metrics, 16)
         home.block(statusCard)
         val network = card()
-        network.block(heading("Phone connection"))
-        network.block(caption("Connect your PC to this phone's hotspot or Wi-Fi. Keep Ethernet for gaming."), 6)
-        network.block(text("Local IPv4 address", 13f, ink, true), 16)
+        network.block(heading("01  ·  Phone connection"))
+        network.block(caption("Use your phone’s hotspot or a shared Wi-Fi network."), 6)
+        network.block(text("Local IPv4 address", 13f, ink, true), 12)
         addresses = Spinner(this, Spinner.MODE_DROPDOWN).apply {
             background = shape(field, 12, border)
             setPadding(dp(12), 0, dp(12), 0)
@@ -237,12 +240,11 @@ class MainActivity : Activity() {
         network.block(addresses, 8)
         addressHint = caption("")
         network.block(addressHint, 6)
-        network.block(button("Refresh addresses") { reloadAddresses() }, 10)
-        home.block(network, 14)
+        network.block(button("Refresh addresses") { reloadAddresses() }, 6)
 
         val pairing = card()
-        pairing.block(heading("Pair your PC"))
-        pairing.block(caption("Scan the QR shown on your PC to pair securely. Manual details remain available if needed."), 6)
+        pairing.block(text("02  ·  Pair your PC", 19f, ink, true))
+        pairing.block(caption("Open Network → Pair with phone QR on your PC."), 6)
         pairingDetails = text("Start the relay to generate credentials.", 13f, muted).apply {
             background = shape(field, 12, border)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -251,7 +253,6 @@ class MainActivity : Activity() {
             setTextIsSelectable(false)
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
-        pairing.block(pairingDetails, 12)
         val pairActions = horizontal()
         pairingToggle = button("Show details") {
             revealPairing = !revealPairing
@@ -261,10 +262,22 @@ class MainActivity : Activity() {
         pairActions.weighted(pairingToggle)
         pairActions.weighted(copyButton, 8)
         scanButton = button("Scan desktop QR", true) { scanPairing() }
-        pairing.block(scanButton, 10)
-        pairing.block(pairActions, 10)
+        pairing.block(scanButton, 14)
+        manualPairingPanel = vertical().apply {
+            block(pairingDetails, 8)
+            block(pairActions, 8)
+            visibility = View.GONE
+        }
+        manualPairingButton = button("Manual pairing  ▾") {
+            manualPairingExpanded = !manualPairingExpanded
+            if (!manualPairingExpanded) revealPairing = false
+            updateDashboard()
+        }
+        pairing.block(manualPairingButton, 8)
+        pairing.block(manualPairingPanel)
+        home.block(network, 14)
         home.block(pairing, 14)
-        home.block(caption("Cellular data charges may apply. Only approved publishing hosts are reachable through the relay."), 14)
+        home.block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply."), 14)
         overview = scroll(home)
 
         val preferences = page()
@@ -330,6 +343,7 @@ class MainActivity : Activity() {
     private fun showPage(index: Int) {
         selectedPage = if (index == 1) 1 else 0
         revealPairing = false
+        manualPairingExpanded = false
         overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
         settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
@@ -428,11 +442,16 @@ class MainActivity : Activity() {
         updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
         startButton.isEnabled = !active && !starting
         stopButton.isEnabled = active || starting
+        startButton.visibility = if (active || starting) View.GONE else View.VISIBLE
+        stopButton.visibility = if (active || starting) View.VISIBLE else View.GONE
         manual.isEnabled = !active && !starting
         hosts.isEnabled = !active && !starting
         addresses.isEnabled = !active && !starting && localIps.isNotEmpty()
         val pair = RelayService.pairing()
-        if (pair.isBlank()) revealPairing = false
+        if (pair.isBlank()) { revealPairing = false; manualPairingExpanded = false }
+        manualPairingPanel.visibility = if (manualPairingExpanded) View.VISIBLE else View.GONE
+        updateText(manualPairingButton, if (manualPairingExpanded) "Manual pairing  ▴" else "Manual pairing  ▾")
+        manualPairingButton.isEnabled = pair.isNotBlank()
         // Allow normal dashboard screenshots, but protect revealed pairing secrets.
         if (revealPairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         updateText(pairingDetails, when {
@@ -594,6 +613,7 @@ class MainActivity : Activity() {
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
         revealPairing = false
+        manualPairingExpanded = false
         updateDashboard()
         super.onStop()
     }
