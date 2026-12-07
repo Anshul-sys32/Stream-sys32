@@ -257,6 +257,9 @@ await PairingTlsRoundTrip(true);
 await PairingTlsRoundTrip(false);
 if(Environment.GetEnvironmentVariable("STREAM_SYS32_JSSE_TEST")=="1")await RelayInteropTests.Run();
 Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
+Check(CaptureDiagnostics.Classify("[dshow] Could not find audio only device with name PRIVATE_DEVICE")?.Contains("not found")==true,"Classifies missing capture audio.");
+Check(CaptureDiagnostics.Classify("Error parsing a filter description around: PRIVATE_FILTER")?.Contains("PRIVATE_FILTER")==false,"Filter diagnostic never exposes input data.");
+Check(CaptureDiagnostics.Classify("rtmps://example.test/live/PRIVATE_KEY")==null,"Unclassified raw URLs are not logged.");
 Check(!RelayTls.Options(System.Net.IPAddress.Loopback).AllowTlsResume,"Phone connections must perform fresh certificate authentication.");
 
 Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");

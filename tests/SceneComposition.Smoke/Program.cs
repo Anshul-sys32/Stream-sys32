@@ -85,6 +85,18 @@ try
     Check(await MicRms(true,false,1)==0,"Muted microphone leaked audio.");
     Check(await MicRms(false,false,1)>100,"Enabled microphone is silent.");
     Check(await MicRms(true,true,2)>100,"Muting microphone removed independent audio.");
+    // The production graph includes the audio control port; exercise it together
+    // with real video scaling, AAC and FLV muxing, not only an audio-only graph.
+    int controlPort;
+    var reservation=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+    reservation.Start();controlPort=((System.Net.IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
+    string controlledGraph=MicrophoneMix.Build(2,controlPort,true,false,1);
+    await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=320x180:r=30",
+        "-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-f","lavfi","-i","sine=frequency=880:sample_rate=48000",
+        "-filter_complex_threads","2","-filter_complex",controlledGraph,"-map","0:v:0","-map","[aout0]",
+        "-vf","scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
+        "-c:v","libx264","-threads","2","-pix_fmt","yuv420p","-r","30","-g","60","-b:v","5500k","-maxrate","5500k","-bufsize","11000k",
+        "-c:a","aac","-b:a","160k","-ar","48000","-t","0.25","-f","flv",Path.Combine(dir,"controlled-mic.flv"));
     var hidden=h with {Layers=h.Layers.Select((l,i)=>l with {Visible=false}).ToArray()};
     string hiddenGraph=SceneComposition.Build(new[]{new LayoutFeed(hidden,new Dictionary<int,int>())});
     string hiddenOutput=Path.Combine(dir,"hidden.rgb");

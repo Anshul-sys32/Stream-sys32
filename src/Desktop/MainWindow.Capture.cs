@@ -77,6 +77,55 @@ public partial class MainWindow
         }
     }
 
+    private async Task<string?> VerifyCaptureInputs(string audio,string mic,DisplayCapture? display,bool selectedApps,int fps)
+    {
+        async Task<string?> Probe(string label,IEnumerable<string> args)
+        {
+            try
+            {
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var result=await ProbeEngine(EnginePath(),args,timeout.Token);
+                if(result.Code==0)return null;
+                var details=result.Output.Split('\n').Select(StreamSys32.Studio.CaptureDiagnostics.Classify).Where(x=>x!=null).Distinct().Take(3);
+                return label+" failed (exit "+result.Code+"). "+string.Join(" ",details);
+            }
+            catch{return label+" could not be opened or timed out. Check permissions and device availability.";}
+        }
+        if(!selectedApps)
+        {
+            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","gdigrab","-framerate",fps.ToString()};
+            if(display!=null)args.AddRange(display.Arguments());
+            args.AddRange(new[]{"-i","desktop","-frames:v","1","-an","-f","null","-"});
+            var error=await Probe("Selected desktop capture",args);if(error!=null)return error;
+        }
+        foreach(var source in new[]{(Label:"Game/system audio",Device:audio),(Label:"Microphone",Device:mic)})
+        {
+            if(string.IsNullOrWhiteSpace(source.Device))continue;
+            var error=await Probe(source.Label,new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","audio="+source.Device,"-t","0.35","-vn","-f","null","-"});
+            if(error!=null)return error;
+        }
+        return null;
+    }
+    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate)
+    {
+        // Test the actual orientation, rate control and number of concurrent encoder
+        // sessions without opening a network destination or sending private media.
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
+            var formats=new List<string>();
+            if(horizontal)formats.Add("1920x1080");
+            if(vertical)formats.Add("1080x1920");
+            foreach(var size in formats)args.AddRange(new[]{"-f","lavfi","-i",$"color=c=black:s={size}:r={fps}"});
+            for(int i=0;i<formats.Count;i++)args.AddRange(new[]{"-map",$"{i}:v:0","-frames:v","2","-c:v",ComboText(Encoder),"-pix_fmt","yuv420p","-r",fps.ToString(),"-g",(fps*2).ToString(),"-b:v",$"{bitrate}k","-maxrate",$"{bitrate}k","-bufsize",$"{bitrate*2}k","-f","null","-"});
+            var result=await ProbeEngine(EnginePath(),args,timeout.Token);
+            if(result.Code==0)return null;
+            var details=result.Output.Split('\n').Select(StreamSys32.Studio.CaptureDiagnostics.Classify).Where(x=>x!=null).Distinct().Take(3);
+            return "Encoder failed for "+string.Join(" + ",formats)+" at "+fps+" fps (exit "+result.Code+"). "+string.Join(" ",details)+" Select a supported encoder or reduce output formats.";
+        }
+        catch{return "Encoder output-format test timed out or could not run. Check the capture engine.";}
+    }
     private async void TestCaptureEngine(object sender,RoutedEventArgs e)
     {
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;

@@ -554,6 +554,15 @@ public partial class MainWindow : Window
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            var audio=AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
+            if(audio.Length>256||audio.Any(char.IsControl)||mic.Length>256||mic.Any(char.IsControl))throw new ArgumentException("Invalid audio device.");
+            if(mic.Length>0&&string.Equals(mic,audio,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Choose distinct game/system audio and microphone inputs. The same device cannot be captured twice.");
+            SessionStatus.Text="Testing selected capture inputs…";
+            var inputError=await VerifyCaptureInputs(audio,mic,display,approvedApps!=null,fps);
+            if(inputError!=null){Log(inputError);MessageBox.Show(this,inputError,"Capture input",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
+            SessionStatus.Text="Testing selected output formats…";
+            var outputError=await VerifyOutputFormats(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate);
+            if(outputError!=null){Log(outputError);MessageBox.Show(this,outputError,"Capture encoder",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
             CameraEffect background=cameraDevice==null?CameraEffect.None:SelectedCameraEffect();
             var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
@@ -611,16 +620,14 @@ public partial class MainWindow : Window
                     Log("Layout camera layer omitted: optional camera is not enabled or available.");
             }
             pendingBreakImage=PrepareBreakImage();
-            var mic=MicrophoneDevice.Text.Trim();
-            if(mic.Length>256||mic.Any(char.IsControl))throw new ArgumentException("Invalid microphone device.");
-            if(mic.Length>0&&string.Equals(mic,AudioDevice.Text.Trim(),StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Choose distinct game/system audio and microphone inputs. The same device cannot be captured twice.");
+
             if(mic.Length>0)
             {
                 using var micTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Microphone toggling requires an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true);
             bool autoAdapt=mic.Length==0&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

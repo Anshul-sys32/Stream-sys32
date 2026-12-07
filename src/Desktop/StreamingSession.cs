@@ -514,13 +514,13 @@ internal sealed class StreamingSession
         catch { status("Recording failed; verify output file and disk space."); }
         finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
     }
-    private Process Launch(IEnumerable<string> args, bool input)
+    private Process Launch(IEnumerable<string> args, bool input, Action<string>? captureDiagnostic=null)
     {
         var info = new ProcessStartInfo(config.Ffmpeg) { UseShellExecute=false, CreateNoWindow=true, RedirectStandardError=true, RedirectStandardInput=input };
         foreach (var arg in args) info.ArgumentList.Add(arg);
         var p = Process.Start(info) ?? throw new InvalidOperationException("FFmpeg failed to start.");
         // Drain stderr, but never write FFmpeg's potentially secret-bearing messages to logs.
-        p.ErrorDataReceived += (_, _) => {};
+        p.ErrorDataReceived += (_, e) => { if(e.Data is {} line)captureDiagnostic?.Invoke(line); };
         p.BeginErrorReadLine();
         return p;
     }
@@ -528,12 +528,15 @@ internal sealed class StreamingSession
     private async Task CaptureAsync(IEnumerable<string> args, CancellationToken ct)
     {
         try {
-            using var process = Launch(args, false);
+            var diagnostics=new System.Collections.Concurrent.ConcurrentDictionary<string,byte>();
+            using var process = Launch(args, false,line=>{var message=CaptureDiagnostics.Classify(line);if(message!=null)diagnostics.TryAdd(message,0);});
             using var kill = ct.Register(() => Kill(process));
             await process.WaitForExitAsync();
             if (process.ExitCode != 0 && !ct.IsCancellationRequested)
             {
                 status("Capture process failed (exit " + process.ExitCode + ").");
+                foreach(var message in diagnostics.Keys.OrderBy(x=>x.StartsWith("FFmpeg reported an invalid argument",StringComparison.Ordinal)?1:0).Take(8))status("FFmpeg: "+message);
+                if(diagnostics.IsEmpty)status("FFmpeg returned an unclassified error. Verify the capture devices and encoder in Inputs and Settings.");
                 Stop();
             }
         } catch when (ct.IsCancellationRequested) {}
