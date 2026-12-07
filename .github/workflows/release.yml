@@ -55,6 +55,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Build native GPU window capture
+        shell: pwsh
+        run: ./tools/Build-WindowCapture.ps1
       - run: dotnet build src/Desktop/Desktop.csproj -c Release
       - run: dotnet build src/NetworkProbe/NetworkProbe.csproj -c Release
       - uses: actions/setup-java@v4
@@ -108,6 +111,7 @@ jobs:
             Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
             dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows "-p:GoogleOAuthConfigPath=$config" "-p:PlatformOAuthConfigPath=$publicConfig"
             if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
+            if (-not (Test-Path 'artifacts/windows/StreamSys32.WindowCapture.dll')) { throw 'Native GPU capture DLL missing.' }
             $dll = (Resolve-Path 'artifacts/windows/Desktop.dll').Path
             $assembly = [System.Reflection.Assembly]::LoadFrom($dll)
             if ($assembly.GetManifestResourceNames() -cnotcontains 'StreamSys32.GoogleDesktopOAuth.json') {

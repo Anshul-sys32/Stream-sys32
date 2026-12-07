@@ -163,15 +163,15 @@ internal static class AppWindowCapture
         for(int i=0;i<target.Length-3;i+=4*97)if(target[i]!=0||target[i+1]!=0||target[i+2]!=0)return true;
         return false;
     }
-    private static byte[] Slate()
+    private static byte[] Slate(int width,int height)
     {
         // Synthetic, soft-focus color field. No captured pixels from any app or desktop.
-        var bytes=new byte[Width*Height*4];
-        for(int y=0;y<Height;y++)for(int x=0;x<Width;x++)
+        var bytes=new byte[width*height*4];
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++)
         {
             double a=Math.Exp(-((x-330.0)*(x-330.0)/110000+(y-260.0)*(y-260.0)/90000));
             double b=Math.Exp(-((x-1030.0)*(x-1030.0)/150000+(y-540.0)*(y-540.0)/100000));
-            int i=(y*Width+x)*4;
+            int i=(y*width+x)*4;
             bytes[i]=(byte)(27+24*a+30*b);bytes[i+1]=(byte)(21+43*a+16*b);bytes[i+2]=(byte)(16+9*a+15*b);
         }
         return bytes;
@@ -179,7 +179,8 @@ internal static class AppWindowCapture
     private sealed class Mailbox
     {
         internal readonly object Gate=new();
-        internal readonly byte[] Pixels=new byte[Width*Height*4];
+        internal readonly byte[] Pixels;
+        internal Mailbox(int width,int height)=>Pixels=new byte[width*height*4];
         internal AppWindowIdentity? Id;
         internal long At;
     }
@@ -220,18 +221,67 @@ internal static class AppWindowCapture
             finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
         }
     }
-    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct)
+    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height)
+    {
+        while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
+        {if(ct.IsCancellationRequested)return;Thread.Sleep(100);}
+        GpuWindowCapture? capture=null;
+        AppWindowIdentity? identity=null;
+        var frame=new byte[width*height*4];
+        long retryAt=0;
+        void Clear(){lock(mailbox.Gate)mailbox.Id=null;}
+        void Reset(){Clear();capture?.Dispose();capture=null;identity=null;}
+        try
+        {
+            while(!ct.IsCancellationRequested)
+            {
+                long began=Environment.TickCount64;
+                var foreground=Foreground(approved);
+                if(identity!=foreground){Reset();retryAt=0;}
+                if(foreground.HasValue&&capture==null&&began>=retryAt)
+                {
+                    identity=foreground;
+                    try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height);}
+                    catch{retryAt=began+2000;}
+                }
+                if(capture!=null&&identity.HasValue)
+                {
+                    try
+                    {
+                        int result=capture.Read(frame,out int age);
+                        if(result<0){Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                        else if(result==1)
+                        {
+                            bool ok=age>=0&&age<=180&&Foreground(approved)==identity;
+                            lock(mailbox.Gate)
+                            {
+                                mailbox.Id=ok?identity:null;
+                                if(ok){Buffer.BlockCopy(frame,0,mailbox.Pixels,0,frame.Length);mailbox.At=Environment.TickCount64-age;}
+                            }
+                        }
+                        if(Foreground(approved)!=identity)Reset();
+                    }
+                    catch{Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                }
+                Thread.Sleep(Math.Max(1,1000/rate-(int)Math.Min(1000,Environment.TickCount64-began)));
+            }
+        }
+        catch{}
+        finally{try{Reset();}finally{Interlocked.Exchange(ref captureBusy,0);}}
+    }
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
         var approved=CreateApproval(choices);
-        var mailbox=new Mailbox();var slate=Slate();var send=new byte[slate.Length];
+        if(!gpu&&(width!=Width||height!=Height))throw new ArgumentException("Invalid compatibility capture size.");
+        var mailbox=new Mailbox(width,height);var slate=Slate(width,height);var send=new byte[slate.Length];
         using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();
         var stream=client.GetStream();
         // CaptureWorker may remain blocked inside PrintWindow after cancellation.
         // It never owns the network stream; the writer keeps sending privacy frames.
         var workerToken=workerStop.Token;
-        var worker=new Thread(()=>CaptureWorker(approved,mailbox,workerToken,rate)){IsBackground=true,Name="Stream-sys32 approved window capture"};
+        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
         worker.Start();
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/rate));
         try
@@ -246,7 +296,7 @@ internal static class AppWindowCapture
                 }
                 // Check focus again after copying. If it changed, discard the frame.
                 if(visible&&Foreground(approved)!=foreground)visible=false;
-                state(visible?"Approved app · sharing foreground window":"Privacy screen · no approved capture");
+                state(visible?(gpu?"GPU window capture · approved foreground app":"Compatible window capture · approved foreground app"):(gpu?"Privacy screen · waiting for approved GPU frame":"Privacy screen · no approved capture"));
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(3));
                 await stream.WriteAsync((visible?send:slate).AsMemory(),deadline.Token);
             }while(await timer.WaitForNextTickAsync(ct));

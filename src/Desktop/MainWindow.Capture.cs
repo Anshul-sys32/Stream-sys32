@@ -153,13 +153,13 @@ public partial class MainWindow
         catch{return "Encoder / FLV output test timed out or could not run. Check the capture engine.";}
         finally{try{Directory.Delete(directory,true);}catch{}}
     }
-    private async Task<VideoPipeline> SelectVideoPipeline(bool selectedApps,DisplayCapture? display,bool horizontal,bool vertical,bool scenes,int fps,int bitrate,int height)
+    private async Task<VideoPipeline> SelectVideoPipeline(bool selectedApps,DisplayCapture? display,bool horizontal,bool vertical,bool scenes,int fps,int bitrate,int height,bool gpuApp=false)
     {
         if(PreferGpuPipeline.IsChecked!=true||scenes||!horizontal||vertical||!GpuVideoPipeline.HardwareEncoder(ActualEncoder()))return VideoPipeline.Compatible;
         var monitors=DisplayCapture.Enumerate();
         var monitor=display??(monitors.Count==1?monitors[0]:null);
         var size=GpuVideoPipeline.Size(false,height);
-        int sw=selectedApps?AppWindowCapture.Width:monitor?.Width??0,sh=selectedApps?AppWindowCapture.Height:monitor?.Height??0;
+        int sw=selectedApps?(gpuApp?size.W:AppWindowCapture.Width):monitor?.Width??0,sh=selectedApps?(gpuApp?size.H:AppWindowCapture.Height):monitor?.Height??0;
         bool desktop=GpuVideoPipeline.DesktopEligible(selectedApps,scenes,horizontal,vertical,monitors.Count,sw,sh,height);
         bool scale=GpuVideoPipeline.SameAspect(sw,sh,size.W,size.H)&& (sw!=size.W||sh!=size.H);
         foreach(var candidate in GpuVideoPipeline.Candidates(ActualEncoder(),desktop,scale,sw==size.W&&sh==size.H))
@@ -199,7 +199,7 @@ public partial class MainWindow
     private void UseCompetitiveProfile(object sender,RoutedEventArgs e)
     {
         if(session!=null||captureProbeBusy)return;
-        Encoder.SelectedIndex=0;OutputResolution.SelectedIndex=1;Fps.SelectedIndex=0;PreferGpuPipeline.IsChecked=true;
+        Encoder.SelectedIndex=0;OutputResolution.SelectedIndex=1;Fps.SelectedIndex=0;PreferGpuPipeline.IsChecked=true;UseGpuAppCapture.IsChecked=true;
         EngineStatus.Text="Competitive profile: 720p30, automatic hardware encoder, GPU pipeline preferred. Existing scenes, bitrate and routes retained.";
     }
     private int SelectedOutputHeight=>OutputResolution?.SelectedIndex==1?720:1080;
