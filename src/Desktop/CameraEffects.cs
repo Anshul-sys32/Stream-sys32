@@ -114,7 +114,7 @@ internal sealed class CameraEffects : IDisposable
         }
     }
 
-    internal static async Task PublishAsync(string ffmpeg,string device,CameraEffect effect,int strength,TcpListener listener,CancellationToken ct)
+    internal static async Task PublishAsync(string ffmpeg,string device,CameraEffect effect,int strength,TcpListener listener,CancellationToken ct,bool inputQueueSupported=false)
     {
         // Capture and segmentation run only when explicitly requested, on a separate worker.
         using var processor=new CameraEffects(ModelPath);
@@ -122,9 +122,9 @@ internal sealed class CameraEffects : IDisposable
         listener.Stop();
         using var close=ct.Register(client.Dispose);
         var info=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        foreach(var arg in new[]{"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","8","-f","dshow","-i","video="+device,
+        foreach(var arg in new[]{"-hide_banner","-nostdin","-loglevel","error"}.Concat(StreamSys32.Studio.CaptureInputOptions.Queue(inputQueueSupported,8)).Concat(new[]{"-f","dshow","-i","video="+device,
             "-an","-vf",$"fps={Fps},scale={Width}:{Height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={Width}:{Height}:(ow-iw)/2:(oh-ih)/2",
-            "-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"})info.ArgumentList.Add(arg);
+            "-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"}))info.ArgumentList.Add(arg);
         using var capture=Process.Start(info)??throw new IOException("Camera capture failed.");
         void Kill(){try{if(!capture.HasExited)capture.Kill(true);}catch{}}
         using var cancel=ct.Register(Kill);

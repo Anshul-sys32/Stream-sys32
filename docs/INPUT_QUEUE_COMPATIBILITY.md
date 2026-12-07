@@ -1,0 +1,3 @@
+# FFmpeg input queue compatibility
+
+Some FFmpeg binaries reject -thread_queue_size as an input option. Every candidate is tested against a genuine loopback rawvideo TCP stream with a second synthetic audio input. If the optional input queue fails, retry without it. Only candidates with a passing input probe are eligible. Freeze the capability with the selected engine for the capture session. All primary and secondary camera/desktop/app/mic/audio/image/GIF inputs use the shared helper. Never move the rejected input option to an output; allow the engine's default buffering instead. This retains selected-app privacy and routing. Tests exercise both option generation and actual TCP input without queue flags. Actual physical-device behavior is not verified.

@@ -583,7 +583,7 @@ public partial class MainWindow : Window
                     try
                     {
                         using var cameraTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
-                        var probe=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","video="+cameraDevice,"-frames:v","1","-an","-f","null","-"},cameraTimeout.Token);
+                        var probe=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error"}.Concat(CaptureInputOptions.Queue(resolvedInputQueue,background==CameraEffect.None?128:8)).Concat(new[]{"-f","dshow","-i","video="+cameraDevice,"-frames:v","1","-an","-f","null","-"}),cameraTimeout.Token);
                         if(probe.Code!=0)cameraError="Could not open selected camera. Check Windows permissions and close apps using the camera.";
                     }
                     catch {cameraError="Camera test failed or timed out.";}
@@ -628,7 +628,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Microphone toggling requires an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true);
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue);
             bool autoAdapt=mic.Length==0&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

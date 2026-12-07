@@ -46,7 +46,7 @@ public partial class MainWindow
         ResetEngineSelection();
         var binaries=EngineCandidates();
         if(binaries.Length==0){EngineStatus.Text="No trusted FFmpeg found. Install FFmpeg or a compatibility engine in this page.";return false;}
-        var engines=new List<(string Path,string Version,bool VideoControl,bool AudioControl)>();
+        var engines=new List<(string Path,string Version,bool InputQueue)>();
         var failures=new List<string>();
         foreach(var binary in binaries)
         {
@@ -61,7 +61,10 @@ public partial class MainWindow
                 if(filters.Code!=0)continue;
                 bool video=Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"),audio=Regex.IsMatch(filters.Output,@"\bazmq\s+A->A");
                 if(videoControl&&!video||audioControl&&!audio){failures.Add(name+": required live control filter missing.");continue;}
-                engines.Add((binary,name,video,audio));
+                bool queue=await CaptureInputOptions.ProbeTcpAsync(binary,true,CancellationToken.None);
+                if(!queue&&!await CaptureInputOptions.ProbeTcpAsync(binary,false,CancellationToken.None))
+                {failures.Add(name+": local raw-video input test failed.");continue;}
+                engines.Add((binary,name,queue));
             }
             catch{}
         }
@@ -80,10 +83,10 @@ public partial class MainWindow
                     var reason=test.Output.Split('\n').Select(line=>CaptureDiagnostics.RedactDetail(line,new[]{engine.Path})).FirstOrDefault(line=>line.Length>0)??"encode test failed";
                     failures.Add(encoder+" / "+engine.Version+": "+(EncoderCompatibility.RequiresOlderNvenc(test.Output)?"driver NVENC API incompatible":reason));continue;
                 }
-                resolvedEngine=engine.Path;resolvedEncoder=encoder;
+                resolvedEngine=engine.Path;resolvedEncoder=encoder;resolvedInputQueue=engine.InputQueue;
                 var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate);
                 if(error!=null){failures.Add(encoder+" / "+engine.Version+": "+error.Split('\n')[0]);ResetEngineSelection();continue;}
-                EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed.";
+                EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed. "+(resolvedInputQueue?"Input queue supported.":"Using FFmpeg default input buffering.");
                 return true;
             }
             catch{failures.Add(encoder+" / "+engine.Version+": test failed or timed out.");ResetEngineSelection();}
@@ -109,7 +112,8 @@ public partial class MainWindow
         }
         if(!selectedApps)
         {
-            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","gdigrab","-framerate",fps.ToString()};
+            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
+            args.AddRange(CaptureInputOptions.Queue(resolvedInputQueue,128));args.AddRange(new[]{"-f","gdigrab","-framerate",fps.ToString()});
             if(display!=null)args.AddRange(display.Arguments());
             args.AddRange(new[]{"-i","desktop","-frames:v","1","-an","-f","null","-"});
             var error=await Probe("Selected desktop capture",args);if(error!=null)return error;
@@ -117,7 +121,7 @@ public partial class MainWindow
         foreach(var source in new[]{(Label:"Game/system audio",Device:audio),(Label:"Microphone",Device:mic)})
         {
             if(string.IsNullOrWhiteSpace(source.Device))continue;
-            var error=await Probe(source.Label,new[]{"-hide_banner","-nostdin","-loglevel","error","-f","dshow","-i","audio="+source.Device,"-t","0.35","-vn","-f","null","-"});
+            var error=await Probe(source.Label,new[]{"-hide_banner","-nostdin","-loglevel","error"}.Concat(CaptureInputOptions.Queue(resolvedInputQueue,source.Label=="Microphone"?32:128)).Concat(new[]{"-f","dshow","-i","audio="+source.Device,"-t","0.35","-vn","-f","null","-"}));
             if(error!=null)return error;
         }
         return null;

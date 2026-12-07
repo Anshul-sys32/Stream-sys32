@@ -12,6 +12,7 @@ public partial class MainWindow
 {
     private string? resolvedEngine;
     private string? resolvedEncoder;
+    private bool resolvedInputQueue;
     private sealed record CompatibilityPackage(string Version,string Sha256);
     // Pinned Windows x64 static full builds and archive hashes from Microsoft's
     // winget-pkgs Gyan.FFmpeg installer manifests, not mutable latest URLs.
@@ -48,7 +49,7 @@ public partial class MainWindow
         return candidates.Take(8).ToArray();
     }
     private string ActualEncoder()=>resolvedEncoder??ComboText(Encoder);
-    private void ResetEngineSelection(){resolvedEngine=null;resolvedEncoder=null;}
+    private void ResetEngineSelection(){resolvedEngine=null;resolvedEncoder=null;resolvedInputQueue=false;}
     private async void InstallCompatibilityEngine(object sender,RoutedEventArgs e)
     {
         if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;

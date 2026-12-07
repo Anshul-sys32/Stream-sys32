@@ -76,16 +76,16 @@ internal sealed class RemoteCameraEffects : IDisposable
         encoder.Save(stream);return stream.ToArray();
     }
 
-    public async Task PublishAsync(string ffmpeg,string device,TcpListener listener,CancellationToken ct)
+    public async Task PublishAsync(string ffmpeg,string device,TcpListener listener,CancellationToken ct,bool inputQueueSupported=false)
     {
         using var stop=ct.Register(Dispose);
         using var local=await listener.AcceptTcpClientAsync(ct);
         listener.Stop();
         using var close=ct.Register(local.Dispose);
         var info=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        foreach(var arg in new[]{"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","8","-f","dshow","-i","video="+device,
+        foreach(var arg in new[]{"-hide_banner","-nostdin","-loglevel","error"}.Concat(StreamSys32.Studio.CaptureInputOptions.Queue(inputQueueSupported,8)).Concat(new[]{"-f","dshow","-i","video="+device,
             "-an","-vf",$"fps={CameraEffects.Fps},scale={CameraEffects.Width}:{CameraEffects.Height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={CameraEffects.Width}:{CameraEffects.Height}:(ow-iw)/2:(oh-ih)/2",
-            "-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"})info.ArgumentList.Add(arg);
+            "-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"}))info.ArgumentList.Add(arg);
         using var capture=Process.Start(info)??throw new IOException("Camera capture failed.");
         void Kill(){try{if(!capture.HasExited)capture.Kill(true);}catch{}}
         using var cancel=ct.Register(Kill);

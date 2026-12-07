@@ -85,6 +85,9 @@ try
     Check(await MicRms(true,false,1)==0,"Muted microphone leaked audio.");
     Check(await MicRms(false,false,1)>100,"Enabled microphone is silent.");
     Check(await MicRms(true,true,2)>100,"Muting microphone removed independent audio.");
+    Check(await CaptureInputOptions.ProbeTcpAsync("ffmpeg",false,CancellationToken.None),"Raw TCP video input without optional queue flags must work.");
+    var supportsInputQueue=await CaptureInputOptions.ProbeTcpAsync("ffmpeg",true,CancellationToken.None);
+    Console.WriteLine("Raw TCP input probe passed; optional input queue supported: "+supportsInputQueue);
     // Match the production output configuration from a BGR source through H.264/AAC/FLV.
     var outputProbe=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc=size=1280x720:rate=30,format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
     foreach(var format in new[]{(W:1920,H:1080),(W:1080,H:1920)})

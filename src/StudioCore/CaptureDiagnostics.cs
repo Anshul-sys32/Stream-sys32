@@ -38,6 +38,7 @@ public static class CaptureDiagnostics
         if(Has("Error reinitializing filters")||Has("Failed to configure output pad")||Has("Impossible to convert between the formats"))return "Audio/video format negotiation failed in the filter graph.";
         if(Has("Connection refused")||Has("Broken pipe")||Has("Connection reset"))return "Local media pipeline disconnected.";
         if(Has("Permission denied")||Has("Access is denied"))return "Capture engine was denied access to a device or file.";
+        if(Has("thread_queue_size")&&Has("cannot be applied"))return "FFmpeg rejects the input queue option. Use automatic engine compatibility with default input buffering.";
         if(Has("Invalid argument"))return "FFmpeg reported an invalid argument.";
         if(Has("I/O error")||Has("Input/output error"))return "Capture input or output reported an I/O failure.";
         return null;

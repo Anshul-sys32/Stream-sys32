@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -203,7 +203,7 @@ internal sealed class StreamingSession
                 var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
                 int rate=Math.Min(30,config.Fps);
                 var port=((IPEndPoint)listener.LocalEndpoint).Port;
-                args.AddRange(new[]{"-thread_queue_size","2","-f","rawvideo","-pixel_format","bgr0","-video_size",$"{AppWindowCapture.Width}x{AppWindowCapture.Height}","-framerate",rate.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,AppWindowCapture.Width,AppWindowCapture.Height,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
                     try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct);}
@@ -213,14 +213,18 @@ internal sealed class StreamingSession
             }
             else
             {
-                args.AddRange(new[]{"-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString()});
+                args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,128));
+                args.AddRange(new[]{"-f","gdigrab","-framerate",config.Fps.ToString()});
                 if(config.Display!=null)args.AddRange(config.Display.Arguments());
                 args.AddRange(new[]{"-i","desktop"});
             }
             if (string.IsNullOrWhiteSpace(config.AudioDevice))
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
-                args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
+            {
+                args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,128));
+                args.AddRange(new[] {"-f","dshow","-i","audio="+config.AudioDevice});
+            }
             bool microphoneGraph=config.MicrophoneDevice!=null;
             int nextInput=2;
             string audioGraph="";
@@ -228,7 +232,8 @@ internal sealed class StreamingSession
             {
                 using var reservation=new TcpListener(IPAddress.Loopback,0);
                 reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
-                args.AddRange(new[]{"-thread_queue_size","32","-f","dshow","-i","audio="+config.MicrophoneDevice});
+                args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,32));
+                args.AddRange(new[]{"-f","dshow","-i","audio="+config.MicrophoneDevice});
                 audioGraph=MicrophoneMix.Build(nextInput++,microphonePort,MicrophoneMuted,!string.IsNullOrWhiteSpace(config.AudioDevice),feeds.Count);
             }
             bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
@@ -247,28 +252,33 @@ internal sealed class StreamingSession
                 {
                     cameraInput=nextInput++;
                     if(config.CameraBackground==CameraEffect.None)
-                        args.AddRange(new[]{"-thread_queue_size","128","-f","dshow","-i","video="+config.CameraDevice});
+                    {
+                        args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,128));
+                        args.AddRange(new[]{"-f","dshow","-i","video="+config.CameraDevice});
+                    }
                     else
                     {
                         var listener=new TcpListener(IPAddress.Loopback,0);
                         effectListener=listener;listener.Start(1);
                         var port=((IPEndPoint)listener.LocalEndpoint).Port;
                         if(config.PhoneEffects!=null)
-                            args.AddRange(new[]{"-thread_queue_size","8","-f","mjpeg","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
-                        else
-                            args.AddRange(new[]{"-thread_queue_size","8","-f","rawvideo","-pixel_format","rgb24","-video_size",$"{CameraEffects.Width}x{CameraEffects.Height}","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        {
+                            args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,8));
+                            args.AddRange(new[]{"-f","mjpeg","-framerate",CameraEffects.Fps.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                        }
+                        else args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,8,CameraEffects.Width,CameraEffects.Height,CameraEffects.Fps,"rgb24",$"tcp://127.0.0.1:{port}"));
                         jobs.Add(Task.Run(async ()=>{
                             try
                             {
                                 if(config.PhoneEffects!=null)
                                 {
                                     status("Camera AI: paired Android phone · local Wi-Fi/USB only.");
-                                    await config.PhoneEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,listener,ct);
+                                    await config.PhoneEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,listener,ct,config.InputQueueSupported);
                                 }
                                 else
                                 {
                                     status("Camera AI: local PC processing.");
-                                    await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct);
+                                    await CameraEffects.PublishAsync(config.Ffmpeg,config.CameraDevice,config.CameraBackground,config.BlurStrength,listener,ct,config.InputQueueSupported);
                                 }
                             }
                             catch when(ct.IsCancellationRequested){}
@@ -292,9 +302,10 @@ internal sealed class StreamingSession
                         var layer=scene.Layers[j];
                         if(!layer.Visible||layer.Source is not (LayoutSource.Image or LayoutSource.Gif))continue;
                         media[j]=nextInput++;
+                        args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,layer.Source==LayoutSource.Gif?8:2));
                         if(layer.Source==LayoutSource.Gif)
-                            args.AddRange(new[]{"-thread_queue_size","8","-stream_loop","-1","-ignore_loop","1","-f","gif","-i",layer.Path!});
-                        else args.AddRange(new[]{"-thread_queue_size","2","-f","image2","-pattern_type","none","-i",layer.Path!});
+                            args.AddRange(new[]{"-stream_loop","-1","-ignore_loop","1","-f","gif","-i",layer.Path!});
+                        else args.AddRange(new[]{"-f","image2","-pattern_type","none","-i",layer.Path!});
                     }
                     compositions.Add(new LayoutFeed(scene,media));
                 }
