@@ -72,10 +72,10 @@ try
         Check(Pixel(masked,1920,x,y)==Pixel(normal,1920,x,y),"Privacy mask altered independent camera layer.");
     Console.WriteLine("App privacy and camera layer independence passed.");
     // Real FFmpeg graph: mute the mic tone while preserving the separate input.
-    async Task<double> MicRms(bool muted,bool other,int feeds)
+    async Task<double> MicRms(bool muted,bool other,int feeds,int micGain=0,int gameGain=0)
     {
-        var file=Path.Combine(dir,$"mic-{muted}-{other}-{feeds}.pcm");
-        var graph=MicrophoneMix.Build(2,0,muted,other,feeds);
+        var file=Path.Combine(dir,$"mic-{muted}-{other}-{feeds}-{micGain}-{gameGain}.pcm");
+        var graph=MicrophoneMix.BuildMixer(2,0,muted,other,feeds,gameGain,micGain);
         var args=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=16x16:r=5","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-f","lavfi","-i","sine=frequency=880:sample_rate=48000","-filter_complex",graph,"-map","[aout0]","-t","0.25","-f","s16le",file};
         if(feeds==2)args.AddRange(new[]{"-map","[aout1]","-t","0.25","-f","null","-"});
         await Run(args.ToArray());
@@ -85,6 +85,19 @@ try
     Check(await MicRms(true,false,1)==0,"Muted microphone leaked audio.");
     Check(await MicRms(false,false,1)>100,"Enabled microphone is silent.");
     Check(await MicRms(true,true,2)>100,"Muting microphone removed independent audio.");
+    var baseline=await MicRms(false,false,1);
+    var boosted=await MicRms(false,false,1,6);
+    Check(boosted/baseline>1.85&&boosted/baseline<2.15,"Microphone gain does not match +6 dB.");
+    Check(await MicRms(true,false,1,20)==0,"Boost must not unmute microphone.");
+    var gameOnly=await MicRms(true,true,2,0,0);
+    var gameBoost=await MicRms(true,true,2,20,6);
+    Check(gameBoost/gameOnly>1.85&&gameBoost/gameOnly<2.15,"Game boost must remain independent of muted microphone.");
+    var loud=Path.Combine(dir,"limited.pcm");
+    await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=16x16:r=5","-f","lavfi","-i","aevalsrc=0.9*sin(2*PI*440*t):s=48000","-f","lavfi","-i","aevalsrc=0.9*sin(2*PI*440*t):s=48000","-filter_complex",MicrophoneMix.BuildMixer(2,0,false,true,1,20,20),"-map","[aout0]","-t","0.25","-f","s16le",loud);
+    var limited=File.ReadAllBytes(loud);
+    Check(Enumerable.Range(0,limited.Length/2).Max(i=>Math.Abs((int)BitConverter.ToInt16(limited,i*2)))<=31200,"Mixer limiter must bound combined audio.");
+    await LiveMixerCommandTest.RunAsync();
+
     Check(await CaptureInputOptions.ProbeTcpAsync("ffmpeg",false,CancellationToken.None),"Raw TCP video input without optional queue flags must work.");
     var supportsInputQueue=await CaptureInputOptions.ProbeTcpAsync("ffmpeg",true,CancellationToken.None);
     Console.WriteLine("Raw TCP input probe passed; optional input queue supported: "+supportsInputQueue);

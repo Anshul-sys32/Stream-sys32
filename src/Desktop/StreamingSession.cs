@@ -74,29 +74,65 @@ internal sealed class StreamingSession
         }
     }
     private volatile int microphonePort;
-    private int microphoneMuted;
+    private volatile bool audioControlReady;
+    private int microphoneMuted,gameGainDb,micGainDb;
+    private int gameGainConfirmed=1,micGainConfirmed=1;
     private readonly SemaphoreSlim microphoneGate=new(1,1);
-    public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&microphonePort!=0&&!Completion.IsCompleted;
+    private bool CanControlAudio=>audioControlReady&&microphonePort!=0&&!Completion.IsCompleted&&!lifetime.IsCancellationRequested;
+    public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&CanControlAudio;
+    public bool CanAdjustGameGain=>!string.IsNullOrWhiteSpace(config.AudioDevice)&&CanControlAudio;
+    public bool CanAdjustMicGain=>CanToggleMicrophone;
     public bool MicrophoneMuted=>Volatile.Read(ref microphoneMuted)!=0;
+    public int GameGainDb=>Volatile.Read(ref gameGainDb);
+    public int MicGainDb=>Volatile.Read(ref micGainDb);
+    public bool GameGainConfirmed=>Volatile.Read(ref gameGainConfirmed)!=0;
+    public bool MicGainConfirmed=>Volatile.Read(ref micGainConfirmed)!=0;
+    private Task<bool> SendAudioCommand(string command)=>Task.Run(()=>{
+        using var socket=new RequestSocket();
+        socket.Options.Linger=TimeSpan.Zero;
+        socket.Connect($"tcp://127.0.0.1:{microphonePort}");
+        return socket.TrySendFrame(TimeSpan.FromSeconds(2),command)&&
+               socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)&&reply.StartsWith("0 ",StringComparison.Ordinal);
+    });
     public async Task<bool> SetMicrophoneMutedAsync(bool muted)
     {
-        if(!CanToggleMicrophone||!await microphoneGate.WaitAsync(0))return false;
+        if(!CanToggleMicrophone)return false;
+        // Do not drop a mute hotkey just because a gain command is in flight.
+        await microphoneGate.WaitAsync();
         try
         {
-            var port=microphonePort;
-            bool ok=await Task.Run(()=>{
-                using var socket=new RequestSocket();
-                socket.Options.Linger=TimeSpan.Zero;
-                socket.Connect($"tcp://127.0.0.1:{port}");
-                return socket.TrySendFrame(TimeSpan.FromSeconds(2),$"volume@microphone volume {(muted?0:1)}")&&
-                       socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)&&reply.StartsWith("0 ",StringComparison.Ordinal);
-            });
-            if(!ok){status("Microphone state could not be confirmed; stopping capture for privacy.");Stop();return false;}
+            if(!CanToggleMicrophone)return false;
+            if(!await SendAudioCommand(MicrophoneMix.MuteCommand(muted)))
+            {status("Microphone state could not be confirmed; stopping capture for privacy.");Stop();return false;}
             Volatile.Write(ref microphoneMuted,muted?1:0);
             status(muted?"Microphone muted.":"Microphone enabled.");
             return true;
         }
         catch{status("Microphone control failed; stopping capture for privacy.");Stop();return false;}
+        finally{microphoneGate.Release();}
+    }
+    public async Task<bool> SetAudioGainAsync(bool microphone,int db)
+    {
+        if(!MicrophoneMix.ValidGain(db)||!(microphone?CanAdjustMicGain:CanAdjustGameGain))return false;
+        await microphoneGate.WaitAsync();
+        try
+        {
+            if(!(microphone?CanAdjustMicGain:CanAdjustGameGain))return false;
+            bool ok=false;
+            try{ok=await SendAudioCommand(MicrophoneMix.GainCommand(microphone,db));}catch{}
+            if(microphone)
+            {
+                Volatile.Write(ref micGainConfirmed,ok?1:0);
+                if(ok)Volatile.Write(ref micGainDb,db);
+            }
+            else
+            {
+                Volatile.Write(ref gameGainConfirmed,ok?1:0);
+                if(ok)Volatile.Write(ref gameGainDb,db);
+            }
+            status((microphone?"Microphone":"Game/system audio")+(ok?$" gain applied: {db:+0;-0;0} dB.":" gain not confirmed; retry an absolute gain value. Mute is unchanged."));
+            return ok;
+        }
         finally{microphoneGate.Release();}
     }
     private volatile int breakPort;
@@ -226,15 +262,21 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","dshow","-i","audio="+config.AudioDevice});
             }
             bool microphoneGraph=config.MicrophoneDevice!=null;
-            int nextInput=2;
+            bool gameAudio=!string.IsNullOrWhiteSpace(config.AudioDevice);
+            bool audioMixer=microphoneGraph||gameAudio;
+            int nextInput=2,micInput=-1;
             string audioGraph="";
             if(microphoneGraph)
             {
-                using var reservation=new TcpListener(IPAddress.Loopback,0);
-                reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
                 args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,32));
                 args.AddRange(new[]{"-f","dshow","-i","audio="+config.MicrophoneDevice});
-                audioGraph=MicrophoneMix.Build(nextInput++,microphonePort,MicrophoneMuted,!string.IsNullOrWhiteSpace(config.AudioDevice),feeds.Count);
+                micInput=nextInput++;
+            }
+            if(audioMixer)
+            {
+                using var reservation=new TcpListener(IPAddress.Loopback,0);
+                reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
+                audioGraph=MicrophoneMix.BuildMixer(micInput,microphonePort,MicrophoneMuted,gameAudio,feeds.Count);
             }
             bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
             if(sceneGraph)
@@ -310,14 +352,14 @@ internal sealed class StreamingSession
                     compositions.Add(new LayoutFeed(scene,media));
                 }
                 string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null);
-                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(microphoneGraph?";"+audioGraph:"")});
+                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(audioMixer?";"+audioGraph:"")});
             }
-            else if(microphoneGraph)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
+            else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
             for(int i=0;i<feeds.Count;i++)
             {
                 var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",microphoneGraph?$"[aout{i}]":"1:a:0"});
+                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
                 if(!sceneGraph)args.AddRange(new[]{"-vf",CaptureEncoding.Scale(w,h,config.Encoder)});
                 args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,config.Bitrate));
                 args.Add(FeedUrl(feed));
@@ -329,6 +371,7 @@ internal sealed class StreamingSession
         catch (Exception e) { status("Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
         finally
         {
+            audioControlReady=false;
             lifetime.Cancel();
             Preview.Dispose();
             effectListener?.Stop();appListener?.Stop();
@@ -356,6 +399,7 @@ internal sealed class StreamingSession
                 foreach (var sink in feed.Sinks.Where(s => !s.Reconnect&&!s.PhoneRecovery)) OfferBytes(sink, flv.Header);
                 while (!ct.IsCancellationRequested && await flv.ReadAsync(ct) is { } packet)
                 {
+                    if(packet.Type==8&&packet.Raw[12]==1)audioControlReady=true;
                     if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)
                     {

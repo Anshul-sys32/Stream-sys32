@@ -267,6 +267,9 @@ Check(CaptureDiagnostics.Classify("rtmps://example.test/live/PRIVATE_KEY")==null
 Check(CaptureInputOptions.Queue(false,128).Length==0,"Unsupported input queue omitted.");
 Check(CaptureInputOptions.Queue(true,2).SequenceEqual(new[]{"-thread_queue_size","2"}),"Supported input queue emitted.");
 Check(!CaptureInputOptions.RawVideo(false,2,32,32,30,"bgr0","tcp://127.0.0.1:1234").Contains("-thread_queue_size"),"Selected apps use safe input arguments.");
+Check(MicrophoneMix.GainCommand(true,6)=="volume@micgain volume 6dB"&&MicrophoneMix.MuteCommand(true)=="volume@microphone volume 0","Gain and mute target different filters.");
+Check(!MicrophoneMix.ValidGain(21)&&!MicrophoneMix.ValidGain(-31),"Gain range validation.");
+Check(MicrophoneMix.BuildMixer(-1,0,false,true,1).Contains("volume@gamegain=0dB"),"Game-only mixer.");
 Check(EncoderCompatibility.Candidates("auto").SequenceEqual(new[]{"h264_nvenc","h264_amf","h264_qsv","libx264"}),"Automatic encoder order.");
 Check(EncoderCompatibility.Candidates("h264_nvenc").SequenceEqual(new[]{"h264_nvenc"}),"Explicit encoder never changes type.");
 Check(EncoderCompatibility.RequiresOlderNvenc("Driver does not support the required nvenc API version"),"NVENC API mismatch recognized.");

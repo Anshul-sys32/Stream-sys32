@@ -48,6 +48,7 @@ public partial class MainWindow
         StudioIcon.SetData(MicrophoneToggle,Geometry.Parse(muted?"M3,3 L21,21 M9,9 V12 A3,3 0 0 0 15,12 M9,4 A3,3 0 0 1 15,4 V8 M5,10 V12 A7,7 0 0 0 19,12 M12,19 V22 M8,22 H16":"M9,4 A3,3 0 0 1 15,4 V12 A3,3 0 0 1 9,12 Z M5,10 V12 A7,7 0 0 0 19,12 V10 M12,19 V22 M8,22 H16"));
         MicrophoneLiveStatus.Text=micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Inputs to enable live mute.";
         MicrophoneLiveStatus.SetResourceReference(TextBlock.ForegroundProperty,micAvailable?(muted?"WarningBrush":"SuccessBrush"):"MutedBrush");
+        RenderLiveAudioMixer(active);
         YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
