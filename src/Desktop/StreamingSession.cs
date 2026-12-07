@@ -17,6 +17,46 @@ internal sealed class StreamingSession
     private readonly IReadOnlyList<Target> targets;
     private readonly Action<string> status;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int,(RelayMetrics Report,long Seen)> health=new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> linkHealth=new();
+    private readonly RecoveryQualityAdvisor quality;
+    private readonly object qualityGate=new();
+    private long qualityTick;
+    private int recommended;
+    public int RecommendedKbps=>Volatile.Read(ref recommended);
+    public int ConfiguredKbps=>config.Bitrate;
+    public string HealthSummary()
+    {
+        var now=Environment.TickCount64;
+        var lines=new List<string>();
+        foreach(var link in linkHealth.OrderBy(x=>x.Key))lines.Add(link.Key+": "+link.Value);
+        for(int i=0;i<targets.Count;i++)
+        {
+            if(!health.TryGetValue(i,out var item))continue;
+            var m=item.Report;
+            string state=now-item.Seen>4000?"telemetry stale":m.State;
+            lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries");
+        }
+        if(lines.Count==0)return "Recovery telemetry: waiting for phone relay.";
+        lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; not changed live).");
+        lines.Add("Socket writes are not confirmation of platform ingest or playback.");
+        return string.Join("\n",lines);
+    }
+    private void ReportHealth(Target target,RelayMetrics report)
+    {
+        int i=Enumerable.Range(0,targets.Count).FirstOrDefault(x=>ReferenceEquals(targets[x],target),-1);
+        if(i<0)return;
+        bool changed=!health.TryGetValue(i,out var previous)||previous.Report.State!=report.State;
+        health[i]=(report,Environment.TickCount64);
+        if(changed)status(target.Label+": "+report.State);
+        lock(qualityGate)
+        {
+            var now=Environment.TickCount64;
+            if(now-qualityTick<1000)return;
+            qualityTick=now;
+            Volatile.Write(ref recommended,quality.Observe(health.Values.Where(x=>now-x.Seen<=4000).Select(x=>x.Report).ToArray()));
+        }
+    }
     private int breakPort;
     private int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
@@ -54,6 +94,7 @@ internal sealed class StreamingSession
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
+        quality=new RecoveryQualityAdvisor(config.Bitrate);recommended=config.Bitrate;
         Preview=new StreamPreview(config.Ffmpeg);
         Completion = RunAsync();
     }
@@ -71,6 +112,8 @@ internal sealed class StreamingSession
         public bool Accepting = true, NeedsKeyframe = true;
         public volatile bool InputEnded;
         public uint Origin;
+        public bool PhoneRecovery;
+        public RecoveryMediaQueue? Recovery;
         public Sink(string label, bool record, CancellationToken token, bool reconnect = false) {
             Label = label; Record = record; Reconnect = reconnect;
             // Recording gets a chance to flush on normal session stop.
@@ -94,7 +137,7 @@ internal sealed class StreamingSession
                 var sinks = new List<Sink>();
                 if (route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
                 {
-                    var sink = new Sink(vertical ? "Phone portrait relay" : "Phone landscape relay", false, ct);
+                    var sink = new Sink(vertical ? "Phone portrait relay" : "Phone landscape relay", false, ct){PhoneRecovery=true};
                     sinks.Add(sink); jobs.Add(FanoutAsync(selected, sink));
                 }
                 else foreach (var target in selected)
@@ -234,15 +277,16 @@ internal sealed class StreamingSession
             using var client = await feed.Listener.AcceptTcpClientAsync(ct);
             feed.Listener.Stop();
             var input = client.GetStream();
-            if (ReferenceEquals(feed,previewFeed)||feed.Sinks.Any(s => s.Reconnect))
+            if (ReferenceEquals(feed,previewFeed)||feed.Sinks.Any(s => s.Reconnect||s.PhoneRecovery))
             {
                 var flv = await FlvStream.OpenAsync(input, ct);
-                foreach (var sink in feed.Sinks.Where(s => !s.Reconnect)) OfferBytes(sink, flv.Header);
+                foreach (var sink in feed.Sinks.Where(s => !s.Reconnect&&!s.PhoneRecovery)) OfferBytes(sink, flv.Header);
                 while (!ct.IsCancellationRequested && await flv.ReadAsync(ct) is { } packet)
                 {
                     if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)
                     {
+                        if(sink.PhoneRecovery){lock(sink.Gate)sink.Recovery?.Offer(flv,packet);continue;}
                         if (!sink.Reconnect) { OfferBytes(sink, packet.Raw); continue; }
                         lock (sink.Gate)
                         {
@@ -272,7 +316,7 @@ internal sealed class StreamingSession
             }
         } catch when (ct.IsCancellationRequested) {}
         catch { status("Capture feed disconnected."); }
-        finally { foreach (var sink in feed.Sinks) { lock (sink.Gate) { sink.InputEnded = true; sink.Queue.Writer.TryComplete(); } } }
+        finally { foreach (var sink in feed.Sinks) { lock (sink.Gate) { sink.InputEnded = true; sink.Recovery?.Abort(); sink.Queue.Writer.TryComplete(); } } }
     }
     private void OfferBytes(Sink sink, byte[] bytes)
     {
@@ -289,11 +333,43 @@ internal sealed class StreamingSession
     }
     private async Task FanoutAsync(Target[] selected, Sink sink)
     {
-        try {
-            await PhoneFanout.PublishAsync(route,selected,sink.Queue.Reader,status,sink.Cancel.Token);
-        } catch when (sink.Cancel.IsCancellationRequested) {}
-        catch { status(sink.Label + ": relay failed; check pairing, cellular service and allowed ingest hosts."); }
-        finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
+        var ct=sink.Cancel.Token;
+        int retry=0;
+        try
+        {
+            while(!ct.IsCancellationRequested&&!sink.InputEnded)
+            {
+                await using var attempt=new RecoveryMediaQueue(ct);
+                lock(sink.Gate)sink.Recovery=attempt;
+                var began=Environment.TickCount64;
+                try
+                {
+                    linkHealth[sink.Label]=retry==0?"connecting":"reconnecting";
+                    await PhoneFanout.PublishAsync(route,selected,attempt,status,(i,m)=>{
+                        linkHealth[sink.Label]="connected";
+                        ReportHealth(selected[i],m);
+                    },attempt.Token);
+                    if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Relay ended.");
+                }
+                catch when(ct.IsCancellationRequested||sink.InputEnded){break;}
+                catch
+                {
+                    if(Environment.TickCount64-began>30000)retry=0;
+                    retry=Math.Min(retry+1,6);
+                    linkHealth[sink.Label]="reconnecting";
+                    status(sink.Label+": reconnecting on the same protected adapter.");
+                }
+                finally
+                {
+                    lock(sink.Gate)if(ReferenceEquals(sink.Recovery,attempt))sink.Recovery=null;
+                    attempt.Abort();
+                }
+                if(!ct.IsCancellationRequested&&!sink.InputEnded)
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(30,1<<Math.Max(0,retry-1))),ct);
+            }
+        }
+        catch when(ct.IsCancellationRequested){}
+        finally{linkHealth[sink.Label]="ended";sink.Cancel.Cancel();sink.Queue.Writer.TryComplete();}
     }
     private async Task PublishAsync(Target target, Sink sink)
     {
