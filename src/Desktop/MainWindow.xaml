@@ -270,7 +270,7 @@
         <StackPanel><TextBlock Text="Bitrate (kbps)"/><TextBox x:Name="Bitrate" Text="4500"/></StackPanel>
         <StackPanel Grid.Column="2"><TextBlock Text="Frames per second"/><ComboBox x:Name="Fps" SelectedIndex="1"><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/></ComboBox></StackPanel>
        </Grid>
-       <TextBlock Foreground="{DynamicResource MutedBrush}" Text="Output layout is set per destination. Current capture uses 1080p horizontal or 1080 × 1920 vertical."/>
+       <TextBlock Text="Output resolution"/><ComboBox x:Name="OutputResolution" SelectedIndex="0"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p · lower overhead"/></ComboBox><CheckBox x:Name="PreferGpuPipeline" IsChecked="True" Content="Prefer GPU capture and scaling when compatible"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Hardware paths are tested before streaming. Single-display simple scenes can use DXGI capture; selected apps retain their private window capture. Complex layouts use compatible composition. 720p reduces output encoder work." TextWrapping="Wrap"/><Button Content="Use competitive gaming profile" Click="UseCompetitiveProfile" HorizontalAlignment="Left"/>
        <CheckBox x:Name="ProviderHealthEnabled" Content="Check authorized platform health (metadata only)" IsChecked="False"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Optional read-only API checks use the PC default network approximately once per minute; no media is sent over it by this feature." TextWrapping="Wrap"/><Button local:StudioIcon.Data="M2,12 H7 L10,5 14,19 17,12 H22" Style="{StaticResource NavigationCard}" Content="Experimental adaptive bitrate" Tag="20" Click="OpenWorkflowPage" />
       </StackPanel></Border>
       

@@ -41,7 +41,7 @@ public partial class MainWindow
         return (process.ExitCode,(await stdout)+(await stderr));
     }
 
-    private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false)
+    private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false,int outputHeight=1080)
     {
         ResetEngineSelection();
         var binaries=EngineCandidates();
@@ -84,7 +84,7 @@ public partial class MainWindow
                     failures.Add(encoder+" / "+engine.Version+": "+(EncoderCompatibility.RequiresOlderNvenc(test.Output)?"driver NVENC API incompatible":reason));continue;
                 }
                 resolvedEngine=engine.Path;resolvedEncoder=encoder;resolvedInputQueue=engine.InputQueue;
-                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate);
+                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate,outputHeight);
                 if(error!=null){failures.Add(encoder+" / "+engine.Version+": "+error.Split('\n')[0]);ResetEngineSelection();continue;}
                 EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed. "+(resolvedInputQueue?"Input queue supported.":"Using FFmpeg default input buffering.");
                 return true;
@@ -96,7 +96,7 @@ public partial class MainWindow
         return false;
     }
 
-    private async Task<string?> VerifyCaptureInputs(string audio,string mic,DisplayCapture? display,bool selectedApps,int fps)
+    private async Task<string?> VerifyCaptureInputs(string audio,string mic,DisplayCapture? display,bool selectedApps,int fps,bool gpuDesktop=false)
     {
         async Task<string?> Probe(string label,IEnumerable<string> args)
         {
@@ -110,7 +110,7 @@ public partial class MainWindow
             }
             catch{return label+" could not be opened or timed out. Check permissions and device availability.";}
         }
-        if(!selectedApps)
+        if(!selectedApps&&!gpuDesktop)
         {
             var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
             args.AddRange(CaptureInputOptions.Queue(resolvedInputQueue,128));args.AddRange(new[]{"-f","gdigrab","-framerate",fps.ToString()});
@@ -126,7 +126,7 @@ public partial class MainWindow
         }
         return null;
     }
-    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate)
+    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate,int outputHeight=1080)
     {
         // Exercise exactly the same scale/format/encoder/audio/mux options as live capture.
         // Synthetic BGR video and silence only, all output in a temporary local directory.
@@ -137,8 +137,8 @@ public partial class MainWindow
             Directory.CreateDirectory(directory);
             var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i",$"testsrc=size=1280x720:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
             var formats=new List<(int W,int H)>();
-            if(horizontal)formats.Add((1920,1080));
-            if(vertical)formats.Add((1080,1920));
+            if(horizontal)formats.Add(GpuVideoPipeline.Size(false,outputHeight));
+            if(vertical)formats.Add(GpuVideoPipeline.Size(true,outputHeight));
             for(int i=0;i<formats.Count;i++)
             {
                 args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ActualEncoder()),"-t","0.5"});
@@ -153,12 +153,62 @@ public partial class MainWindow
         catch{return "Encoder / FLV output test timed out or could not run. Check the capture engine.";}
         finally{try{Directory.Delete(directory,true);}catch{}}
     }
+    private async Task<VideoPipeline> SelectVideoPipeline(bool selectedApps,DisplayCapture? display,bool horizontal,bool vertical,bool scenes,int fps,int bitrate,int height)
+    {
+        if(PreferGpuPipeline.IsChecked!=true||scenes||!horizontal||vertical||!GpuVideoPipeline.HardwareEncoder(ActualEncoder()))return VideoPipeline.Compatible;
+        var monitors=DisplayCapture.Enumerate();
+        var monitor=display??(monitors.Count==1?monitors[0]:null);
+        var size=GpuVideoPipeline.Size(false,height);
+        int sw=selectedApps?AppWindowCapture.Width:monitor?.Width??0,sh=selectedApps?AppWindowCapture.Height:monitor?.Height??0;
+        bool desktop=GpuVideoPipeline.DesktopEligible(selectedApps,scenes,horizontal,vertical,monitors.Count,sw,sh,height);
+        bool scale=GpuVideoPipeline.SameAspect(sw,sh,size.W,size.H)&& (sw!=size.W||sh!=size.H);
+        foreach(var candidate in GpuVideoPipeline.Candidates(ActualEncoder(),desktop,scale,sw==size.W&&sh==size.H))
+        {
+            if(candidate==VideoPipeline.Compatible)break;
+            // Probe exactly the chosen filter/encoder/mux path. Desktop
+            // duplication is only attempted for a verified single monitor;
+            // selected-app probes are synthetic and never open the desktop.
+            string path=Path.Combine(Path.GetTempPath(),"ss32-gpu-"+Guid.NewGuid().ToString("N")+".flv");
+            try
+            {
+                SessionStatus.Text="Testing "+GpuVideoPipeline.Label(candidate)+"…";
+                var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
+                args.AddRange(GpuVideoPipeline.Init(candidate));
+                args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.Desktop(candidate)?GpuVideoPipeline.DesktopSource(fps):$"testsrc=size={sw}x{sh}:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-map","0:v:0","-map","1:a:0"});
+                var filter=GpuVideoPipeline.Filter(candidate,size.W,size.H,ActualEncoder());
+                if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
+                args.AddRange(new[]{"-t","0.5"});
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,bitrate,true));args.Add(path);
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var test=await ProbeEngine(EnginePath(),args,timeout.Token);
+                if(test.Code==0&&File.Exists(path)&&new FileInfo(path).Length>100)
+                {
+                    // Verify actual decoded dimensions using FFmpeg's input
+                    // stream description; reject unexpected monitor geometry.
+                    using var inspectTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    var inspect=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-i",path,"-map","0:v:0","-frames:v","1","-f","null","-"},inspectTimeout.Token);
+                    if(inspect.Code==0&&Regex.IsMatch(inspect.Output,$@"Video: h264[^\r\n]*\b{size.W}x{size.H}\b"))
+                        return candidate;
+                }
+            }
+            catch{}
+            finally{try{File.Delete(path);}catch{}}
+        }
+        return VideoPipeline.Compatible;
+    }
+    private void UseCompetitiveProfile(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy)return;
+        Encoder.SelectedIndex=0;OutputResolution.SelectedIndex=1;Fps.SelectedIndex=0;PreferGpuPipeline.IsChecked=true;
+        EngineStatus.Text="Competitive profile: 720p30, automatic hardware encoder, GPU pipeline preferred. Existing scenes, bitrate and routes retained.";
+    }
+    private int SelectedOutputHeight=>OutputResolution?.SelectedIndex==1?720:1080;
     private async void TestCaptureEngine(object sender,RoutedEventArgs e)
     {
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         EngineStatus.Text="Testing capture engine…";
-        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0)); }
+        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0),SelectedOutputHeight); }
         finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; SessionStatus.Text="Idle"; }
     }
 

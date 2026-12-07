@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -25,7 +25,8 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
-    public string CaptureFormat=>$"{config.Fps} fps · {config.Encoder}";
+    public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
+    public string VideoPipelineLabel=>GpuVideoPipeline.Label(config.VideoPipeline);
     private long lastVideoAt;
     public bool CaptureFresh=>!Completion.IsCompleted&&Interlocked.Read(ref lastVideoAt)>0&&Environment.TickCount64-Interlocked.Read(ref lastVideoAt)<5000;
     public bool CaptureHasFrames=>Interlocked.Read(ref lastVideoAt)>0;
@@ -283,6 +284,8 @@ internal sealed class StreamingSession
                 feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
+            args.AddRange(GpuVideoPipeline.Init(config.VideoPipeline));
+            if(GpuVideoPipeline.Desktop(config.VideoPipeline)&&(config.ApprovedApps!=null||DisplayCapture.Enumerate().Count!=1))throw new InvalidOperationException("GPU desktop source no longer eligible.");
             if(config.ApprovedApps is {} approved)
             {
                 // The approved-window source replaces input zero for every output, recording and preview.
@@ -297,6 +300,7 @@ internal sealed class StreamingSession
                     catch{status("Selected-app capture failed; stopping rather than capturing the desktop.");Stop();}
                 }));
             }
+            else if(GpuVideoPipeline.Desktop(config.VideoPipeline))args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.DesktopSource(config.Fps)});
             else
             {
                 args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,128));
@@ -430,16 +434,22 @@ internal sealed class StreamingSession
                     compositions.Add(new LayoutFeed(scene,media));
                 }
                 string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding);
+                if(config.OutputHeight==720)
+                    for(int i=0;i<feeds.Count;i++){var size=GpuVideoPipeline.Size(feeds[i].Vertical,720);videoGraph=videoGraph.Replace($"[out{i}]",$"[fullres{i}]")+";"+$"[fullres{i}]"+CaptureEncoding.Scale(size.W,size.H,config.Encoder)+$"[out{i}]";}
                 args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(audioMixer?";"+audioGraph:"")});
             }
             else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
             for(int i=0;i<feeds.Count;i++)
             {
                 var feed=feeds[i];
-                int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
+                var (w,h)=GpuVideoPipeline.Size(feed.Vertical,config.OutputHeight);
                 args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
-                if(!sceneGraph)args.AddRange(new[]{"-vf",CaptureEncoding.Scale(w,h,config.Encoder)});
-                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,config.Bitrate));
+                if(!sceneGraph)
+                {
+                    var filter=GpuVideoPipeline.Filter(config.VideoPipeline,w,h,config.Encoder);
+                    if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
+                }
+                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,config.Bitrate,GpuVideoPipeline.HardwareFrames(config.VideoPipeline)));
                 args.Add(FeedUrl(feed));
             }
             capture.Add(CaptureAsync(args, ct));

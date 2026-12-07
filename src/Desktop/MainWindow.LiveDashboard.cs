@@ -22,7 +22,7 @@ public partial class MainWindow
         string state=active==null?"Idle":active.IsStopping?"Stopping":active.Completion.IsCompleted?"Ended":fresh?"Capturing":active.CaptureHasFrames?"Video delayed":"Starting";
         LiveCaptureState.Text=state;
         LiveCaptureState.SetResourceReference(TextBlock.ForegroundProperty,fresh?"SuccessBrush":running?"WarningBrush":"MutedBrush");
-        LiveCaptureFormat.Text=active?.CaptureFormat??"No capture";
+        LiveCaptureFormat.Text=active==null?"No capture":active.CaptureFormat+"\n"+active.VideoPipelineLabel;
         LiveBitrate.Text=active==null?"—":$"{active.ConfiguredKbps:N0} kbps";
         LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
         LiveDestinationHint.Text=views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
