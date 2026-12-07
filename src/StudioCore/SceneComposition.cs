@@ -26,14 +26,12 @@ public static class SceneComposition
         void Source(int index,string filters,List<string> labels)
         {
             if(labels.Count==0)return;
-            graph.Add($"[{index}:v]{filters}"+(labels.Count==1?$"[{labels[0]}]":$"split={labels.Count}"+string.Concat(labels.Select(l=>$"[{l}]"))));
+            graph.Add($"[{index}:v]{filters.TrimEnd(',')}"+(labels.Count==1?$"[{labels[0]}]":$",split={labels.Count}"+string.Concat(labels.Select(l=>$"[{l}]"))));
         }
         string control=controlPort>0?$"zmq=bind_address='tcp\\://127.0.0.1\\:{controlPort}',":"";
         Source(0,control+"setpts=PTS-STARTPTS,",screenLabels);
         Source(cameraInput,"setpts=PTS-STARTPTS,",cameraLabels);
         Source(breakInput,"setpts=PTS-STARTPTS,",breakLabels);
-        // Single-output chains must not end in an empty filter.
-        for(int i=0;i<graph.Count;i++)graph[i]=graph[i].Replace(",[","[",StringComparison.Ordinal);
         string FullFit(int w,int h)=>$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p";
         string N(int n)=>n.ToString(CultureInfo.InvariantCulture);
         for(int i=0;i<feeds.Count;i++)
