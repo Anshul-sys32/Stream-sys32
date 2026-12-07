@@ -135,7 +135,7 @@ public partial class MainWindow
         handled=true;
         switch(id)
         {
-            case StopHotkeyId:SessionStatus.Text="Stopping…";session.Stop();break;
+            case StopHotkeyId:SessionStatus.Text="Stopping…";RequestCaptureStop();break;
             case BreakHotkeyId:_=SwitchSceneAsync(false);break;
             case CameraHotkeyId:_=SwitchSceneAsync(true);break;
         }
