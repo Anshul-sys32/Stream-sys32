@@ -9,3 +9,5 @@ The window-only source is FFmpeg input zero for all routes, both video orientati
 Validation: automated foreground identity, freshness, switching and failure policy tests are included. Physical Windows tests required: switch between two approved windows and an unapproved browser, notification popup, desktop, lock screen, minimized/restarted window, GPU-rendered games, mixed DPI and display changes; inspect a local recording frame-by-frame. Verify direct, dedicated and phone relay both formats, scene overlays, microphone/system audio behavior and shutdown during a hung target. No device-level tests were run in the editing environment.
 
 Microsoft API reference: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow
+
+Camera background blur/removal is independent of app privacy. The privacy slate replaces only video input zero; the camera input, its configured background effect, optional full-camera scene, overlays and audio are unchanged. A composition smoke test compares camera pixels with and without the privacy source.

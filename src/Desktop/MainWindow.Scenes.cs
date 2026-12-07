@@ -162,7 +162,7 @@ public partial class MainWindow
         SceneToggle.IsEnabled=available&&!sceneBusy;
         CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive;
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
-        CameraToggle.Content=cameraActive?"Return to desktop":"Full-screen camera";
+        CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";
         SceneStatus.Text=session==null?"Enable scenes before starting.":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Composed stream layout · audio stays live";
     }
     private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
