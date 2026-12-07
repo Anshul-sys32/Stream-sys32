@@ -27,7 +27,7 @@ internal sealed class LayoutEditorWindow : Window
     private readonly bool cameraEnabled;
     private BitmapSource? screenPreview;
     private int sceneIndex,selected;
-    private bool updating,dirty,dragging,resizing;
+    private bool updating,dirty,dragging,resizing,cleanPreview;
     private Point start;
     private LayoutLayer? original;
     private Border? activeBorder;
@@ -54,6 +54,8 @@ internal sealed class LayoutEditorWindow : Window
         orientation.SelectionChanged+=(_,_)=>{if(updating)return;if(dirty&&!ApplyFields()){updating=true;orientation.SelectedIndex=sceneIndex;updating=false;return;}sceneIndex=Math.Max(0,orientation.SelectedIndex);selected=0;Refresh();};
         toolbar.Children.Add(orientation);
         toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
+        var clean=new CheckBox{Content="Hide guides",Foreground=ink,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
+        clean.Checked+=(_,_)=>{if(ApplyFields()){cleanPreview=true;Refresh();}else clean.IsChecked=false;};clean.Unchecked+=(_,_)=>{cleanPreview=false;Refresh();};toolbar.Children.Add(clean);
         toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.ToList();selected=0;Refresh();}}));
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
         var grid=new Grid();
@@ -192,20 +194,22 @@ internal sealed class LayoutEditorWindow : Window
         for(int i=0;i<Layers.Count;i++)
         {
             var l=Layers[i];int index=i;
+            if(cleanPreview&&(!l.Visible||l.Source==LayoutSource.Camera&&!cameraEnabled))continue;
             var content=new Grid{ClipToBounds=true,Background=l.Source==LayoutSource.Screen?new SolidColorBrush(Color.FromRgb(31,48,65)):l.Source==LayoutSource.Camera?new SolidColorBrush(Color.FromRgb(63,52,91)):Brushes.Transparent};
             var img=Thumbnail(l);
+            if(img!=null&&l.Source==LayoutSource.Screen)content.Background=Brushes.Black;
             if(img!=null)content.Children.Add(new Image{Source=img,Stretch=Stretch.Uniform,IsHitTestVisible=false});
             var tag=new TextBlock{Text=l.Name+(l.Visible?"":" · hidden")+(l.Source==LayoutSource.Camera&&!cameraEnabled?" · enable camera in Scenes":""),Foreground=Brushes.White,Background=new SolidColorBrush(Color.FromArgb(190,12,18,28)),FontSize=Math.Max(18,Math.Min(32,l.Height/5)),TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false};
-            content.Children.Add(tag);
+            if(!cleanPreview)content.Children.Add(tag);
             var handle=new Border{Width=32,Height=32,Background=accent,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNWSE};
-            content.Children.Add(handle);
-            var box=new Border{Width=l.Width,Height=l.Height,BorderBrush=i==selected?accent:Brushes.Gray,BorderThickness=new Thickness(i==selected?4:2),Child=content,Opacity=l.Visible?1:0.35,Cursor=Cursors.SizeAll};
+            if(!cleanPreview)content.Children.Add(handle);
+            var box=new Border{Width=l.Width,Height=l.Height,BorderBrush=i==selected?accent:Brushes.Gray,BorderThickness=new Thickness(cleanPreview?0:i==selected?4:2),Child=content,Opacity=l.Visible?1:0.35,Cursor=Cursors.SizeAll};
             Canvas.SetLeft(box,l.X);Canvas.SetTop(box,l.Y);canvas.Children.Add(box);
             box.MouseLeftButtonDown+=(_,e)=>{
-                if(!ApplyFields())return;
+                if(cleanPreview||!ApplyFields())return;
                 selected=index;updating=true;sources.SelectedIndex=index;updating=false;LoadFields();
                 for(int j=0;j<canvas.Children.Count;j++)if(canvas.Children[j] is Border b){b.BorderBrush=j==selected?accent:Brushes.Gray;b.BorderThickness=new Thickness(j==selected?4:2);}
-                start=e.GetPosition(canvas);original=Layers[index];resizing=ReferenceEquals(e.OriginalSource,handle);dragging=true;activeBorder=box;box.CaptureMouse();e.Handled=true;
+                start=e.GetPosition(canvas);original=Layers[index];resizing=handle.IsMouseOver;dragging=true;activeBorder=box;box.CaptureMouse();e.Handled=true;
             };
             box.MouseMove+=(_,e)=>{
                 if(!dragging||activeBorder!=box||original==null)return;
