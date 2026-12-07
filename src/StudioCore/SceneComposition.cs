@@ -40,13 +40,16 @@ public static class SceneComposition
         {
             var f=feeds[i];var scene=f.Layout;int w=scene.Width,h=scene.Height;
             string current=$"base{i}";
-            graph.Add($"[d{i}]"+LayoutFilters.Screen(scene.Layers[0],w,h)+$"[{current}]");
-            for(int j=1;j<scene.Layers.Count;j++)
+            bool showScreen=scene.Layers.Any(l=>l.Source==LayoutSource.Screen&&l.Visible);
+            if(showScreen)graph.Add($"[d{i}]split=2[clock{i}][screen{i}]");
+            graph.Add($"[{(showScreen?$"clock{i}":$"d{i}")}]"+LayoutFilters.Background(w,h)+$"[{current}]");
+            for(int j=0;j<scene.Layers.Count;j++)
             {
                 var layer=scene.Layers[j];
                 if(!layer.Visible)continue;
                 string source;
-                if(layer.Source==LayoutSource.Camera)
+                if(layer.Source==LayoutSource.Screen)source=$"screen{i}";
+                else if(layer.Source==LayoutSource.Camera)
                 {
                     if(cameraInput<0)continue;
                     source=$"cpip{i}";
