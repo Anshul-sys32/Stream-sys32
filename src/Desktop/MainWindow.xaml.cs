@@ -65,9 +65,7 @@ public partial class MainWindow : Window
     }
     private readonly Stack<int> workflowParents = new();
     private bool monitoring;
-    private int returnStage;
     private int routeBack = 0;
-    private bool IsRouteSetup => NetworkMode.SelectedIndex is 0 or 1 or 3;
     private void NavigateCard(int page)
     {
         workflowParents.Push(Config.SelectedIndex);
@@ -76,7 +74,6 @@ public partial class MainWindow : Window
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
         if (!Config.IsEnabled || monitoring || session != null) return;
-        returnStage=Config.SelectedIndex;
         NavigateCard(5);
     }
     private void OpenWorkflowPage(object sender, RoutedEventArgs e)
@@ -131,6 +128,7 @@ public partial class MainWindow : Window
         WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
         WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
+        SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13)?Visibility.Visible:Visibility.Collapsed;
@@ -143,9 +141,6 @@ public partial class MainWindow : Window
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
         if (AdapterPanel == null || PhonePanel == null || RouteHelp == null || GamePanel == null || PhoneModeCard == null || DedicatedModeCard == null || DirectModeCard == null || CompatibilityMode == null) return;
-        PhoneModeCard.IsChecked = NetworkMode.SelectedIndex is 0 or 3;
-        DedicatedModeCard.IsChecked = NetworkMode.SelectedIndex == 1;
-        DirectModeCard.IsChecked = NetworkMode.SelectedIndex == 2;
         CompatibilityMode.IsChecked = NetworkMode.SelectedIndex == 3;
         if (SelectedRouteSummary != null) SelectedRouteSummary.Text = NetworkMode.SelectedIndex switch { 0=>"Phone relay · protected route", 1=>"Dedicated network · protected route", 3=>"Phone relay · compatibility tunnel", _=>"Direct stream · shared system route" };
         GamePanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
@@ -161,7 +156,7 @@ public partial class MainWindow : Window
     }
     private void SelectRouteCard(object sender, RoutedEventArgs e)
     {
-        if (session is not null || sender is not RadioButton button || !int.TryParse(button.Tag?.ToString(),out int mode)) return;
+        if (session is not null || sender is not Button button || !int.TryParse(button.Tag?.ToString(),out int mode)) return;
         if(!Config.IsEnabled) return;
         if (mode!=0 || NetworkMode.SelectedIndex!=3) NetworkMode.SelectedIndex=mode;
         NetworkChanged(this,null);
@@ -239,7 +234,11 @@ public partial class MainWindow : Window
             // Require explicit selection, never auto-select Ethernet or Wi-Fi.
         } catch { Adapter.ItemsSource = null; GameAdapter.ItemsSource = null; }
     }
-    private void AddDestination(object sender, RoutedEventArgs e) => AddRow("Account " + (rows.Count+1), "");
+    private void AddDestination(object sender, RoutedEventArgs e)
+    {
+        AddRow("Account " + (rows.Count+1), "");
+        NavigateCard(Config.Items.IndexOf(rows[^1].DetailPage));
+    }
     private void AddRow(string name, string server)
     {
         var panel = new StackPanel();
@@ -324,7 +323,7 @@ public partial class MainWindow : Window
         summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
         vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
         var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; RefreshPlatformAccounts(); };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); };
         rows.Add(row);
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -355,7 +354,7 @@ public partial class MainWindow : Window
             for(int i=0;i<Encoder.Items.Count;i++) if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
-            foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; }
+            foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; Config.Items.Remove(old.DetailPage); Config.Items.Remove(old.KeyPage); }
             rows.Clear(); Destinations.Children.Clear();
             foreach(var output in profile.Outputs)
             {
