@@ -47,7 +47,7 @@ public partial class MainWindow : Window
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
             youtubeOperation?.Cancel();
-            StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
+            StopIngestHealth(); StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
             if(session==null) { youtube?.Dispose(); }
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
@@ -473,6 +473,7 @@ public partial class MainWindow : Window
             breakActive=false; cameraActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             StartPhoneControls(route,targets.Count>0);
+            StartIngestHealth(targets);
             RefreshLivePreview();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             while(true)
@@ -501,7 +502,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { StopPhoneControls(); pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
