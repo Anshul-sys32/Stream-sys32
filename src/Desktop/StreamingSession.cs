@@ -31,6 +31,7 @@ internal sealed class StreamingSession
     }
     public string RecoveryHeadline()
     {
+        if(targets.Count==0)return "Recording only · no publishing destinations.";
         if(route.Mode!=RouteMode.AndroidFanout)return "Recovery enabled · detailed destination telemetry requires phone fanout.";
         int sending=health.Values.Count(x=>Environment.TickCount64-x.Seen<4000&&x.Report.State=="publishing"&&x.Report.UploadKbps>0);
         return sending==0?"No destination reporting upload progress · recovery active; capture remains running.":$"{sending}/{targets.Count} destinations reporting socket upload progress (not platform playback).";
@@ -343,7 +344,8 @@ internal sealed class StreamingSession
                 {
                     linkHealth[sink.Label]=retry==0?"connecting":"reconnecting";
                     await PhoneFanout.PublishAsync(route,selected,attempt,status,(i,m)=>{
-                        linkHealth[sink.Label]="connected";
+                        var pc=attempt.Stats;
+                        linkHealth[sink.Label]=$"connected · PC queue {pc.Bytes/1024} KiB / {pc.AgeMilliseconds} ms · {pc.DroppedTags} tags discarded this attempt";
                         ReportHealth(selected[i],m);
                     },attempt.Token);
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Relay ended.");
