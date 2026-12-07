@@ -314,8 +314,7 @@ internal sealed class StreamingSession
                 {
                     var listener=new TcpListener(IPAddress.Loopback,0);pttListener=listener;listener.Start(1);
                     int port=((IPEndPoint)listener.LocalEndpoint).Port;
-                    args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,4));
-                    args.AddRange(new[]{"-f","s16le","-ar","48000","-ac","2","-i",$"tcp://127.0.0.1:{port}"});
+                    args.AddRange(PushToTalkGate.InputArguments(config.InputQueueSupported,$"tcp://127.0.0.1:{port}"));
                     jobs.Add(Task.Run(async ()=>{
                         try{await PushToTalkSource.PublishAsync(config.Ffmpeg,config.MicrophoneDevice!,config.PushToTalkKey,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,listener,ct);}
                         catch when(ct.IsCancellationRequested){}

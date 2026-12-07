@@ -97,6 +97,29 @@ try
     var limited=File.ReadAllBytes(loud);
     Check(Enumerable.Range(0,limited.Length/2).Max(i=>Math.Abs((int)BitConverter.ToInt16(limited,i*2)))<=31200,"Mixer limiter must bound combined audio.");
     await LiveMixerCommandTest.RunAsync();
+    // Verify the actual input options and gated PCM path through the mixer.
+    var pttInput=Path.Combine(dir,"ptt-input.pcm");
+    var pttOutput=Path.Combine(dir,"ptt-output.pcm");
+    var holdGate=new PushToTalkGate();
+    var block=new byte[1920]; // 10 ms stereo at 48 kHz
+    using(var samples=File.Create(pttInput))
+    {
+        for(int n=0;n<60;n++)
+        {
+            for(int i=0;i<block.Length;i+=2){block[i]=0;block[i+1]=8;}
+            bool held=n>=20&&n<40;
+            holdGate.FilterBlock(block,holdGate.Observe(held,true),held,true);
+            samples.Write(block);
+        }
+    }
+    var pttArgs=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=16x16:r=5","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
+    pttArgs.AddRange(PushToTalkGate.InputArguments(false,pttInput));
+    pttArgs.AddRange(new[]{"-filter_complex",MicrophoneMix.BuildMixer(2,0,false,false,1,0,6),"-map","[aout0]","-t","0.55","-f","s16le",pttOutput});
+    await Run(pttArgs.ToArray());
+    var pttPcm=File.ReadAllBytes(pttOutput);
+    int Peak(double start,double end)=>Enumerable.Range((int)(start*48000)*2,(int)((end-start)*48000)*2).Max(i=>Math.Abs((int)BitConverter.ToInt16(pttPcm,i*2)));
+    Check(Peak(0.05,0.15)==0&&Peak(0.25,0.35)>3500&&Peak(0.45,0.52)==0,"PTT PCM must be silent outside hold, with gain preserved.");
+    Console.WriteLine("Push-to-talk PCM input, gated silence and mixer gain passed.");
 
     Check(await CaptureInputOptions.ProbeTcpAsync("ffmpeg",false,CancellationToken.None),"Raw TCP video input without optional queue flags must work.");
     var supportsInputQueue=await CaptureInputOptions.ProbeTcpAsync("ffmpeg",true,CancellationToken.None);

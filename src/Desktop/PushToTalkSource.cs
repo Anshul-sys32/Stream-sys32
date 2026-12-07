@@ -40,8 +40,7 @@ internal static class PushToTalkSource
                 using var readDeadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 readDeadline.CancelAfter(TimeSpan.FromSeconds(3));
                 await input.ReadExactlyAsync(block,readDeadline.Token);
-                bool endedOpen=gate.Observe(Held(key),ready());
-                if(!beganOpen||!endedOpen)Array.Clear(block);
+                gate.FilterBlock(block,beganOpen,Held(key),ready());
                 using var writeDeadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 writeDeadline.CancelAfter(TimeSpan.FromSeconds(3));
                 await output.WriteAsync(block,writeDeadline.Token);
