@@ -306,10 +306,16 @@ public partial class MainWindow : Window
         {
             var game = GameProtection.Read(monitoredGame);
             var stream = GameProtection.Read(monitoredStream);
-            if (!game.Up || !stream.Up || !GameProtection.IsSampleDefaultRoute(monitoredGame))
+            if (!game.Up || !GameProtection.IsSampleDefaultRoute(monitoredGame))
             {
-                Log("Protected network changed or disconnected; stopping session. No fallback.");
+                Log("Gaming default route changed or disconnected; stopping session. No fallback.");
                 session?.Stop(); telemetry.Stop(); return;
+            }
+            if(!stream.Up)
+            {
+                NetworkHealth.Text="Streaming adapter unavailable · waiting for the original adapter; no fallback.";
+                lastMeasurement=DateTime.MinValue;
+                return;
             }
             var now = DateTime.UtcNow;
             if (lastMeasurement != DateTime.MinValue)
