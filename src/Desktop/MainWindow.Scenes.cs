@@ -38,10 +38,10 @@ public partial class MainWindow
             if(customPath!=null)
             {
                 using var input=new FileStream(customPath,FileMode.Open,FileAccess.Read,FileShare.Read);
-                if(input.Length is <8 or >20_000_000)throw new ArgumentException("Break image must be smaller than 20 MB.");
+                if(input.Length is <8 or >20_000_000)throw new ArgumentException("Scene image must be smaller than 20 MB.");
                 var image=new BitmapImage();
                 image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=w;image.StreamSource=input;image.EndInit();image.Freeze();
-                if(image.PixelWidth<=0||image.PixelHeight<=0||image.PixelHeight>8192)throw new ArgumentException("Invalid break image dimensions.");
+                if(image.PixelWidth<=0||image.PixelHeight<=0||image.PixelHeight>8192)throw new ArgumentException("Invalid scene image dimensions.");
                 double scale=Math.Min(w/(double)image.PixelWidth,h/(double)image.PixelHeight);
                 double iw=image.PixelWidth*scale,ih=image.PixelHeight*scale;
                 dc.DrawImage(image,new Rect((w-iw)/2,(h-ih)/2,iw,ih));

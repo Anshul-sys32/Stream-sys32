@@ -679,7 +679,10 @@ public partial class MainWindow : Window
                 {Log("Bitrate restart canceled: route or display changed. No fallback.");break;}
                 capture=capture with {Bitrate=next,QualityCeilingKbps=Math.Max(bitrate,next)};
                 if(request!=null)
+                {
+                    autoAdapt=false; // Explicit operator choice wins for the rest of this session.
                     capture=capture with {InitialGameGain=request.Game,InitialMicGain=request.Mic,MicrophoneStartsMuted=request.Muted,InitialPttArmed=request.PttArmed,InitialBreak=request.Break,InitialCamera=request.Camera,InitialEnding=request.Ending};
+                }
                 active=new StreamingSession(capture,route,targets,Log);session=active;
                 bitrateRestarting=false;RegisterSessionHotkey();
                 Log($"Capture restarted at {next} kbps; reconnecting the same destinations.");

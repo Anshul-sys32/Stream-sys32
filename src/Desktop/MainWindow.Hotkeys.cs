@@ -184,8 +184,8 @@ public partial class MainWindow
             else Log(name+" unavailable ("+ShortcutText(binding)+"); another app may own it. Use the studio button.");
         }
         if(StopHotkeyEnabled.IsChecked==true)Register(StopHotkeyId,Emergency,"Emergency stop");
-        if(session?.CanSwitchScene==true)Register(BreakHotkeyId,breakShortcut,"Break screen toggle");
-        if(session?.CanSwitchCamera==true)Register(CameraHotkeyId,cameraShortcut,"Full-screen camera toggle");
+        if(session?.HasBreakScene==true)Register(BreakHotkeyId,breakShortcut,"Break screen toggle");
+        if(session?.HasCameraScene==true)Register(CameraHotkeyId,cameraShortcut,"Full-screen camera toggle");
         if(MicrophoneDevice.Text.Trim().Length>0)Register(MicrophoneHotkeyId,microphoneShortcut,session?.PushToTalkEnabled==true?"Push-to-talk arm / disable":"Microphone mute toggle");
         if(session?.PushToTalkEnabled==true)Log("Push to talk: hold "+PushToTalkKeyText()+"; release to mute.");
     }

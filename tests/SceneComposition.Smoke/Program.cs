@@ -96,6 +96,12 @@ try
     await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=16x16:r=5","-f","lavfi","-i","aevalsrc=0.9*sin(2*PI*440*t):s=48000","-f","lavfi","-i","aevalsrc=0.9*sin(2*PI*440*t):s=48000","-filter_complex",MicrophoneMix.BuildMixer(2,0,false,true,1,20,20),"-map","[aout0]","-t","0.25","-f","s16le",loud);
     var limited=File.ReadAllBytes(loud);
     Check(Enumerable.Range(0,limited.Length/2).Max(i=>Math.Abs((int)BitConverter.ToInt16(limited,i*2)))<=31200,"Mixer limiter must bound combined audio.");
+    // Ending layer must cover both normal and break layers on actual FFmpeg output.
+    var endGraph=SceneComposition.Build(new[]{new LayoutFeed(defaults.Horizontal,new Dictionary<int,int>())},breakInput:1,defaultFit:true,endingInput:2,breakEnabled:true,endingEnabled:true);
+    var endOutput=Path.Combine(dir,"ending-frame.rgb");
+    await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=red:s=320x180:r=5","-f","lavfi","-i","color=green:s=320x180:r=5","-f","lavfi","-i","color=blue:s=320x180:r=5","-filter_complex_threads","2","-filter_complex",endGraph,"-map","[out0]","-frames:v","1","-pix_fmt","rgb24","-threads","1","-f","rawvideo",endOutput);
+    var endPixels=File.ReadAllBytes(endOutput);
+    Check(endPixels.Length==1920*1080*3&&endPixels[2]>170&&endPixels[0]<70&&endPixels[1]<70,"Ending screen must cover active break scene.");
     await LiveMixerCommandTest.RunAsync();
     // Verify the actual input options and gated PCM path through the mixer.
     var pttInput=Path.Combine(dir,"ptt-input.pcm");

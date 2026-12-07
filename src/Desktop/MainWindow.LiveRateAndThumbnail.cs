@@ -67,6 +67,7 @@ public partial class MainWindow
         if(session!=null||youtubeOperation!=null||youtube?.IsConnected!=true||sceneThumbnail==null||SceneThumbnailTarget.SelectedItem is not YouTubeBroadcast b||!SelectedManagedYouTube().Any(x=>x.Broadcast.Id==b.Id))
         {SceneThumbnailStatus.Text="Select an enabled prepared YouTube broadcast and an image.";return;}
         if(MessageBox.Show(this,"Upload the selected thumbnail to "+b.Title+"?","YouTube thumbnail",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        if(session!=null||youtubeOperation!=null||sceneThumbnail==null||!SelectedManagedYouTube().Any(x=>x.Broadcast.Id==b.Id))return;
         var bytes=sceneThumbnail;bool success=false;Config.IsEnabled=false;
         try{await BroadcastOperation(async (api,ct)=>{await api.SetThumbnail(b.Id,bytes,ct);success=true;});SceneThumbnailStatus.Text=success?"Thumbnail uploaded to "+b.Title+".":YouTubeBroadcastStatus.Text;}
         finally{Config.IsEnabled=true;RefreshWorkflow();}
