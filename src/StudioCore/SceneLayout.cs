@@ -41,10 +41,10 @@ public sealed record SceneLayout(bool Vertical,IReadOnlyList<LayoutLayer> Layers
     }
     public void Validate()
     {
-        if(Layers==null||Layers.Count<2||Layers.Count>10||Layers[0]?.Source!=LayoutSource.Screen||
+        if(Layers==null||Layers.Count<2||Layers.Count>10||
            Layers.Count(x=>x?.Source==LayoutSource.Screen)!=1||Layers.Count(x=>x?.Source==LayoutSource.Camera)!=1||
            Layers.Count(x=>x?.Source==LayoutSource.Gif&&x.Visible)>2)
-            throw new ArgumentException("Keep one screen, one camera and up to eight media layers (two visible GIFs). Screen is the base layer.");
+            throw new ArgumentException("Keep one screen, one camera and up to eight media layers (two visible GIFs). The background canvas is separate from all layers.");
         foreach(var layer in Layers){if(layer==null)throw new ArgumentException("Invalid layer.");layer.Validate(Width,Height);}
     }
 }
@@ -74,10 +74,10 @@ public static class LayoutFilters
             (alpha?"format=rgba,":"format=yuv420p,")+
             $"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color="+(alpha?"black@0":"black");
     }
-    public static string Screen(LayoutLayer screen,int width,int height)
+    public static string Background(int width,int height)
     {
-        screen.Validate(width,height);
-        if(!screen.Visible)return $"scale=2:2,format=yuv420p,pad={width}:{height}:0:0:color=black,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,setsar=1";
-        return Transform(screen,false)+$",pad={width}:{height}:{screen.X}:{screen.Y}:color=black";
+        if((width,height) is not ((1920,1080) or (1080,1920)))throw new ArgumentException("Invalid fixed canvas.");
+        // Derive only timing from the screen input. All pixels are replaced by black.
+        return $"scale=2:2,format=yuv420p,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,pad={width}:{height}:0:0:color=black,setsar=1";
     }
 }
