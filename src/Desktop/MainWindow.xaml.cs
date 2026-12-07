@@ -114,7 +114,7 @@ public partial class MainWindow : Window
         StartButton.Visibility=!monitoring&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim()}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {

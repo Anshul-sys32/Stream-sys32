@@ -627,7 +627,7 @@ class MainActivity : Activity() {
         updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
         startButton.isEnabled = !active && !starting
         stopButton.isEnabled = active || starting
-        startButton.visibility = if (active || starting) View.GONE else View.VISIBLE
+        startButton.visibility = if (!active && !starting && selectedPage in listOf(0,7,8)) View.VISIBLE else View.GONE
         stopButton.visibility = if (active || starting) View.VISIBLE else View.GONE
         manual.isEnabled = !active && !starting
         hosts.isEnabled = !active && !starting
