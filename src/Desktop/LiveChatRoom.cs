@@ -22,6 +22,20 @@ internal sealed class LiveChatRoom : IDisposable
     private StreamWriter? irc;
     private DateTimeOffset lastSend=DateTimeOffset.MinValue;
     private int disposed;
+    private string viewerText="Viewers: checking…";
+    public string ViewerText=>Volatile.Read(ref viewerText);
+    private void StartViewerPolling(Func<CancellationToken,Task<long?>> fetch)
+    {
+        _=Task.Run(async ()=>{
+            while(!stop.IsCancellationRequested)
+            {
+                try{using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);deadline.CancelAfter(TimeSpan.FromSeconds(15));var count=await fetch(deadline.Token);Volatile.Write(ref viewerText,count.HasValue?$"{count.Value:N0} watching":"Viewers: unavailable / offline");}
+                catch when(!stop.IsCancellationRequested){Volatile.Write(ref viewerText,"Viewers: unavailable");}
+                catch{break;}
+                try{await Task.Delay(TimeSpan.FromSeconds(30),stop.Token);}catch{break;}
+            }
+        });
+    }
     public string Id {get;}
     public string Label {get;}
     public string Platform {get;}
@@ -48,6 +62,7 @@ internal sealed class LiveChatRoom : IDisposable
             if(chatId==null||!api.IsConnected)throw new InvalidOperationException("Chat not ready. Reconnect YouTube.");
             await api.SendChat(chatId,message,ct);
         });
+        room.StartViewerPolling(ct=>api.ReadViewerCount(b.Id,ct));
         _=Task.Run(async ()=>{
             try
             {
@@ -71,6 +86,7 @@ internal sealed class LiveChatRoom : IDisposable
     public static LiveChatRoom Twitch(PlatformAccount account)
     {
         var room=new LiveChatRoom("twitch:"+account.Id,account.ToString(),"Twitch",null);
+        room.StartViewerPolling(ct=>PlatformOAuth.ReadViewerCount(account,ct));
         _=Task.Run(()=>room.RunTwitch(account));return room;
     }
     private async Task RunTwitch(PlatformAccount account)
@@ -130,6 +146,7 @@ internal sealed class LiveChatRoom : IDisposable
             using var response=await Http.SendAsync(req,ct);
             if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Kick rejected the message (HTTP "+(int)response.StatusCode+"). Reauthorize if needed.");
         });
+        room.StartViewerPolling(ct=>PlatformOAuth.ReadViewerCount(account,ct));
         room.Status=readerBase!=null?"Connecting to Kick webhook reader…":directEnabled?"Connecting to experimental direct chat…":"Sending enabled · enable an authorized Kick chat reader in settings.";
         room.CanSend=true;
         if(directEnabled)

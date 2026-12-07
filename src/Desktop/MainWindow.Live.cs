@@ -33,7 +33,7 @@ public partial class MainWindow
     private async void ToggleMicrophone(object sender,RoutedEventArgs e)=>await ToggleMicrophoneAsync();
     private async Task ToggleMicrophoneAsync()
     {
-        var active=session;if(active?.CanToggleMicrophone!=true||microphoneBusy)return;
+        var active=session;if(active?.CanToggleMicrophone!=true||microphoneBusy||bitrateRestarting)return;
         if(active.PushToTalkEnabled){active.SetPushToTalkArmed(!active.PushToTalkArmed);RefreshLivePreview();return;}
         microphoneBusy=true;RefreshLivePreview();
         try{await active.SetMicrophoneMutedAsync(!active.MicrophoneMuted);}
@@ -53,6 +53,7 @@ public partial class MainWindow
         RenderLiveAudioMixer(active);
         RenderSceneControls();
         RenderLiveDashboard(active);
+        RenderLiveRate(active);
         YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
@@ -131,14 +132,14 @@ public partial class MainWindow
     private PhoneLiveSnapshot BuildPhoneSnapshot()
     {
         var active=session;
-        var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
+        var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.ViewerText+" · "+room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
-        return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive,
+        return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting,
             phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,CombinedRecoveryHealth());
     }
     private async Task HandlePhoneCommand(PhoneLiveCommand cmd)
     {
-        if(session==null)return;
+        if(session==null||bitrateRestarting)return;
         switch(cmd.Action)
         {
             case "preview":phonePreview=cmd.Enabled;RefreshLivePreview();break;
@@ -243,7 +244,8 @@ public partial class MainWindow
         var header=new StackPanel();
         header.Children.Add(new TextBlock{Text=choice.Label,FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=ink,TextWrapping=TextWrapping.Wrap});
         var status=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,10)};
-        header.Children.Add(status);root.Children.Add(header);
+        var viewers=new TextBlock{Text=room.ViewerText,FontWeight=FontWeights.SemiBold,Foreground=(Brush)FindResource("AccentBrush"),Margin=new Thickness(0,5,0,0)};
+        header.Children.Add(viewers);header.Children.Add(status);root.Children.Add(header);
         var list=new ListBox{Background=field,Foreground=ink,BorderThickness=new Thickness(0),Margin=new Thickness(0,0,0,10)};
         var style=new Style(typeof(ListBoxItem));
         style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));
@@ -261,7 +263,7 @@ public partial class MainWindow
         string[] previous=Array.Empty<string>();bool sending=false;
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
         timer.Tick+=(_,_)=>{
-            status.Text=room.Status;send.IsEnabled=room.CanSend&&!sending;
+            viewers.Text=room.ViewerText;status.Text=room.Status;send.IsEnabled=room.CanSend&&!sending;
             var lines=room.Lines;
             if(!previous.SequenceEqual(lines)){previous=lines;list.ItemsSource=lines;if(lines.Length>0)list.ScrollIntoView(lines[^1]);}
         };

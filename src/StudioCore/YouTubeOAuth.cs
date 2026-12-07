@@ -234,6 +234,13 @@ public sealed class YouTubeOAuth : IDisposable
             throw new InvalidOperationException("YouTube did not return a usable secure ingest endpoint.");
         return new YouTubeStream(id,title.Trim(),server!,key,"created");
     }
+    public async Task<long?> ReadViewerCount(string id,CancellationToken ct)
+    {
+        using var doc=await Get("videos?part=liveStreamingDetails&id="+Uri.EscapeDataString(id),ct);
+        var items=doc.RootElement.GetProperty("items");
+        if(items.GetArrayLength()!=1||!items[0].TryGetProperty("liveStreamingDetails",out var details)||!details.TryGetProperty("concurrentViewers",out var viewers))return null;
+        return long.TryParse(viewers.ToString(),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out long count)&&count>=0?count:null;
+    }
     public async Task<YouTubeBroadcast> ReadBroadcast(string id,CancellationToken ct)
     {
         using var doc=await Get("liveBroadcasts?part=snippet,status,contentDetails&id="+Uri.EscapeDataString(id),ct);

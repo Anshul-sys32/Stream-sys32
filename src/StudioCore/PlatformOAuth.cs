@@ -53,6 +53,22 @@ public static class PlatformOAuth
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Platform API request failed (HTTP "+(int)response.StatusCode+"). Check permissions and channel eligibility.");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
+    public static async Task<long?> ReadViewerCount(PlatformAccount account,CancellationToken ct)
+    {
+        if(account.Platform=="Twitch")
+        {
+            using var doc=await Get("https://api.twitch.tv/helix/streams?user_id="+Uri.EscapeDataString(account.Id),account.RequireChatToken(),account.ClientId,ct);
+            foreach(var item in doc.RootElement.GetProperty("data").EnumerateArray())
+                if(String(item,"user_id")==account.Id&&String(item,"type")=="live"&&item.TryGetProperty("viewer_count",out var count)&&count.TryGetInt64(out long n)&&n>=0)return n;
+        }
+        if(account.Platform=="Kick")
+        {
+            using var doc=await Get("https://api.kick.com/public/v1/channels?broadcaster_user_id="+Uri.EscapeDataString(account.Id),account.RequireChatToken(),null,ct);
+            foreach(var item in doc.RootElement.GetProperty("data").EnumerateArray())
+                if(item.GetProperty("broadcaster_user_id").ToString()==account.Id&&item.TryGetProperty("stream",out var stream)&&stream.ValueKind==JsonValueKind.Object&&stream.TryGetProperty("is_live",out var live)&&live.ValueKind==JsonValueKind.True&&stream.TryGetProperty("viewer_count",out var count)&&count.TryGetInt64(out long n)&&n>=0)return n;
+        }
+        return null;
+    }
     public static async Task<string> ReadLiveStatus(PlatformAccount account,CancellationToken ct)
     {
         if(account.Platform=="Twitch")

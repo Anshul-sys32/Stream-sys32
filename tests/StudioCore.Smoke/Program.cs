@@ -8,6 +8,8 @@ DnsParserTests.Run();
 var approvedWindow=new AppWindowIdentity(100,12,123456,7,"GameWindow");
 var otherWindow=approvedWindow with {Handle=101};
 var recycled=approvedWindow with {ProcessStartedUtcTicks=123457};
+var endingGraph=SceneComposition.Build(new[]{new LayoutFeed(SceneLayouts.Default().Horizontal,new Dictionary<int,int>())},breakInput:2,endingInput:3,endingEnabled:true);
+Check(endingGraph.Contains("overlay@break0=enable=0")&&endingGraph.Contains("overlay@ending0=enable=1")&&endingGraph.IndexOf("overlay@ending0")>endingGraph.IndexOf("overlay@break0"),"Ending scene must cover break and restore initial state.");
 var appAllowlist=new[]{approvedWindow};
 Check(AppAudioPolicy.MayForward(approvedWindow,approvedWindow,approvedWindow),"Approved process audio passes.");
 Check(!AppAudioPolicy.MayForward(approvedWindow,approvedWindow,otherWindow)&&!AppAudioPolicy.MayForward(approvedWindow,null,null)&&!AppAudioPolicy.MayForward(recycled,approvedWindow,approvedWindow),"App audio must mute on focus change or reused process.");

@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -31,6 +31,7 @@ internal sealed class StreamingSession
     public bool CaptureHasFrames=>Interlocked.Read(ref lastVideoAt)>0;
     public bool IsStopping=>lifetime.IsCancellationRequested;
     public bool HasRecording=>config.Recording!=null;
+    public bool CanRestartBitrate=>!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
     public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
     public IReadOnlyList<DestinationView> DestinationViews()
     {
@@ -177,8 +178,10 @@ internal sealed class StreamingSession
     private volatile int breakPort;
     private volatile int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
-    public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&!Completion.IsCompleted;
-    public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&!Completion.IsCompleted;
+    public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
+    public bool CanSwitchEnding=>config.EndingImage!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
+    public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
+    public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
     public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
     public Task<bool> SetCameraAsync(bool enabled)=>SetOverlayAsync("camera",enabled,CanSwitchCamera);
     private async Task<bool> SetOverlayAsync(string overlay,bool enabled,bool available)
@@ -199,7 +202,7 @@ internal sealed class StreamingSession
                 return true;
             });
             if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
-            else status((overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
+            else status((overlay=="ending"?"Ending screen":overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
             return ok;
         }
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
@@ -215,9 +218,10 @@ internal sealed class StreamingSession
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
-            pushToTalkGate=new PushToTalkGate();
+            pushToTalkGate=new PushToTalkGate();pushToTalkGate.SetArmed(config.InitialPttArmed);
         }
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
+        gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
         Preview=new StreamPreview(config.Ffmpeg);
         Completion = Task.Run(RunAsync);
     }
@@ -347,12 +351,12 @@ internal sealed class StreamingSession
                 reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
                 // PTT supplies silence at the PCM source. Its normal mute filter stays open;
                 // the gain filter remains independent and ordinary mute commands are blocked.
-                audioGraph=MicrophoneMix.BuildMixer(micInput,microphonePort,!PushToTalkEnabled&&MicrophoneMuted,gameAudio,feeds.Count);
+                audioGraph=MicrophoneMix.BuildMixer(micInput,microphonePort,!PushToTalkEnabled&&MicrophoneMuted,gameAudio,feeds.Count,config.InitialGameGain,config.InitialMicGain);
             }
-            bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
+            bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.EndingImage!=null||config.CameraDevice!=null;
             if(sceneGraph)
             {
-                if(config.BreakImage!=null||config.CameraDevice!=null)
+                if(config.BreakImage!=null||config.EndingImage!=null||config.CameraDevice!=null)
                 {
                     var reservation=new TcpListener(IPAddress.Loopback,0);
                     reservation.Start();
@@ -360,7 +364,7 @@ internal sealed class StreamingSession
                     reservation.Stop();
                     breakFeeds=feeds.Count;
                 }
-                int cameraInput=-1, breakInput=-1;
+                int cameraInput=-1, breakInput=-1,endingInput=-1;
                 if(config.CameraDevice!=null)
                 {
                     cameraInput=nextInput++;
@@ -404,6 +408,7 @@ internal sealed class StreamingSession
                     breakInput=nextInput++;
                     args.AddRange(new[]{"-i",config.BreakImage});
                 }
+                if(config.EndingImage!=null){endingInput=nextInput++;args.AddRange(new[]{"-i",config.EndingImage});}
                 var layouts=config.Layouts??SceneLayouts.Default();
                 var compositions=new List<LayoutFeed>();
                 foreach(var feed in feeds)
@@ -422,7 +427,7 @@ internal sealed class StreamingSession
                     }
                     compositions.Add(new LayoutFeed(scene,media));
                 }
-                string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null);
+                string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding);
                 args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(audioMixer?";"+audioGraph:"")});
             }
             else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
@@ -453,7 +458,6 @@ internal sealed class StreamingSession
             catch { foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Cancel(); try { await Task.WhenAll(jobs); } catch {} }
             foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Dispose();
             lifetime.Dispose();
-            if(config.BreakImage!=null)try{File.Delete(config.BreakImage);}catch{}
             status("Session ended.");
         }
     }
@@ -655,7 +659,7 @@ internal sealed class StreamingSession
         try {
             var diagnostics=new System.Collections.Concurrent.ConcurrentDictionary<string,byte>();
             var details=new System.Collections.Concurrent.ConcurrentQueue<string>();
-            var sensitive=new List<string>{config.Ffmpeg,config.AudioDevice,config.MicrophoneDevice??"",config.CameraDevice??"",config.BreakImage??"",config.Recording??"",route.Token,route.Fingerprint};
+            var sensitive=new List<string>{config.Ffmpeg,config.AudioDevice,config.MicrophoneDevice??"",config.CameraDevice??"",config.BreakImage??"",config.EndingImage??"",config.Recording??"",route.Token,route.Fingerprint};
             foreach(var target in targets){sensitive.Add(target.Key);sensitive.Add(target.Server.ToString());}
             if(config.Layouts!=null)foreach(var layout in new[]{config.Layouts.Horizontal,config.Layouts.Vertical})foreach(var layer in layout.Layers)if(layer.Path!=null)sensitive.Add(layer.Path);
             using var process = Launch(args, false,line=>{

@@ -9,7 +9,8 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private string? customBreakPath;
+    private string? customBreakPath,customEndingPath;
+    private bool endingActive;
     private bool breakActive,cameraActive,sceneBusy;
     private void ChooseBreakImage(object sender,RoutedEventArgs e)
     {
@@ -25,17 +26,18 @@ public partial class MainWindow
         if(session!=null)return;
         customBreakPath=null;BreakImageLabel.Text="Built-in break screen";
     }
-    private string? PrepareBreakImage()
+    private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?PrepareSceneImage(customBreakPath,false):null;
+    private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?PrepareSceneImage(customEndingPath,true):null;
+    private string PrepareSceneImage(string? customPath,bool ending)
     {
-        if(EnableBreak.IsChecked!=true)return null;
         const int w=1920,h=1080;
         var drawing=new DrawingVisual();
         using(var dc=drawing.RenderOpen())
         {
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(13,20,30)),null,new Rect(0,0,w,h));
-            if(customBreakPath!=null)
+            if(customPath!=null)
             {
-                using var input=new FileStream(customBreakPath,FileMode.Open,FileAccess.Read,FileShare.Read);
+                using var input=new FileStream(customPath,FileMode.Open,FileAccess.Read,FileShare.Read);
                 if(input.Length is <8 or >20_000_000)throw new ArgumentException("Break image must be smaller than 20 MB.");
                 var image=new BitmapImage();
                 image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=w;image.StreamSource=input;image.EndInit();image.Freeze();
@@ -46,17 +48,33 @@ public partial class MainWindow
             }
             else
             {
-                var title=new FormattedText("BE RIGHT BACK",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI Semibold"),96,Brushes.White,1);
-                var subtitle=new FormattedText("Stream resumes shortly",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),40,new SolidColorBrush(Color.FromRgb(94,234,212)),1);
+                var title=new FormattedText(ending?"THANKS FOR WATCHING":"BE RIGHT BACK",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI Semibold"),96,Brushes.White,1);
+                var subtitle=new FormattedText(ending?"See you next time":"Stream resumes shortly",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),40,new SolidColorBrush(Color.FromRgb(94,234,212)),1);
                 dc.DrawText(title,new Point((w-title.Width)/2,440));
                 dc.DrawText(subtitle,new Point((w-subtitle.Width)/2,570));
             }
         }
         var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(drawing);
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        var path=Path.Combine(Path.GetTempPath(),"stream-sys32-break-"+Guid.NewGuid().ToString("N")+".png");
+        var path=Path.Combine(Path.GetTempPath(),(ending?"stream-sys32-ending-":"stream-sys32-break-")+Guid.NewGuid().ToString("N")+".png");
         try {using var output=new FileStream(path,FileMode.CreateNew);encoder.Save(output);return path;}
         catch {try{File.Delete(path);}catch{}throw;}
+    }
+    private void ChooseEndingImage(object sender,RoutedEventArgs e)
+    {
+        if(session!=null)return;
+        var picker=new OpenFileDialog{Title="Choose ending screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
+        if(picker.ShowDialog(this)!=true)return;
+        customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;
+    }
+    private void ResetEndingImage(object sender,RoutedEventArgs e)
+    {if(session!=null)return;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
+    private async void ToggleEndingScene(object sender,RoutedEventArgs e)
+    {
+        var active=session;if(active?.CanSwitchEnding!=true||sceneBusy||bitrateRestarting)return;
+        sceneBusy=true;RenderSceneControls();
+        try{bool requested=!endingActive;if(await active.SetEndingAsync(requested)&&session==active)endingActive=requested;}
+        finally{sceneBusy=false;RenderSceneControls();}
     }
     private async void DetectCameraDevices(object sender,RoutedEventArgs e)
     {
@@ -161,18 +179,20 @@ public partial class MainWindow
     {
         bool available=session?.CanSwitchScene==true;
         bool cameraAvailable=session?.CanSwitchCamera==true;
-        SceneToggle.IsEnabled=available&&!sceneBusy;
-        CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive;
+        SceneToggle.IsEnabled=available&&!sceneBusy&&!endingActive&&!bitrateRestarting;
+        CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting;
+        EndingToggle.IsEnabled=session?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting;
+        EndingToggle.Content=endingActive?"Resume previous scene":"Show ending screen";
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
         CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";
-        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
+        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
     }
     private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
     private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);
     private async Task SwitchSceneAsync(bool camera)
     {
         var active=session;
-        if(active==null||sceneBusy||!(camera?active.CanSwitchCamera:active.CanSwitchScene))return;
+        if(active==null||sceneBusy||endingActive||bitrateRestarting||!(camera?active.CanSwitchCamera:active.CanSwitchScene))return;
         if(camera&&breakActive){Log("Resume the break screen before switching camera.");return;}
         sceneBusy=true;RenderSceneControls();
         try

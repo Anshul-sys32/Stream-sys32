@@ -124,7 +124,7 @@ public partial class MainWindow : Window
         if(page==13) Config.SelectedIndex=1;
         else if(page==1&&(!appCaptureSelected||SelectedAppWindows().Count>0)) {Config.SelectedIndex=33;LoadPlaybackOutputs();}
         else if(page==33) Config.SelectedIndex=2;
-        else if(page is >=2 and <4) Config.SelectedIndex++;
+        else if(page is >=2 and <4) {Config.SelectedIndex++;if(page==2)RefreshThumbnailTargets();}
     }
     private void ShowWorkflowMonitor()
     {
@@ -466,14 +466,15 @@ public partial class MainWindow : Window
         catch { Log("Unable to verify protected adapter; stopping session."); session?.Stop(); telemetry.Stop(); }
     }
     private bool captureStopRequested;
-    private void RequestCaptureStop(){captureStopRequested=true;session?.Stop();}
+    private void RequestCaptureStop(){captureStopRequested=true;pendingBitrate=null;session?.Stop();}
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
         captureStopRequested=false;
         RemoteCameraEffects? pendingPhoneEffects=null;
         PreparedLayouts? preparedLayouts=null;
-        string? pendingBreakImage=null;
+        string? pendingBreakImage=null,pendingEndingImage=null;
+        bitrateRestarting=false;pendingBitrate=null;
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
@@ -566,7 +567,7 @@ public partial class MainWindow : Window
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
-            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             if(ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Log(EngineStatus.Text);
             var audio=approvedApps!=null?"":AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
@@ -617,7 +618,7 @@ public partial class MainWindow : Window
                     Log("Continuing without camera by user choice.");
                 }
             }
-            if(EnableBreak.IsChecked==true||cameraDevice!=null)
+            if(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||cameraDevice!=null)
             {
                 using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},sceneTimeout.Token);
@@ -632,7 +633,7 @@ public partial class MainWindow : Window
                 if(cameraDevice==null&&(horizontal&&layouts.Horizontal.Layers.Any(l=>l.Source==LayoutSource.Camera&&l.Visible)||vertical&&layouts.Vertical.Layers.Any(l=>l.Source==LayoutSource.Camera&&l.Visible)))
                     Log("Layout camera layer omitted: optional camera is not enabled or available.");
             }
-            pendingBreakImage=PrepareBreakImage();
+            pendingBreakImage=PrepareBreakImage();pendingEndingImage=PrepareEndingImage();
 
             if(mic.Length>0||audio.Length>0||appAudio)
             {
@@ -640,8 +641,8 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio);
-            bool autoAdapt=mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage);
+            bool autoAdapt=mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
@@ -650,9 +651,8 @@ public partial class MainWindow : Window
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
             ShowWorkflowMonitor();
-            pendingBreakImage=null;
             pendingPhoneEffects=null; // Ownership transferred to the session.
-            breakActive=false; cameraActive=false; RenderSceneControls();
+            breakActive=false; cameraActive=false;endingActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             StartPhoneControls(route,targets.Count>0);
             StartIngestHealth(targets);
@@ -663,29 +663,33 @@ public partial class MainWindow : Window
             {
                 var started=Environment.TickCount64;
                 int next=0;
-                while(autoAdapt&&!captureStopRequested&&!active.Completion.IsCompleted)
+                while(!captureStopRequested&&!active.Completion.IsCompleted)
                 {
-                    if(await Task.WhenAny(active.Completion,Task.Delay(1000))==active.Completion)break;
-                    if(Environment.TickCount64-started<60000||!active.AdaptiveChangeReady)continue;
+                    if(await Task.WhenAny(active.Completion,Task.Delay(500))==active.Completion)break;
+                    if(!autoAdapt||bitrateRestarting||Environment.TickCount64-started<60000||!active.AdaptiveChangeReady)continue;
                     int candidate=active.RecommendedKbps;
                     if(candidate==capture.Bitrate||candidate<500||candidate>bitrate)continue;
-                    next=candidate;
-                    Log($"Adaptive capture restart: {capture.Bitrate} → {next} kbps. Brief publishing interruption expected.");
-                    active.Stop();break;
+                    next=candidate;active.Stop();break;
                 }
                 await active.Completion;
+                var request=pendingBitrate;pendingBitrate=null;
+                if(request!=null)next=request.Kbps;
                 if(next==0||captureStopRequested||closingAfterStop)break;
-                // Same preflighted route, encoder and monitor. Never restart after user stop or route failure.
-                if(game==null||!GameProtection.IsSampleDefaultRoute(game)||display!=null&&!DisplayCapture.Enumerate().Contains(display))break;
-                capture=capture with {Bitrate=next};
+                if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display))
+                {Log("Bitrate restart canceled: route or display changed. No fallback.");break;}
+                capture=capture with {Bitrate=next,QualityCeilingKbps=Math.Max(bitrate,next)};
+                if(request!=null)
+                    capture=capture with {InitialGameGain=request.Game,InitialMicGain=request.Mic,MicrophoneStartsMuted=request.Muted,InitialPttArmed=request.PttArmed,InitialBreak=request.Break,InitialCamera=request.Camera,InitialEnding=request.Ending};
                 active=new StreamingSession(capture,route,targets,Log);session=active;
-                SessionStatus.Text="Adaptive capture restarting";
+                bitrateRestarting=false;RegisterSessionHotkey();
+                Log($"Capture restarted at {next} kbps; reconnecting the same destinations.");
+                SessionStatus.Text="Capture reconnecting";
                 RefreshLivePreview();RenderSceneControls();
             }
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {

@@ -158,7 +158,7 @@ public partial class MainWindow
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         EngineStatus.Text="Testing capture engine…";
-        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0)); }
+        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0)); }
         finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; SessionStatus.Text="Idle"; }
     }
 
