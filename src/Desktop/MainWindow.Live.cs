@@ -46,9 +46,11 @@ public partial class MainWindow
         bool muted=active?.MicrophoneMuted==true;
         MicrophoneToggle.Content=micAvailable?(microphoneBusy?"Changing microphone…":muted?"Unmute microphone":"Mute microphone"):"Microphone unavailable";
         StudioIcon.SetData(MicrophoneToggle,Geometry.Parse(muted?"M3,3 L21,21 M9,9 V12 A3,3 0 0 0 15,12 M9,4 A3,3 0 0 1 15,4 V8 M5,10 V12 A7,7 0 0 0 19,12 M12,19 V22 M8,22 H16":"M9,4 A3,3 0 0 1 15,4 V12 A3,3 0 0 1 9,12 Z M5,10 V12 A7,7 0 0 0 19,12 V10 M12,19 V22 M8,22 H16"));
-        MicrophoneLiveStatus.Text=micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Inputs to enable live mute.";
+        MicrophoneLiveStatus.Text=micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Audio & camera to enable live mute.";
         MicrophoneLiveStatus.SetResourceReference(TextBlock.ForegroundProperty,micAvailable?(muted?"WarningBrush":"SuccessBrush"):"MutedBrush");
         RenderLiveAudioMixer(active);
+        RenderSceneControls();
+        RenderLiveDashboard(active);
         YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
@@ -75,10 +77,15 @@ public partial class MainWindow
             }
             catch{LivePreviewImage.Source=null;}
         }
-        PreviewToggle.Content=desktopPreview?"Hide preview":"Show preview";
+        PreviewToggle.IsEnabled=active!=null&&!active.Completion.IsCompleted;
+        PreviewToggle.Content=desktopPreview?"Pause preview":"Enable preview";
         StudioIcon.SetData(PreviewToggle,desktopPreview?StudioIcon.EyeOff:StudioIcon.Eye);
-        PreviewPanel.Visibility=desktopPreview?Visibility.Visible:Visibility.Collapsed;
-        PreviewStatus.Text=active==null?"Start capture to see the outgoing feed.":bytes==null?"Waiting for outgoing video…":"Local outgoing video · 2 fps";
+        bool hasPreview=desktopPreview&&bytes!=null&&active?.CaptureFresh==true&&LivePreviewImage.Source!=null;
+        PreviewPanel.Visibility=hasPreview?Visibility.Visible:Visibility.Collapsed;
+        PreviewPlaceholder.Visibility=hasPreview?Visibility.Collapsed:Visibility.Visible;
+        PreviewPlaceholderTitle.Text=!desktopPreview?"Preview paused":active==null?"No active capture":"Waiting for video";
+        PreviewPlaceholderHint.Text=!desktopPreview?"Enable to inspect outgoing video. Leave paused to reduce overhead.":active==null?"Start a session from setup.":"Preview appears when fresh capture arrives.";
+        PreviewStatus.Text=!desktopPreview?"Preview disabled · saves processing resources":hasPreview?"Local outgoing video · 2 fps":"No fresh preview available";
     }
     private void TogglePreview(object sender,RoutedEventArgs e){desktopPreview=!desktopPreview;RefreshLivePreview();}
     private void StartPhoneControls(RouteConfig route,bool publishing)

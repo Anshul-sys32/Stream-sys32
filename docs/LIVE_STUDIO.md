@@ -1,0 +1,3 @@
+# Live studio
+
+Monitoring now uses an overview with a persistent preview canvas (opt-in decoding), actual outgoing-video freshness, session duration, configured encoder bitrate, destination transport rows, quick microphone and scene controls, and confirmed audio gain summaries. YouTube control room and detailed recovery/network/log/mixer views have Back navigation. Stop remains in the persistent footer. Existing publisher, privacy, routing and phone control protocol are unchanged. Upload progress does not establish platform playback. Log page fills available height and supports copying/confirmed clearing. Theme colors remain dynamic. Windows visual/device verification is still required.

@@ -1,0 +1,70 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace StreamSys32.Desktop;
+
+public partial class MainWindow
+{
+    private long monitorStarted,monitorEnded;
+    private StreamingSession? dashboardSession;
+    private readonly List<(TextBlock State,TextBlock Detail)> dashboardRows=new();
+    private void RenderLiveDashboard(StreamingSession? active)
+    {
+        if(LiveCaptureState==null)return;
+        bool running=active!=null&&!active.Completion.IsCompleted&&!active.IsStopping;
+        long elapsed=monitorStarted==0?0:Math.Max(0,(monitorEnded>0?monitorEnded:Environment.TickCount64)-monitorStarted);
+        var duration=TimeSpan.FromMilliseconds(elapsed);
+        LiveElapsed.Text=$"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}";
+        var views=active?.DestinationViews()??Array.Empty<StreamingSession.DestinationView>();
+        int sending=views.Count(v=>v.Sending);
+        bool fresh=running&&active!.CaptureFresh;
+        string state=active==null?"Idle":active.IsStopping?"Stopping":active.Completion.IsCompleted?"Ended":fresh?"Capturing":active.CaptureHasFrames?"Video delayed":"Starting";
+        LiveCaptureState.Text=state;
+        LiveCaptureState.SetResourceReference(TextBlock.ForegroundProperty,fresh?"SuccessBrush":running?"WarningBrush":"MutedBrush");
+        LiveCaptureFormat.Text=active?.CaptureFormat??"No capture";
+        LiveBitrate.Text=active==null?"—":$"{active.ConfiguredKbps:N0} kbps";
+        LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
+        LiveDestinationHint.Text=views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
+        LiveSessionHeadline.Text=!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";
+        QuickGameGain.Text=active?.CanAdjustGameGain==true?(active.GameGainConfirmed?GainText(active.GameGainDb):"Unconfirmed"):"—";
+        QuickMicGain.Text=active?.CanAdjustMicGain==true?(active.MicGainConfirmed?GainText(active.MicGainDb):"Unconfirmed"):"—";
+        bool youtubeConnected=youtube?.IsConnected==true;
+        OpenYouTubeControlRoom.Visibility=youtubeConnected?Visibility.Visible:Visibility.Collapsed;
+        YouTubeControlUnavailable.Visibility=youtubeConnected?Visibility.Collapsed:Visibility.Visible;
+        if(!ReferenceEquals(dashboardSession,active)||dashboardRows.Count!=views.Count)
+        {
+            dashboardSession=active;dashboardRows.Clear();LiveDestinationRows.Children.Clear();
+            foreach(var view in views)
+            {
+                var row=new Grid{Margin=new Thickness(0,6,0,6)};
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                var label=new TextBlock{Text=view.Label,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
+                var format=new TextBlock{Text=view.Format,FontSize=11};format.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
+                var left=new StackPanel();left.Children.Add(label);left.Children.Add(format);row.Children.Add(left);
+                var status=new TextBlock{Text=view.State,FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Right};
+                var detail=new TextBlock{Text=view.Detail,FontSize=12,TextAlignment=TextAlignment.Right,TextWrapping=TextWrapping.Wrap,MaxWidth=480};
+                detail.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
+                var right=new StackPanel{Margin=new Thickness(16,0,0,0)};right.Children.Add(status);right.Children.Add(detail);Grid.SetColumn(right,1);row.Children.Add(right);
+                LiveDestinationRows.Children.Add(new Border{Child=row,Padding=new Thickness(0,5,0,5)});
+                dashboardRows.Add((status,detail));
+            }
+        }
+        LiveNoDestinations.Visibility=views.Count==0?Visibility.Visible:Visibility.Collapsed;
+        for(int i=0;i<views.Count;i++)
+        {
+            var view=views[i];var row=dashboardRows[i];
+            row.State.Text=view.State;row.Detail.Text=view.Detail;
+            row.State.SetResourceReference(TextBlock.ForegroundProperty,view.Sending?"SuccessBrush":view.Warning?"WarningBrush":"MutedBrush");
+        }
+    }
+    private void CopyLiveLog(object sender,RoutedEventArgs e)
+    {
+        try{if(Events.Text.Length>0)Clipboard.SetText(Events.Text);}catch{MessageBox.Show(this,"Could not copy the log.","Event log");}
+    }
+    private void ClearLiveLog(object sender,RoutedEventArgs e)
+    {
+        if(MessageBox.Show(this,"Clear the visible session log?","Event log",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes){Events.Clear();LatestActivity.Text="Visible log cleared.";}
+    }
+}

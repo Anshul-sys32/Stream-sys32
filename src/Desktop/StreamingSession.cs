@@ -25,6 +25,33 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    public string CaptureFormat=>$"{config.Fps} fps · {config.Encoder}";
+    private long lastVideoAt;
+    public bool CaptureFresh=>!Completion.IsCompleted&&Interlocked.Read(ref lastVideoAt)>0&&Environment.TickCount64-Interlocked.Read(ref lastVideoAt)<5000;
+    public bool CaptureHasFrames=>Interlocked.Read(ref lastVideoAt)>0;
+    public bool IsStopping=>lifetime.IsCancellationRequested;
+    public bool HasRecording=>config.Recording!=null;
+    public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
+    public IReadOnlyList<DestinationView> DestinationViews()
+    {
+        long now=Environment.TickCount64;
+        return targets.Select((target,i)=>{
+            string format=target.Vertical?"Vertical":"Horizontal";
+            if(health.TryGetValue(i,out var value))
+            {
+                if(now-value.Seen>=4000)return new DestinationView(target.Label,format,"Telemetry stale","Waiting for a fresh publisher report",false,true);
+                var report=value.Report;
+                bool sending=report.State=="publishing"&&report.UploadKbps>0;
+                return new DestinationView(target.Label,format,report.State=="publishing"&&!sending?"Awaiting upload":report.State,$"{report.UploadKbps:N0} kbps · {report.AgeMilliseconds} ms queued · {report.Reconnects} retries",sending,report.State is "stalled" or "buffer-full" or "reconnecting" or "failed" or "ended");
+            }
+            if(route.Mode!=RouteMode.AndroidFanout&&linkHealth.TryGetValue(target.Label,out var detail))
+            {
+                bool sending=detail.StartsWith("sending ·",StringComparison.Ordinal);
+                return new DestinationView(target.Label,format,sending?"Sending":detail.StartsWith("reconnecting",StringComparison.Ordinal)?"Reconnecting":"Waiting",detail,sending,detail.StartsWith("reconnecting",StringComparison.Ordinal));
+            }
+            return new DestinationView(target.Label,format,"Connecting","Waiting for publisher telemetry",false,false);
+        }).ToArray();
+    }
     public bool HasYouTubeTarget(YouTubeStream stream)=>targets.Any(t=>t.Key==stream.Key&&Uri.TryCreate(stream.Server,UriKind.Absolute,out var uri)&&uri==t.Server);
     private string appPrivacyStatus="Privacy screen · waiting for an approved app";
     public bool AppCaptureEnabled=>config.ApprovedApps!=null;
@@ -399,6 +426,7 @@ internal sealed class StreamingSession
                 foreach (var sink in feed.Sinks.Where(s => !s.Reconnect&&!s.PhoneRecovery)) OfferBytes(sink, flv.Header);
                 while (!ct.IsCancellationRequested && await flv.ReadAsync(ct) is { } packet)
                 {
+                    if(packet.Type==9&&packet.Raw[12]==1)Interlocked.Exchange(ref lastVideoAt,Environment.TickCount64);
                     if(packet.Type==8&&packet.Raw[12]==1)audioControlReady=true;
                     if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)

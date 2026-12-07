@@ -13,6 +13,7 @@ public partial class MainWindow
         if(GameGainSlider==null||MicGainSlider==null||GameGainReadout==null||MicGainReadout==null)return;
         GameGainReadout.Text=GainText((int)GameGainSlider.Value);
         MicGainReadout.Text=GainText((int)MicGainSlider.Value);
+        if(GameGainApply!=null&&MicGainApply!=null&&MixerMuteToggle!=null)RenderLiveAudioMixer(session);
     }
     private void RenderLiveAudioMixer(StreamingSession? active)
     {
@@ -26,6 +27,10 @@ public partial class MainWindow
         bool game=active?.CanAdjustGameGain==true,mic=active?.CanAdjustMicGain==true;
         GameGainSlider.IsEnabled=GameGainApply.IsEnabled=GameGainReset.IsEnabled=game&&!gainBusy;
         MicGainSlider.IsEnabled=MicGainApply.IsEnabled=MicGainReset.IsEnabled=mic&&!gainBusy;
+        GameGainApply.Content=game&&active!.GameGainConfirmed&&(int)GameGainSlider.Value==active.GameGainDb?"Applied":"Apply gain";
+        MicGainApply.Content=mic&&active!.MicGainConfirmed&&(int)MicGainSlider.Value==active.MicGainDb?"Applied":"Apply gain";
+        GameGainApply.IsEnabled=game&&!gainBusy&&(!active!.GameGainConfirmed||(int)GameGainSlider.Value!=active.GameGainDb);
+        MicGainApply.IsEnabled=mic&&!gainBusy&&(!active!.MicGainConfirmed||(int)MicGainSlider.Value!=active.MicGainDb);
         GameGainStatus.Text=!game?"Unavailable · no active game/system input or audio not ready.":active!.GameGainConfirmed?"Applied: "+GainText(active.GameGainDb):"Last change not confirmed. Apply an absolute value again.";
         MicGainStatus.Text=!mic?"Unavailable · no active microphone or audio not ready.":(active!.MicrophoneMuted?"MUTED · ":"LIVE · ")+(active.MicGainConfirmed?"Applied: "+GainText(active.MicGainDb):"Last gain not confirmed. Apply again.");
         MixerMuteToggle.Content=MicrophoneToggle.Content;

@@ -98,7 +98,7 @@ public partial class MainWindow : Window
     }
     private void OpenMonitorPage(object sender,RoutedEventArgs e)
     {
-        if(monitoring && sender is Button b && int.TryParse(b.Tag?.ToString(),out int index))
+        if(monitoring && sender is Button b && int.TryParse(b.Tag?.ToString(),out int index)&&index>=0&&index<WorkflowMonitor.Items.Count)
         {
             WorkflowMonitor.SelectedIndex=index;
             RefreshWorkflow();
@@ -129,6 +129,7 @@ public partial class MainWindow : Window
     private void ShowWorkflowMonitor()
     {
         monitoring=true;
+        monitorStarted=Environment.TickCount64;monitorEnded=0;
         workflowParents.Clear();
         Config.Visibility=Visibility.Collapsed;
         WorkflowMonitor.SelectedIndex=0;
@@ -144,14 +145,15 @@ public partial class MainWindow : Window
         bool root=workflowParents.Count==0;
         bool youtubeDestinationPage=page is 17 or 41;
         int step=monitoring?7:page==13?1:page==33?3:youtubeDestinationPage?4:page is 0 or 1?page+1:page is >=2 and <5?page+2:0;
-        string stage=monitoring?"MONITORING & CONTROLS":page==13?"CONNECTION SETUP":page==33?"AUDIO & CAMERA":youtubeDestinationPage?"DESTINATIONS":page is >=0 and <5?stages[page].ToUpperInvariant():((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant();
-        WorkflowStage.Text=step>0?$"{step} / 7 · {stage}":stage;
-        if(WorkflowProgress!=null){WorkflowProgress.Value=step;WorkflowProgress.Visibility=step>0?Visibility.Visible:Visibility.Collapsed;}
+        string stage=monitoring?(WorkflowMonitor.SelectedIndex==0?"LIVE STUDIO":((WorkflowMonitor.SelectedItem as TabItem)?.Header?.ToString()??"Live studio").ToUpperInvariant()):page==13?"CONNECTION SETUP":page==33?"AUDIO & CAMERA":youtubeDestinationPage?"DESTINATIONS":page is >=0 and <5?stages[page].ToUpperInvariant():((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant();
+        WorkflowStage.Text=monitoring?stage:step>0?$"{step} / 7 · {stage}":stage;
+        if(WorkflowProgress!=null){WorkflowProgress.Value=step;WorkflowProgress.Visibility=!monitoring&&step>0?Visibility.Visible:Visibility.Collapsed;}
         WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
+        WorkflowBack.Content=monitoring?(WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
         WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
@@ -677,7 +679,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
