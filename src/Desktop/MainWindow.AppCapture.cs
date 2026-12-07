@@ -19,6 +19,7 @@ public partial class MainWindow
         ScreenModeSelected.Visibility=apps?Visibility.Collapsed:Visibility.Visible;
         AppsModeSelected.Visibility=apps?Visibility.Visible:Visibility.Collapsed;
         if(apps)LoadAppWindows();
+        RefreshWorkflow();
     }
     private void RefreshAppList(object sender,RoutedEventArgs e)
     {
@@ -48,6 +49,8 @@ public partial class MainWindow
     }
     private void RefreshAppCount()
     {
-        AppListStatus.Text=appRows.Count==0?"No eligible open windows. Open an app and refresh.":$"{appRows.Count} open windows · {SelectedAppWindows().Count} selected";
+        int count=SelectedAppWindows().Count;
+        AppListStatus.Text=appRows.Count==0?"No eligible open windows. Open an app and refresh.":count==0?$"{appRows.Count} open windows · choose at least one to continue":$"{appRows.Count} open windows · {count} selected";
+        RefreshWorkflow();
     }
 }

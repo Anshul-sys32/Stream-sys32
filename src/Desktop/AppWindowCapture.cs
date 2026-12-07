@@ -129,7 +129,7 @@ internal static class AppWindowCapture
             source?.Dispose();source=null;
             source=new Dib(w,h);lastW=w;lastH=h;
         }
-        if(!PatBlt(source.Dc,0,0,w,h,Blackness)||!PrintWindow(hwnd,source.Dc,2))return false;
+        if(!PatBlt(source.Dc,0,0,w,h,Blackness)||!GdiFlush()||!PrintWindow(hwnd,source.Dc,2))return false;
         // Never use desktop BitBlt/GetDC, even on failure. The only image input is
         // the explicitly approved HWND; clear all padding before every frame.
         if(GetForegroundWindow()!=hwnd||Identify(hwnd)!=identity||!Available(hwnd))return false;
@@ -138,7 +138,8 @@ internal static class AppWindowCapture
         int dw=Math.Max(1,(int)(w*scale)),dh=Math.Max(1,(int)(h*scale));
         SetStretchBltMode(output.Dc,4);
         if(!StretchBlt(output.Dc,(Width-dw)/2,(Height-dh)/2,dw,dh,source.Dc,0,0,w,h,SrcCopy))return false;
-        GdiFlush();Marshal.Copy(output.Bits,target,0,target.Length);
+        if(!GdiFlush())return false;
+        Marshal.Copy(output.Bits,target,0,target.Length);
         // Some accelerated applications report success but return only black.
         // Treat an entirely black sample as unavailable rather than exposing desktop.
         for(int i=0;i<target.Length-3;i+=4*97)if(target[i]!=0||target[i+1]!=0||target[i+2]!=0)return true;
@@ -166,10 +167,17 @@ internal static class AppWindowCapture
     }
     private static void CaptureWorker(HashSet<AppWindowIdentity> approved,Mailbox mailbox,CancellationToken ct,int rate)
     {
-        if(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)return;
+        // A previous session may still be blocked in a native call. Wait without
+        // entering another native capture and stop promptly on session cancellation.
+        while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
+        {
+            if(ct.IsCancellationRequested)return;
+            Thread.Sleep(100);
+        }
         Dib? source=null;int lastW=0,lastH=0;IntPtr previous=IntPtr.Zero;
         try
         {
+            if(ct.IsCancellationRequested)return;
             try{previous=SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
             using var output=new Dib(Width,Height);var frame=new byte[Width*Height*4];
             while(!ct.IsCancellationRequested)
@@ -190,10 +198,8 @@ internal static class AppWindowCapture
         catch{}
         finally
         {
-            source?.Dispose();
-            if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);
-            lock(mailbox.Gate)mailbox.Id=null;
-            Interlocked.Exchange(ref captureBusy,0);
+            try{source?.Dispose();if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
+            finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
         }
     }
     internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct)
