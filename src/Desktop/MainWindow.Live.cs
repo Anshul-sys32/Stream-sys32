@@ -34,6 +34,7 @@ public partial class MainWindow
     private async Task ToggleMicrophoneAsync()
     {
         var active=session;if(active?.CanToggleMicrophone!=true||microphoneBusy)return;
+        if(active.PushToTalkEnabled){active.SetPushToTalkArmed(!active.PushToTalkArmed);RefreshLivePreview();return;}
         microphoneBusy=true;RefreshLivePreview();
         try{await active.SetMicrophoneMutedAsync(!active.MicrophoneMuted);}
         finally{microphoneBusy=false;RefreshLivePreview();}
@@ -44,9 +45,10 @@ public partial class MainWindow
         bool micAvailable=active?.CanToggleMicrophone==true;
         MicrophoneToggle.IsEnabled=micAvailable&&!microphoneBusy;
         bool muted=active?.MicrophoneMuted==true;
-        MicrophoneToggle.Content=micAvailable?(microphoneBusy?"Changing microphone…":muted?"Unmute microphone":"Mute microphone"):"Microphone unavailable";
+        bool ptt=active?.PushToTalkEnabled==true;
+        MicrophoneToggle.Content=micAvailable?(ptt?(active!.PushToTalkArmed?"Disable push to talk":"Arm push to talk"):microphoneBusy?"Changing microphone…":muted?"Unmute microphone":"Mute microphone"):ptt?"Push to talk · waiting for audio":"Microphone unavailable";
         StudioIcon.SetData(MicrophoneToggle,Geometry.Parse(muted?"M3,3 L21,21 M9,9 V12 A3,3 0 0 0 15,12 M9,4 A3,3 0 0 1 15,4 V8 M5,10 V12 A7,7 0 0 0 19,12 M12,19 V22 M8,22 H16":"M9,4 A3,3 0 0 1 15,4 V12 A3,3 0 0 1 9,12 Z M5,10 V12 A7,7 0 0 0 19,12 V10 M12,19 V22 M8,22 H16"));
-        MicrophoneLiveStatus.Text=micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Audio & camera to enable live mute.";
+        MicrophoneLiveStatus.Text=ptt?(micAvailable?(active!.PushToTalkArmed?(muted?"PTT READY · hold "+PushToTalkKeyText():"TALKING · release "+PushToTalkKeyText()):"PTT DISABLED · microphone silent")+" · "+ShortcutText(microphoneShortcut):"PTT · waiting for audio; microphone silent"):micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Audio & camera to enable live mute.";
         MicrophoneLiveStatus.SetResourceReference(TextBlock.ForegroundProperty,micAvailable?(muted?"WarningBrush":"SuccessBrush"):"MutedBrush");
         RenderLiveAudioMixer(active);
         RenderSceneControls();

@@ -160,7 +160,7 @@ public partial class MainWindow : Window
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nGame / system audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nGame / system audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -554,6 +554,9 @@ public partial class MainWindow : Window
                 if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
                 consent+=" Verify the selected channels and their streaming eligibility.";
             }
+            bool usePtt=PushToTalkEnabled.IsChecked==true&&MicrophoneDevice.Text.Trim().Length>0;
+            if(usePtt&&PushToTalkKeyConflict(pushToTalkKey))throw new ArgumentException("Choose a non-conflicting push-to-talk key in Settings → Shortcuts.");
+            if(usePtt)consent+="\n\nMicrophone: push to talk. Hold "+PushToTalkKeyText()+" to speak. Starts silent. The microphone mute shortcut disables or arms push to talk; system audio is unaffected.";
             var managedSelected=SelectedManagedYouTube();
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
@@ -634,7 +637,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue);
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0);
             bool autoAdapt=mic.Length==0&&audio.Length==0&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

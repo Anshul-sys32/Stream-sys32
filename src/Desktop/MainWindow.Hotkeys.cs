@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
@@ -15,12 +16,13 @@ public partial class MainWindow
     private HwndSource? hotkeySource;
     private readonly HashSet<int> registeredHotkeys=new();
     public sealed record Shortcut(uint Modifiers,int VirtualKey);
-    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera,Shortcut? Microphone=null,bool HasMicrophoneSetting=false);
+    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera,Shortcut? Microphone=null,bool HasMicrophoneSetting=false,int PushToTalkKey=PushToTalkGate.DefaultKey);
     private static readonly Shortcut Emergency=new(7,0x7A);
     private static readonly Shortcut DefaultBreak=new(3,0x78);
     private static readonly Shortcut DefaultCamera=new(3,0x79);
     private static readonly Shortcut DefaultMicrophone=new(3,0x4D);
     private Shortcut? breakShortcut=DefaultBreak,cameraShortcut=DefaultCamera,microphoneShortcut=DefaultMicrophone;
+    private int pushToTalkKey=PushToTalkGate.DefaultKey;
     private static string ShortcutPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","shortcuts.json");
 
     [DllImport("user32.dll", SetLastError=true)]
@@ -54,7 +56,8 @@ public partial class MainWindow
                     saved.Break!=Emergency&&saved.Camera!=Emergency&&(saved.Break==null||saved.Break!=saved.Camera))
                 {breakShortcut=saved.Break;cameraShortcut=saved.Camera;
                  var mic=saved.HasMicrophoneSetting?saved.Microphone:DefaultMicrophone;
-                 microphoneShortcut=ValidShortcut(mic)&&mic!=Emergency&&(mic==null||mic!=breakShortcut&&mic!=cameraShortcut)?mic:null;}
+                 microphoneShortcut=ValidShortcut(mic)&&mic!=Emergency&&(mic==null||mic!=breakShortcut&&mic!=cameraShortcut)?mic:null;
+                 pushToTalkKey=PushToTalkGate.ValidKey(saved.PushToTalkKey)?saved.PushToTalkKey:PushToTalkGate.DefaultKey;}
             }
         }
         catch {ShortcutStatus.Text="Could not load shortcuts; defaults are available.";}
@@ -65,13 +68,15 @@ public partial class MainWindow
         BreakBinding.Text=ShortcutText(breakShortcut);
         CameraBinding.Text=ShortcutText(cameraShortcut);
         MicrophoneBinding.Text=ShortcutText(microphoneShortcut);
+        PushToTalkBinding.Text=PushToTalkKeyText();
+        RefreshPushToTalkSetup();
     }
     private void SaveShortcutSettings()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(ShortcutPath)!);
-            File.WriteAllText(ShortcutPath,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut,microphoneShortcut,true)));
+            File.WriteAllText(ShortcutPath,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut,microphoneShortcut,true,pushToTalkKey)));
             ShortcutStatus.Text="Saved. Shortcuts register when a session starts.";
         }
         catch {ShortcutStatus.Text="Shortcuts applied for this run, but could not be saved.";}
@@ -90,7 +95,7 @@ public partial class MainWindow
         if(mods.HasFlag(ModifierKeys.Windows)||!ValidShortcut(candidate))
         {ShortcutStatus.Text="Use Ctrl or Alt plus a letter, number or F1–F12 (Shift optional).";return;}
         bool isBreak=box==BreakBinding,isMic=box==MicrophoneBinding;
-        if(candidate==Emergency||(!isBreak&&candidate==breakShortcut)||(box!=CameraBinding&&candidate==cameraShortcut)||(!isMic&&candidate==microphoneShortcut))
+        if(candidate==Emergency||candidate.VirtualKey==pushToTalkKey||(!isBreak&&candidate==breakShortcut)||(box!=CameraBinding&&candidate==cameraShortcut)||(!isMic&&candidate==microphoneShortcut))
         {ShortcutStatus.Text="That shortcut is already assigned. Choose another combination.";return;}
         if(isBreak)breakShortcut=candidate;else if(isMic)microphoneShortcut=candidate;else cameraShortcut=candidate;
         SaveShortcutSettings();
@@ -104,8 +109,30 @@ public partial class MainWindow
     private void ResetSceneShortcuts(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;SaveShortcutSettings();
+        breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;pushToTalkKey=PushToTalkGate.DefaultKey;SaveShortcutSettings();
     }
+    private bool PushToTalkKeyConflict(int key)=>new[]{breakShortcut,cameraShortcut,microphoneShortcut,Emergency}.Any(binding=>binding?.VirtualKey==key);
+    private string PushToTalkKeyText()=>ShortcutText(new Shortcut(0,pushToTalkKey));
+    private void CapturePushToTalkKey(object sender,KeyEventArgs e)
+    {
+        if(session!=null)return;
+        var key=e.Key==Key.System?e.SystemKey:e.Key;
+        if(key is Key.Tab or Key.Escape)return;
+        e.Handled=true;
+        if(Keyboard.Modifiers!=ModifierKeys.None)return;
+        int vk=KeyInterop.VirtualKeyFromKey(key);
+        if(!PushToTalkGate.ValidKey(vk)){ShortcutStatus.Text="Choose a single letter, number or F1–F12.";return;}
+        if(PushToTalkKeyConflict(vk)){ShortcutStatus.Text="That key conflicts with another studio shortcut.";return;}
+        pushToTalkKey=vk;SaveShortcutSettings();
+    }
+    private void RefreshPushToTalkSetup()
+    {
+        if(PushToTalkEnabled==null||StartMicMuted==null||PushToTalkSetupHint==null)return;
+        bool enabled=PushToTalkEnabled.IsChecked==true;
+        StartMicMuted.IsEnabled=!enabled;
+        PushToTalkSetupHint.Text=enabled?(PushToTalkKeyConflict(pushToTalkKey)?"Resolve the shortcut conflict in Settings → Shortcuts before streaming.":"Hold "+PushToTalkKeyText()+" to speak. Release to mute. Starts silent; change the key in Settings → Shortcuts."):"Toggle microphone with "+ShortcutText(microphoneShortcut)+" during the session.";
+    }
+    private void PushToTalkModeChanged(object sender,RoutedEventArgs e)=>RefreshPushToTalkSetup();
     private void RegisterSessionHotkey()
     {
         ReleaseSessionHotkey();
@@ -122,7 +149,8 @@ public partial class MainWindow
         if(StopHotkeyEnabled.IsChecked==true)Register(StopHotkeyId,Emergency,"Emergency stop");
         if(session?.CanSwitchScene==true)Register(BreakHotkeyId,breakShortcut,"Break screen toggle");
         if(session?.CanSwitchCamera==true)Register(CameraHotkeyId,cameraShortcut,"Full-screen camera toggle");
-        if(MicrophoneDevice.Text.Trim().Length>0)Register(MicrophoneHotkeyId,microphoneShortcut,"Microphone mute toggle");
+        if(MicrophoneDevice.Text.Trim().Length>0)Register(MicrophoneHotkeyId,microphoneShortcut,session?.PushToTalkEnabled==true?"Push-to-talk arm / disable":"Microphone mute toggle");
+        if(session?.PushToTalkEnabled==true)Log("Push to talk: hold "+PushToTalkKeyText()+"; release to mute.");
     }
     private void ReleaseSessionHotkey()
     {

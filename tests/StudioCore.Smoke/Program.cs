@@ -269,6 +269,17 @@ Check(CaptureInputOptions.Queue(true,2).SequenceEqual(new[]{"-thread_queue_size"
 Check(!CaptureInputOptions.RawVideo(false,2,32,32,30,"bgr0","tcp://127.0.0.1:1234").Contains("-thread_queue_size"),"Selected apps use safe input arguments.");
 Check(MicrophoneMix.GainCommand(true,6)=="volume@micgain volume 6dB"&&MicrophoneMix.MuteCommand(true)=="volume@microphone volume 0","Gain and mute target different filters.");
 Check(!MicrophoneMix.ValidGain(21)&&!MicrophoneMix.ValidGain(-31),"Gain range validation.");
+var ptt=new PushToTalkGate();
+Check(!ptt.Observe(true,false)&&!ptt.Observe(true,true),"PTT held at startup must remain silent.");
+Check(!ptt.Observe(false,true)&&ptt.Observe(true,true)&&ptt.IsOpen,"PTT opens only on a new hold.");
+Check(!ptt.Observe(false,true)&&!ptt.IsOpen,"Release closes PTT.");
+Check(ptt.Observe(true,true),"PTT supports repeated presses.");
+ptt.SetArmed(false);
+Check(!ptt.IsOpen&&!ptt.Observe(true,true),"Disarming silences immediately.");
+ptt.SetArmed(true);
+Check(!ptt.Observe(true,true)&&!ptt.Observe(false,true)&&ptt.Observe(true,true),"Rearm requires release and fresh press.");
+Check(!ptt.Observe(true,false)&&!ptt.Observe(true,true),"Loss of readiness closes and requires release.");
+Check(PushToTalkGate.ValidKey(PushToTalkGate.DefaultKey)&&!PushToTalkGate.ValidKey(0),"PTT key validation.");
 Check(MicrophoneMix.BuildMixer(-1,0,false,true,1).Contains("volume@gamegain=0dB"),"Game-only mixer.");
 Check(EncoderCompatibility.Candidates("auto").SequenceEqual(new[]{"h264_nvenc","h264_amf","h264_qsv","libx264"}),"Automatic encoder order.");
 Check(EncoderCompatibility.Candidates("h264_nvenc").SequenceEqual(new[]{"h264_nvenc"}),"Explicit encoder never changes type.");

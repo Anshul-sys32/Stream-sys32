@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -100,6 +100,16 @@ internal sealed class StreamingSession
             Volatile.Write(ref recommended,quality.Observe(reports.Length==targets.Count?reports:Array.Empty<RelayMetrics>()));
         }
     }
+    private readonly PushToTalkGate? pushToTalkGate;
+    public bool PushToTalkEnabled=>pushToTalkGate!=null;
+    public bool PushToTalkArmed=>pushToTalkGate?.Armed==true;
+    public bool SetPushToTalkArmed(bool armed)
+    {
+        if(pushToTalkGate==null||!CanToggleMicrophone)return false;
+        pushToTalkGate.SetArmed(armed);
+        status(armed?"Push to talk armed. Release the key before speaking.":"Push to talk disabled; microphone silent.");
+        return true;
+    }
     private volatile int microphonePort;
     private volatile bool audioControlReady;
     private int microphoneMuted,gameGainDb,micGainDb;
@@ -109,7 +119,7 @@ internal sealed class StreamingSession
     public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&CanControlAudio;
     public bool CanAdjustGameGain=>!string.IsNullOrWhiteSpace(config.AudioDevice)&&CanControlAudio;
     public bool CanAdjustMicGain=>CanToggleMicrophone;
-    public bool MicrophoneMuted=>Volatile.Read(ref microphoneMuted)!=0;
+    public bool MicrophoneMuted=>pushToTalkGate!=null?!pushToTalkGate.IsOpen:Volatile.Read(ref microphoneMuted)!=0;
     public int GameGainDb=>Volatile.Read(ref gameGainDb);
     public int MicGainDb=>Volatile.Read(ref micGainDb);
     public bool GameGainConfirmed=>Volatile.Read(ref gameGainConfirmed)!=0;
@@ -123,7 +133,7 @@ internal sealed class StreamingSession
     });
     public async Task<bool> SetMicrophoneMutedAsync(bool muted)
     {
-        if(!CanToggleMicrophone)return false;
+        if(!CanToggleMicrophone||PushToTalkEnabled)return false;
         // Do not drop a mute hotkey just because a gain command is in flight.
         await microphoneGate.WaitAsync();
         try
@@ -200,6 +210,11 @@ internal sealed class StreamingSession
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
+        if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
+        {
+            if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
+            pushToTalkGate=new PushToTalkGate();
+        }
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         Preview=new StreamPreview(config.Ffmpeg);
         Completion = Task.Run(RunAsync);
@@ -231,7 +246,7 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
-        TcpListener? effectListener=null,appListener=null;
+        TcpListener? effectListener=null,appListener=null,pttListener=null;
         try
         {
             foreach (bool vertical in new[] { false, true })
@@ -295,15 +310,32 @@ internal sealed class StreamingSession
             string audioGraph="";
             if(microphoneGraph)
             {
-                args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,32));
-                args.AddRange(new[]{"-f","dshow","-i","audio="+config.MicrophoneDevice});
+                if(pushToTalkGate!=null)
+                {
+                    var listener=new TcpListener(IPAddress.Loopback,0);pttListener=listener;listener.Start(1);
+                    int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                    args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,4));
+                    args.AddRange(new[]{"-f","s16le","-ar","48000","-ac","2","-i",$"tcp://127.0.0.1:{port}"});
+                    jobs.Add(Task.Run(async ()=>{
+                        try{await PushToTalkSource.PublishAsync(config.Ffmpeg,config.MicrophoneDevice!,config.PushToTalkKey,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,listener,ct);}
+                        catch when(ct.IsCancellationRequested){}
+                        catch{status("Push-to-talk microphone source failed; stopping capture rather than exposing the raw microphone.");Stop();}
+                    }));
+                }
+                else
+                {
+                    args.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,32));
+                    args.AddRange(new[]{"-f","dshow","-i","audio="+config.MicrophoneDevice});
+                }
                 micInput=nextInput++;
             }
             if(audioMixer)
             {
                 using var reservation=new TcpListener(IPAddress.Loopback,0);
                 reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
-                audioGraph=MicrophoneMix.BuildMixer(micInput,microphonePort,MicrophoneMuted,gameAudio,feeds.Count);
+                // PTT supplies silence at the PCM source. Its normal mute filter stays open;
+                // the gain filter remains independent and ordinary mute commands are blocked.
+                audioGraph=MicrophoneMix.BuildMixer(micInput,microphonePort,!PushToTalkEnabled&&MicrophoneMuted,gameAudio,feeds.Count);
             }
             bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
             if(sceneGraph)
@@ -401,7 +433,7 @@ internal sealed class StreamingSession
             audioControlReady=false;
             lifetime.Cancel();
             Preview.Dispose();
-            effectListener?.Stop();appListener?.Stop();
+            pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();
             config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
