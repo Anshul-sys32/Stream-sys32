@@ -6,6 +6,7 @@ import java.security.SecureRandom
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+internal class PublishRejectedException: IOException("Platform rejected publishing")
 internal data class RtmpTarget(val secure: Boolean, val host: String, val port: Int, val app: String, val key: String) {
     fun tcUrl(): String = "${if (secure) "rtmps" else "rtmp"}://$host:$port/$app"
 }
@@ -59,6 +60,8 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
     private var lastAck = 0L
     private val sendLock = Any()
     @Volatile private var closed = false
+    @Volatile var rejected = false
+        private set
 
     private data class Message(val type: Int, val stream: Int, val timestamp: Long, val data: ByteArray)
     private class State {
@@ -107,7 +110,7 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
             val values = commands(message) ?: continue
             val code = statusCode(values)
             if (values.firstOrNull() == "_error" || (code != null && (code.endsWith("Failed") || code.endsWith("BadName") || code.endsWith("Denied"))))
-                throw IOException("Publish rejected")
+                throw PublishRejectedException()
             started = code == "NetStream.Publish.Start"
         }
         socket.soTimeout = 0
@@ -119,12 +122,16 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
                     val values = commands(message) ?: continue
                     val code = statusCode(values)
                     if (values.firstOrNull() == "_error" || (code != null && (code.endsWith("Failed") || code.endsWith("Stop") || code.endsWith("BadName"))))
+                    {
+                        rejected=code?.let { it.endsWith("BadName") || it.endsWith("Denied") } == true
                         throw IOException("Publish terminated")
+                    }
                 }
             } catch (_: Exception) { close() }
         }, "rtmp-control").apply { isDaemon = true; start() }
     }
     fun publish(tag: FlvTag) {
+        if (rejected) throw PublishRejectedException()
         if (closed) throw IOException("Publisher closed")
         send(tag.type, streamId, tag.timestamp, tag.data, when(tag.type) { 8 -> 4; 9 -> 6; else -> 5 })
     }
@@ -133,7 +140,7 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
             val m = readMessage(); control(m)
             val v = commands(m) ?: continue
             if (v.getOrNull(1) != tx) continue
-            if (v.firstOrNull() == "_error") throw IOException("RTMP command rejected")
+            if (v.firstOrNull() == "_error") throw PublishRejectedException()
             if (v.firstOrNull() == "_result") return v
         }
     }
