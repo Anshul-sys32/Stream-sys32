@@ -256,6 +256,7 @@ async Task PairingTlsRoundTrip(bool correctPin)
 await PairingTlsRoundTrip(true);
 await PairingTlsRoundTrip(false);
 Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
+Check(!RelayTls.Options(System.Net.IPAddress.Loopback).AllowTlsResume,"Phone connections must perform fresh certificate authentication.");
 
 Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");
 Check(RelayTls.Options(System.Net.IPAddress.Loopback).EnabledSslProtocols==(System.Security.Authentication.SslProtocols.Tls12|System.Security.Authentication.SslProtocols.Tls13),"Consistent secure relay TLS protocol negotiation.");

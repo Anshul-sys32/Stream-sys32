@@ -15,17 +15,12 @@ internal static class PhoneFanout
     {
         var adapter = route.Adapter ?? throw new InvalidOperationException("Streaming adapter required.");
         var phone = route.Phone ?? throw new InvalidOperationException("Phone address required.");
-        using var client = new TcpClient(AddressFamily.InterNetwork){NoDelay=true,SendBufferSize=128*1024};
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var close = stop.Token.Register(client.Dispose);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        client.Client.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(adapter.Index));
-        client.Client.Bind(new IPEndPoint(adapter.Address,0));
-        await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
-        byte[] expected = Convert.FromHexString(route.Fingerprint);
-        using var tls = new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,expected));
-        await tls.AuthenticateAsClientAsync(RelayTls.Options(phone.Address),timeout.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
+        var client=connection.Client;var tls=connection.Stream;
+        using var close=stop.Token.Register(client.Dispose);
         var lines = new List<string> { "SS32/FANOUT/2",route.Token,targets.Length.ToString() };
         foreach (var target in targets)
         {

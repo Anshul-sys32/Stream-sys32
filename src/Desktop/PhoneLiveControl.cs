@@ -22,16 +22,11 @@ internal static class PhoneLiveControl
     {
         var adapter=route.Adapter??throw new ArgumentException();
         var phone=route.Phone??throw new ArgumentException();
-        using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
-        using var close=ct.Register(client.Dispose);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        client.Client.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(adapter.Index));
-        client.Client.Bind(new IPEndPoint(adapter.Address,0));
-        await client.ConnectAsync(phone.Address,phone.Port,timeout.Token);
-        var pin=Convert.FromHexString(route.Fingerprint);
-        using var tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,pin));
-        await tls.AuthenticateAsClientAsync(RelayTls.Options(phone.Address),timeout.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
+        var client=connection.Client;var tls=connection.Stream;
+        using var close=ct.Register(client.Dispose);
         await tls.WriteAsync(Encoding.ASCII.GetBytes("SS32/LIVE/1\n"+route.Token+"\n"),timeout.Token);
         await tls.FlushAsync(timeout.Token);
         var ack=new byte[3];await tls.ReadExactlyAsync(ack,timeout.Token);

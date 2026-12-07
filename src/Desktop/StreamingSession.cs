@@ -25,6 +25,7 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    public bool HasYouTubeTarget(YouTubeStream stream)=>targets.Any(t=>t.Key==stream.Key&&Uri.TryCreate(stream.Server,UriKind.Absolute,out var uri)&&uri==t.Server);
     private string appPrivacyStatus="Privacy screen · waiting for an approved app";
     public bool AppCaptureEnabled=>config.ApprovedApps!=null;
     public string AppPrivacyStatus=>Volatile.Read(ref appPrivacyStatus);
@@ -365,8 +366,9 @@ internal sealed class StreamingSession
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Relay ended.");
                 }
                 catch when(ct.IsCancellationRequested||sink.InputEnded){break;}
-                catch
+                catch(Exception ex)
                 {
+                    if(ex is RelayHandshakeException handshake)status(sink.Label+": "+handshake.Diagnostic);
                     if(Environment.TickCount64-began>30000)retry=0;
                     retry=Math.Min(retry+1,6);
                     linkHealth[sink.Label]="reconnecting";

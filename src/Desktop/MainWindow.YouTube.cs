@@ -203,9 +203,29 @@ public partial class MainWindow
     private async Task TransitionYouTube(string state)
     {
         if(YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)return;
-        if(state=="live"&&session==null){YouTubeBroadcastStatus.Text="Start the local streaming session and wait for YouTube ingest first.";return;}
+        var active=session;
+        if(state=="live"&&(active==null||active.Completion.IsCompleted)){YouTubeBroadcastStatus.Text="Start streaming from the setup review first. Then return here to publish the YouTube broadcast.";return;}
         if(MessageBox.Show(this,(state=="live"?"Go live with ":"End permanently: ")+b.Title+"?","YouTube broadcast",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         await BroadcastOperation(async (api,ct)=>{
+            if(state=="live")
+            {
+                var bound=(YouTubeStreams.ItemsSource as IEnumerable<YouTubeStream>)?.FirstOrDefault(stream=>stream.Id==b.StreamId);
+                if(bound==null||active==null||!active.HasYouTubeTarget(bound))
+                    throw new InvalidOperationException("This broadcast is not bound to an enabled YouTube destination in the current session. Stop, select the matching ingest stream, enable it, then start streaming.");
+                // Provider metadata is read only on the user's explicit Go live request.
+                // Do not transition based on socket writes or an unrelated active stream.
+                bool ready=false;
+                for(int i=0;i<15;i++)
+                {
+                    if(session!=active||active.Completion.IsCompleted)throw new InvalidOperationException("Local streaming stopped. Start it again before publishing.");
+                    YouTubeBroadcastStatus.Text=$"Waiting for YouTube to receive the selected stream ({i+1}/15)…";
+                    var health=await api.ReadIngestHealth(new[]{bound.Id},ct);
+                    if(health.GetValueOrDefault(bound.Id,"").StartsWith("YouTube ingest receiving data ·",StringComparison.Ordinal)){ready=true;break;}
+                    await Task.Delay(TimeSpan.FromSeconds(4),ct);
+                }
+                if(!ready)throw new InvalidOperationException("YouTube is not receiving this stream yet. Check relay connection, destination status and stream key; retry without restarting capture.");
+                if(session!=active||active.Completion.IsCompleted)throw new InvalidOperationException("Local streaming stopped before publication.");
+            }
             var result=await api.Transition(b.Id,state,ct);
             YouTubeBroadcastStatus.Text="YouTube status: "+result.Status+".";
             await LoadBroadcasts(ct);

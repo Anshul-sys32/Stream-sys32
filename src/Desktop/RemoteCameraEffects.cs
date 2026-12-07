@@ -27,20 +27,13 @@ internal sealed class RemoteCameraEffects : IDisposable
            effect==CameraEffect.None||strength is <1 or >5)throw new ArgumentException("Phone AI requires a paired relay and an enabled background effect.");
         // Only checksum verification on the PC; no desktop inference session is created.
         var model=await Task.Run(()=>CameraEffects.VerifiedModel(CameraEffects.ModelPath),ct);
-        var client=new TcpClient(AddressFamily.InterNetwork);
-        SslStream? tls=null;
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(40));
+        var connection=await PhoneRelayConnection.OpenAsync(route.Adapter,route.Phone,route.Fingerprint,deadline.Token);
+        var client=connection.Client;var tls=connection.Stream;
         try
         {
-            client.NoDelay=true;
-            client.Client.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(route.Adapter.Index));
-            client.Client.Bind(new IPEndPoint(route.Adapter.Address,0));
-            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(40));
             using var cancel=deadline.Token.Register(client.Dispose);
-            await client.ConnectAsync(route.Phone.Address,route.Phone.Port,deadline.Token);
-            var pin=Convert.FromHexString(route.Fingerprint);
-            tls=new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,pin));
-            await tls.AuthenticateAsClientAsync(RelayTls.Options(route.Phone.Address),deadline.Token);
             var header=Encoding.ASCII.GetBytes($"SS32/AI/1\n{route.Token}\n{(effect==CameraEffect.Blur?"blur":"remove")}\n{strength}\n");
             await tls.WriteAsync(header,deadline.Token);
             await WritePacket(tls,model,deadline.Token);
@@ -51,7 +44,7 @@ internal sealed class RemoteCameraEffects : IDisposable
         }
         catch
         {
-            tls?.Dispose();client.Dispose();throw;
+            connection.Dispose();throw;
         }
     }
     private static async Task WritePacket(Stream stream,byte[] bytes,CancellationToken ct)

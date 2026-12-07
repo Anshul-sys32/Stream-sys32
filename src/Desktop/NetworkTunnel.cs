@@ -40,18 +40,17 @@ internal sealed class NetworkTunnel : IAsyncDisposable
         using var cancelLocal = ct.Register(local.Dispose);
         listener.Stop();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var remote = await OpenAsync(timeout.Token);
-        using var cancelRemote = ct.Register(remote.Dispose);
-        Stream transport = remote.GetStream();
-        SslStream? relay = null, tls = null;
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        using var connection=route.Mode==RouteMode.Android?await PhoneRelayConnection.OpenAsync(route.Adapter??throw new InvalidOperationException(),route.Phone??throw new InvalidOperationException(),route.Fingerprint,timeout.Token):null;
+        using var remote = connection==null?await OpenAsync(timeout.Token):null;
+        using var cancelRemote = ct.Register((connection?.Client??remote!).Dispose);
+        Stream transport = connection?.Stream as Stream ?? remote!.GetStream();
+        SslStream? tls = null;
         try
         {
             if (route.Mode == RouteMode.Android)
             {
-                byte[] expected = Convert.FromHexString(route.Fingerprint);
-                relay = new SslStream(transport, false, (_, cert, _, _) => PairingCertificate.Matches(cert,expected));
-                await relay.AuthenticateAsClientAsync(RelayTls.Options((route.Phone ?? throw new InvalidOperationException("Phone address required.")).Address), timeout.Token);
+                var relay=connection!.Stream;
                 var request = Encoding.ASCII.GetBytes($"SS32/1\n{route.Token}\n{target.Server.IdnHost}\n{RemotePort(target.Server)}\n");
                 await relay.WriteAsync(request, timeout.Token);
                 await relay.FlushAsync(timeout.Token);
@@ -76,7 +75,7 @@ internal sealed class NetworkTunnel : IAsyncDisposable
             stop.Cancel();
             try { await first; } finally { try { await Task.WhenAll(downstream, upstream); } catch when (stop.IsCancellationRequested) {} }
         }
-        finally { if (tls != null) await tls.DisposeAsync(); if (relay != null) await relay.DisposeAsync(); }
+        finally { if (tls != null) await tls.DisposeAsync(); }
     }
     private async Task UploadAsync(Stream source,Stream destination,CancellationToken ct)
     {
