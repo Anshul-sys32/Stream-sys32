@@ -1,5 +1,4 @@
 using System.Threading.Channels;
-using System.Diagnostics;
 
 namespace StreamSys32.Studio;
 
@@ -11,7 +10,7 @@ public sealed class RecoveryMediaQueue : IAsyncDisposable
 {
     private sealed record Entry(byte[] Data,long Time);
     private readonly object gate=new();
-    private readonly Channel<Entry> queue=Channel.CreateUnbounded<Entry>(new UnboundedChannelOptions{SingleReader=false,SingleWriter=false,AllowSynchronousContinuations=false});
+    private readonly Channel<Entry> queue;
     private readonly Queue<Entry> pending=new();
     private readonly Func<long> clock;
     private readonly long maxBytes,maxAge;
@@ -26,6 +25,7 @@ public sealed class RecoveryMediaQueue : IAsyncDisposable
     {
         if(maxBytes<1||maxTags<1||maxAgeMilliseconds<1)throw new ArgumentOutOfRangeException();
         this.maxBytes=maxBytes;this.maxTags=maxTags;maxAge=maxAgeMilliseconds;
+        queue=Channel.CreateBounded<Entry>(new BoundedChannelOptions(maxTags){FullMode=BoundedChannelFullMode.Wait,SingleReader=false,SingleWriter=false,AllowSynchronousContinuations=false});
         this.clock=clock??(()=>Environment.TickCount64);
         stop=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
     }
