@@ -63,7 +63,7 @@ internal sealed class LayoutEditorWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300)});
         var left=new DockPanel{Margin=new Thickness(0,0,16,0)};
         sizeLabel.Foreground=muted;sizeLabel.Margin=new Thickness(0,0,0,8);DockPanel.SetDock(sizeLabel,Dock.Top);left.Children.Add(sizeLabel);
-        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed. Screen sample and GIF first-frame preview are local; camera is a placeholder.",muted);
+        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. Screen sample and GIF first-frame preview are local; camera is a placeholder.",muted);
         note.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
         var view=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=canvas,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         left.Children.Add(view);grid.Children.Add(left);
@@ -109,7 +109,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=Math.Clamp(selected,0,Layers.Count-1);
             sizeLabel.Text=$"Fixed canvas · {W} × {H} px · "+(sceneIndex==0?"16:9":"9:16");
             canvas.Width=W;canvas.Height=H;
-            sources.ItemsSource=Layers.Select((l,i)=>(l.Visible?"":"[Hidden] ")+l.Name+(i==0?" · base":"")).ToArray();sources.SelectedIndex=selected;
+            sources.ItemsSource=Layers.Select((l,i)=>(l.Visible?"":"[Hidden] ")+l.Name+(i==0?" · bottom":"")).ToArray();sources.SelectedIndex=selected;
             RenderCanvas();LoadFields();
         }
         finally{updating=false;dirty=false;}
@@ -166,7 +166,7 @@ internal sealed class LayoutEditorWindow : Window
     private void Reorder(int delta)
     {
         if(!ApplyFields())return;
-        int to=selected+delta;if(selected==0||to<1||to>=Layers.Count)return;
+        int to=selected+delta;if(to<0||to>=Layers.Count)return;
         (Layers[selected],Layers[to])=(Layers[to],Layers[selected]);selected=to;Refresh();
     }
     private BitmapSource? Thumbnail(LayoutLayer layer)
