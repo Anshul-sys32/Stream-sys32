@@ -11,6 +11,11 @@ namespace StreamSys32.Desktop;
 public partial class MainWindow
 {
     private bool desktopPreview,phonePreview;
+    private int lastSuggestedBitrate;
+    private void ApplySuggestedBitrate(object sender,RoutedEventArgs e)
+    {
+        if(session==null&&lastSuggestedBitrate>=500){Bitrate.Text=lastSuggestedBitrate.ToString(System.Globalization.CultureInfo.InvariantCulture);Log("Suggested bitrate applied for the next session.");}
+    }
     private byte[]? lastPreview;
     private readonly DispatcherTimer liveTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
     private CancellationTokenSource? phoneControlStop;
@@ -27,6 +32,9 @@ public partial class MainWindow
     private void RefreshLivePreview()
     {
         var active=session;
+        if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
+        RecoveryHealth.Text=active?.HealthSummary()??(lastSuggestedBitrate>=500?$"Idle · last suggested bitrate {lastSuggestedBitrate} kbps":"Recovery telemetry: idle");
+        ApplyRecoveryBitrate.IsEnabled=active==null&&lastSuggestedBitrate>=500;
         active?.Preview.Enable(desktopPreview||phonePreview);
         var bytes=desktopPreview?active?.Preview.Image:null;
         if(!ReferenceEquals(bytes,lastPreview))
@@ -91,7 +99,7 @@ public partial class MainWindow
         var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
         return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive,
-            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult);
+            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,active?.HealthSummary()??"Recovery telemetry: idle");
     }
     private async Task HandlePhoneCommand(PhoneLiveCommand cmd)
     {
