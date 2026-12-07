@@ -22,35 +22,51 @@ public sealed record RelayMetrics(string State,long Bytes,int Tags,long AgeMilli
 
 /// <summary>Suggest a lower session bitrate only after sustained observed congestion.
 /// Local socket writes are not provider playback/ingest confirmation.</summary>
-public sealed class RecoveryQualityAdvisor(int configuredKbps)
+public sealed class RecoveryQualityAdvisor
 {
-    private readonly int maximum=Math.Max(1,configuredKbps);
-    private int samples,stable;
-    public int RecommendedKbps{get;private set;}=Math.Max(1,configuredKbps);
+    private readonly int configured,maximum;
+    private int congestedSamples,stableSamples;
+    public int RecommendedKbps{get;private set;}
+    public bool ReadyToApply{get;private set;}
+    public RecoveryQualityAdvisor(int configuredKbps,int? ceilingKbps=null)
+    {
+        configured=Math.Clamp(configuredKbps,500,25000);
+        maximum=Math.Clamp(ceilingKbps??configured,configured,25000);
+        RecommendedKbps=configured;
+    }
     public int Observe(IReadOnlyList<RelayMetrics> reports)
     {
-        if(reports.Count==0)return RecommendedKbps;
-        var congested=reports.Where(r=>r.State is "publishing" or "buffer-full" or "stalled" or "reconnecting")
-            .Where(r=>r.AgeMilliseconds>=900||r.State is "buffer-full" or "stalled").ToArray();
-        if(congested.Length>0)
+        ReadyToApply=false;
+        // Never lower the shared encoder for an isolated platform outage, or probe
+        // a dead connection. Sustained congestion across every destination is needed.
+        bool congestion=reports.Count>0&&reports.All(r=>
+            (r.AgeMilliseconds>=900||r.State is "buffer-full" or "stalled")&&
+            r.State is not ("failed" or "ended"));
+        bool measured=reports.Any(r=>r.UploadKbps>200);
+        if(congestion&&measured)
         {
-            stable=0;
-            if(++samples>=3)
+            stableSamples=0;
+            congestedSamples=Math.Min(30,congestedSamples+1);
+            if(congestedSamples>=5)
             {
-                samples=0;
-                var measured=congested.Where(r=>r.UploadKbps>200).Select(r=>r.UploadKbps).DefaultIfEmpty(RecommendedKbps*8L/10).Min();
-                int floor=Math.Min(maximum,500);
-                RecommendedKbps=Math.Clamp((int)Math.Min(RecommendedKbps*8L/10,Math.Max(0,measured*8/10-160)),floor,maximum);
+                long capacity=reports.Where(r=>r.UploadKbps>200).Min(r=>r.UploadKbps);
+                RecommendedKbps=Math.Clamp((int)Math.Min(configured*8L/10,Math.Max(0,capacity*8/10-160)),500,configured);
+                ReadyToApply=RecommendedKbps<configured;
             }
         }
         else
         {
-            samples=0;
-            if(reports.All(r=>r.State=="publishing"&&r.AgeMilliseconds<250&&r.UploadKbps>0))
+            congestedSamples=0;
+            if(reports.Count>0&&reports.All(r=>r.State=="publishing"&&r.AgeMilliseconds<250&&r.UploadKbps>0))
             {
-                if(++stable>=30){stable=0;RecommendedKbps=(int)Math.Min(maximum,RecommendedKbps+Math.Max(100,RecommendedKbps/10));}
+                stableSamples=Math.Min(120,stableSamples+1);
+                if(stableSamples>=90&&configured<maximum)
+                {
+                    RecommendedKbps=Math.Min(maximum,configured+Math.Max(100,configured/10));
+                    ReadyToApply=true;
+                }
             }
-            else stable=0;
+            else stableSamples=0;
         }
         return RecommendedKbps;
     }
