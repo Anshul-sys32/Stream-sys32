@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var breakButton: Button
     private lateinit var cameraButton: Button
     private lateinit var liveStatus: TextView
+    private lateinit var recoveryHealth: TextView
     private lateinit var chatSelector: Spinner
     private lateinit var chatStatus: TextView
     private lateinit var chatMessages: TextView
@@ -299,6 +300,8 @@ class MainActivity : Activity() {
         val liveMenu=card()
         liveMenu.block(heading("Live studio"))
         liveMenu.block(caption("Monitor your outgoing stream and control scenes from the paired PC."),6)
+        recoveryHealth=caption("Recovery telemetry: waiting for desktop")
+        liveMenu.block(recoveryHealth,8)
         liveMenu.block(button("Preview and scene controls") { showPage(2) },10)
         liveMenu.block(button("Show comments") { showPage(3) },6)
         home.block(liveMenu,14)
@@ -452,6 +455,7 @@ class MainActivity : Activity() {
         if(!::previewPage.isInitialized||!::commentsPage.isInitialized)return
         val snap=LiveControl.snapshot
         val active=LiveControl.connected&&snap?.optBoolean("active")==true
+        recoveryHealth.text=if(active)snap?.optString("recoveryHealth","Recovery telemetry unavailable").orEmpty() else "Recovery telemetry: waiting for desktop"
         val preview=active&&snap?.optBoolean("preview")==true
         val brk=active&&snap?.optBoolean("breakActive")==true
         val cam=active&&snap?.optBoolean("cameraActive")==true
