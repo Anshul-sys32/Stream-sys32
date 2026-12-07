@@ -51,7 +51,7 @@ public partial class MainWindow
             }
             catch
             {
-                YouTubeAccountStatus.Text="The packaged Google client configuration is invalid. Use a custom client or reinstall an official release.";
+                YouTubeAccountStatus.Text="Google sign-in is unavailable in this build. Install a configured official release or contact the maintainer.";
                 return;
             }
         }
@@ -131,7 +131,7 @@ public partial class MainWindow
             r.Server.Text=="rtmps://a.rtmps.youtube.com/live2"&&r.Key.Password.Length==0);
         if(row==null){AddRow(label,stream.Server);row=rows[^1];}
         row.Label.Text=label;row.Server.Text=stream.Server;row.Key.Password=stream.Key;
-        row.Enabled.IsChecked=false;youtubeRows.Add(row);
+        row.Enabled.IsChecked=false;youtubeRows.Add(row);MarkAccountDestination(row);
         YouTubeStreamStatus.Text="Destination filled, disabled until reviewed. Select layout and enable it when ready.";
     }
     private void ClearYouTubeSession()

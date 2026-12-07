@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using StreamSys32.Studio;
+
+namespace StreamSys32.Desktop;
+
+internal sealed record AppWindowChoice(AppWindowIdentity Identity,string Title,string Application);
+
+internal static class AppWindowCapture
+{
+    internal const int Width=1280,Height=720;
+    private const int MaxWidth=4096,MaxHeight=4096;
+    // PrintWindow is synchronous and can block indefinitely. One process-wide slot
+    // prevents a hung application creating an unbounded number of workers.
+    private static int captureBusy;
+    private const uint Blackness=0x00000042,SrcCopy=0x00CC0020;
+    [StructLayout(LayoutKind.Sequential)]private struct Rect{public int Left,Top,Right,Bottom;}
+    [StructLayout(LayoutKind.Sequential)]private struct BitmapInfo
+    {
+        public uint Size;public int Width,Height;public ushort Planes,BitCount;public uint Compression,SizeImage;
+        public int XPelsPerMeter,YPelsPerMeter;public uint ClrUsed,ClrImportant;
+    }
+    private delegate bool EnumProc(IntPtr hwnd,IntPtr param);
+    [DllImport("user32.dll")]private static extern bool EnumWindows(EnumProc callback,IntPtr param);
+    [DllImport("user32.dll")]private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")]private static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll")]private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")]private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")]private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")]private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern int GetClassName(IntPtr hwnd,StringBuilder text,int max);
+    [DllImport("user32.dll")]private static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+    [DllImport("user32.dll")]private static extern bool GetWindowDisplayAffinity(IntPtr hwnd,out uint affinity);
+    [DllImport("user32.dll")]private static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
+    [DllImport("user32.dll")]private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("dwmapi.dll")]private static extern int DwmGetWindowAttribute(IntPtr hwnd,int attribute,out int value,int size);
+    [DllImport("gdi32.dll")]private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")]private static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")]private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapInfo info,uint usage,out IntPtr bits,IntPtr section,uint offset);
+    [DllImport("gdi32.dll")]private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")]private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")]private static extern bool PatBlt(IntPtr dc,int x,int y,int width,int height,uint operation);
+    [DllImport("gdi32.dll")]private static extern bool StretchBlt(IntPtr dest,int x,int y,int w,int h,IntPtr source,int sx,int sy,int sw,int sh,uint operation);
+    [DllImport("gdi32.dll")]private static extern int SetStretchBltMode(IntPtr dc,int mode);
+    [DllImport("gdi32.dll")]private static extern bool GdiFlush();
+
+    private static AppWindowIdentity? Identify(IntPtr hwnd)
+    {
+        if(hwnd==IntPtr.Zero||!IsWindow(hwnd)||hwnd==GetShellWindow()||hwnd==GetDesktopWindow())return null;
+        uint thread=GetWindowThreadProcessId(hwnd,out uint pid);
+        if(thread==0||pid==0||pid==Environment.ProcessId||pid>int.MaxValue||thread>int.MaxValue)return null;
+        var cls=new StringBuilder(256);
+        if(GetClassName(hwnd,cls,cls.Capacity)==0)return null;
+        try
+        {
+            using var process=Process.GetProcessById((int)pid);
+            var start=process.StartTime.ToUniversalTime().Ticks;
+            if(process.HasExited||GetWindowThreadProcessId(hwnd,out var again)!=thread||again!=pid)return null;
+            return new(hwnd.ToInt64(),(int)pid,start,(int)thread,cls.ToString());
+        }
+        catch{return null;}
+    }
+    private static bool Available(IntPtr hwnd)
+    {
+        if(!IsWindow(hwnd)||!IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
+        if(DwmGetWindowAttribute(hwnd,14,out int cloaked,sizeof(int))==0&&cloaked!=0)return false;
+        if(GetWindowDisplayAffinity(hwnd,out uint affinity)&&affinity!=0)return false;
+        return true;
+    }
+    internal static bool StillExists(AppWindowChoice choice)=>Identify(new IntPtr(choice.Identity.Handle))==choice.Identity;
+    internal static IReadOnlyList<AppWindowChoice> Enumerate()
+    {
+        var list=new List<AppWindowChoice>();
+        EnumProc callback=(hwnd,_)=>{
+            try
+            {
+                if(!IsWindowVisible(hwnd)||hwnd==GetShellWindow()||hwnd==GetDesktopWindow()||
+                   (DwmGetWindowAttribute(hwnd,14,out int cloaked,sizeof(int))==0&&cloaked!=0)||
+                   (GetWindowDisplayAffinity(hwnd,out uint affinity)&&affinity!=0))return true;
+                var title=new StringBuilder(256);
+                if(GetWindowText(hwnd,title,title.Capacity)==0||string.IsNullOrWhiteSpace(title.ToString()))return true;
+                if(Identify(hwnd) is not {} id)return true;
+                using var process=Process.GetProcessById(id.ProcessId);
+                list.Add(new(id,title.ToString(),process.ProcessName));
+            }
+            catch{}
+            return true;
+        };
+        if(!EnumWindows(callback,IntPtr.Zero))throw new IOException("App enumeration failed.");
+        return list.OrderBy(a=>a.Application,StringComparer.OrdinalIgnoreCase).ThenBy(a=>a.Title,StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    private static AppWindowIdentity? Foreground(HashSet<AppWindowIdentity> approved)
+    {
+        var hwnd=GetForegroundWindow();
+        // Cheap allowlist gate before querying process metadata.
+        if(!approved.Any(a=>a.Handle==hwnd.ToInt64())||!Available(hwnd))return null;
+        var id=Identify(hwnd);
+        return id.HasValue&&approved.Contains(id.Value)?id:null;
+    }
+    private sealed class Dib:IDisposable
+    {
+        internal readonly IntPtr Dc, Bits;
+        private readonly IntPtr bitmap,old;
+        internal Dib(int width,int height)
+        {
+            Dc=CreateCompatibleDC(IntPtr.Zero);
+            if(Dc==IntPtr.Zero)throw new IOException("Memory DC unavailable.");
+            var info=new BitmapInfo{Size=(uint)Marshal.SizeOf<BitmapInfo>(),Width=width,Height=-height,Planes=1,BitCount=32};
+            bitmap=CreateDIBSection(Dc,ref info,0,out var bits,IntPtr.Zero,0);Bits=bits;
+            if(bitmap==IntPtr.Zero||Bits==IntPtr.Zero){if(bitmap!=IntPtr.Zero)DeleteObject(bitmap);DeleteDC(Dc);throw new IOException("Window buffer unavailable.");}
+            old=SelectObject(Dc,bitmap);
+            if(old==IntPtr.Zero||old==new IntPtr(-1)){DeleteObject(bitmap);DeleteDC(Dc);throw new IOException("Window buffer selection failed.");}
+        }
+        public void Dispose(){SelectObject(Dc,old);DeleteObject(bitmap);DeleteDC(Dc);}
+    }
+    private static bool TryCapture(AppWindowIdentity identity,Dib output,byte[] target,ref Dib? source,ref int lastW,ref int lastH)
+    {
+        var hwnd=new IntPtr(identity.Handle);
+        if(!Available(hwnd)||Identify(hwnd)!=identity||GetForegroundWindow()!=hwnd||!GetWindowRect(hwnd,out var rect))return false;
+        int w=rect.Right-rect.Left,h=rect.Bottom-rect.Top;
+        if(w<16||h<16||w>MaxWidth||h>MaxHeight)return false;
+        if(source==null||w!=lastW||h!=lastH)
+        {
+            source?.Dispose();source=null;
+            source=new Dib(w,h);lastW=w;lastH=h;
+        }
+        if(!PatBlt(source.Dc,0,0,w,h,Blackness)||!GdiFlush()||!PrintWindow(hwnd,source.Dc,2))return false;
+        // Never use desktop BitBlt/GetDC, even on failure. The only image input is
+        // the explicitly approved HWND; clear all padding before every frame.
+        if(GetForegroundWindow()!=hwnd||Identify(hwnd)!=identity||!Available(hwnd))return false;
+        if(!PatBlt(output.Dc,0,0,Width,Height,Blackness))return false;
+        double scale=Math.Min(Width/(double)w,Height/(double)h);
+        int dw=Math.Max(1,(int)(w*scale)),dh=Math.Max(1,(int)(h*scale));
+        SetStretchBltMode(output.Dc,4);
+        if(!StretchBlt(output.Dc,(Width-dw)/2,(Height-dh)/2,dw,dh,source.Dc,0,0,w,h,SrcCopy))return false;
+        if(!GdiFlush())return false;
+        Marshal.Copy(output.Bits,target,0,target.Length);
+        // Some accelerated applications report success but return only black.
+        // Treat an entirely black sample as unavailable rather than exposing desktop.
+        for(int i=0;i<target.Length-3;i+=4*97)if(target[i]!=0||target[i+1]!=0||target[i+2]!=0)return true;
+        return false;
+    }
+    private static byte[] Slate()
+    {
+        // Synthetic, soft-focus color field. No captured pixels from any app or desktop.
+        var bytes=new byte[Width*Height*4];
+        for(int y=0;y<Height;y++)for(int x=0;x<Width;x++)
+        {
+            double a=Math.Exp(-((x-330.0)*(x-330.0)/110000+(y-260.0)*(y-260.0)/90000));
+            double b=Math.Exp(-((x-1030.0)*(x-1030.0)/150000+(y-540.0)*(y-540.0)/100000));
+            int i=(y*Width+x)*4;
+            bytes[i]=(byte)(27+24*a+30*b);bytes[i+1]=(byte)(21+43*a+16*b);bytes[i+2]=(byte)(16+9*a+15*b);
+        }
+        return bytes;
+    }
+    private sealed class Mailbox
+    {
+        internal readonly object Gate=new();
+        internal readonly byte[] Pixels=new byte[Width*Height*4];
+        internal AppWindowIdentity? Id;
+        internal long At;
+    }
+    private static void CaptureWorker(HashSet<AppWindowIdentity> approved,Mailbox mailbox,CancellationToken ct,int rate)
+    {
+        // A previous session may still be blocked in a native call. Wait without
+        // entering another native capture and stop promptly on session cancellation.
+        while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
+        {
+            if(ct.IsCancellationRequested)return;
+            Thread.Sleep(100);
+        }
+        Dib? source=null;int lastW=0,lastH=0;IntPtr previous=IntPtr.Zero;
+        try
+        {
+            if(ct.IsCancellationRequested)return;
+            try{previous=SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
+            using var output=new Dib(Width,Height);var frame=new byte[Width*Height*4];
+            while(!ct.IsCancellationRequested)
+            {
+                long began=Environment.TickCount64;
+                var foreground=Foreground(approved);
+                bool ok=false;
+                try{ok=foreground.HasValue&&TryCapture(foreground.Value,output,frame,ref source,ref lastW,ref lastH)&&Foreground(approved)==foreground&&Environment.TickCount64-began<=180;}catch{}
+                lock(mailbox.Gate)
+                {
+                    mailbox.Id=ok?foreground:null;
+                    if(ok){Buffer.BlockCopy(frame,0,mailbox.Pixels,0,frame.Length);mailbox.At=began;}
+                }
+                int delay=Math.Max(1,1000/rate-(int)Math.Min(1000,Environment.TickCount64-began));
+                Thread.Sleep(delay);
+            }
+        }
+        catch{}
+        finally
+        {
+            try{source?.Dispose();if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
+            finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
+        }
+    }
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct)
+    {
+        if(choices.Count==0)throw new ArgumentException("No approved windows.");
+        var approved=choices.Select(a=>a.Identity).ToHashSet();
+        var mailbox=new Mailbox();var slate=Slate();var send=new byte[slate.Length];
+        using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();
+        var stream=client.GetStream();
+        // CaptureWorker may remain blocked inside PrintWindow after cancellation.
+        // It never owns the network stream; the writer keeps sending privacy frames.
+        var workerToken=workerStop.Token;
+        var worker=new Thread(()=>CaptureWorker(approved,mailbox,workerToken,rate)){IsBackground=true,Name="Stream-sys32 approved window capture"};
+        worker.Start();
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/rate));
+        try
+        {
+            do
+            {
+                var foreground=Foreground(approved);bool visible;
+                lock(mailbox.Gate)
+                {
+                    visible=AppPrivacyPolicy.MayPublish(foreground,mailbox.Id,Environment.TickCount64,mailbox.At,approved);
+                    if(visible)Buffer.BlockCopy(mailbox.Pixels,0,send,0,send.Length);
+                }
+                // Check focus again after copying. If it changed, discard the frame.
+                if(visible&&Foreground(approved)!=foreground)visible=false;
+                state(visible?"Approved app · sharing foreground window":"Privacy screen · no approved capture");
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                await stream.WriteAsync((visible?send:slate).AsMemory(),deadline.Token);
+            }while(await timer.WaitForNextTickAsync(ct));
+        }
+        finally{workerStop.Cancel();}
+    }
+}

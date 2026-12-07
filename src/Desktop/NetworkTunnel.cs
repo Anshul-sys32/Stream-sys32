@@ -22,6 +22,8 @@ internal sealed class NetworkTunnel : IAsyncDisposable
     private readonly Target target;
     private readonly CancellationTokenSource lifetime;
     private readonly Task run;
+    private long uploadBytes;
+    public long UploadBytes=>Interlocked.Read(ref uploadBytes);
     public int Port { get; }
     public Task Completion => run;
     public NetworkTunnel(RouteConfig route, Target target, CancellationToken cancellation)
@@ -69,12 +71,23 @@ internal sealed class NetworkTunnel : IAsyncDisposable
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var downstream = transport.CopyToAsync(local.GetStream(), 32768, stop.Token);
-            var upstream = local.GetStream().CopyToAsync(transport, 32768, stop.Token);
+            var upstream = UploadAsync(local.GetStream(),transport,stop.Token);
             var first = await Task.WhenAny(downstream, upstream);
             stop.Cancel();
             try { await first; } finally { try { await Task.WhenAll(downstream, upstream); } catch when (stop.IsCancellationRequested) {} }
         }
         finally { if (tls != null) await tls.DisposeAsync(); if (relay != null) await relay.DisposeAsync(); }
+    }
+    private async Task UploadAsync(Stream source,Stream destination,CancellationToken ct)
+    {
+        var buffer=new byte[32768];
+        while(await source.ReadAsync(buffer,ct) is var count && count>0)
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            await destination.WriteAsync(buffer.AsMemory(0,count),deadline.Token);
+            Interlocked.Add(ref uploadBytes,count);
+        }
     }
     public static int RemotePort(Uri uri) => uri.IsDefaultPort || uri.Port < 0 ? (uri.Scheme == "rtmps" ? 443 : 1935) : uri.Port;
 
@@ -86,20 +99,27 @@ internal sealed class NetworkTunnel : IAsyncDisposable
             try { await client.ConnectAsync(target.Server.IdnHost, RemotePort(target.Server), ct); return client; }
             catch { client.Dispose(); throw; }
         }
-        // Protected modes require an explicit IPv4 source and use no OS-default DNS.
-        // Android resolves provider names on cellular; dedicated adapter requires a pre-resolved IPv4.
+        // Protected modes bind every socket to the selected IPv4 adapter, including DNS.
         var adapter = route.Adapter ?? throw new InvalidOperationException("No protected adapter selected.");
-        var endpoint = route.Mode == RouteMode.Android
-            ? route.Phone ?? throw new InvalidOperationException("Phone endpoint missing.")
-            : new IPEndPoint(target.RemoteIp ?? throw new InvalidOperationException("Explicit remote IP required."), RemotePort(target.Server));
-        if (endpoint.AddressFamily != AddressFamily.InterNetwork) throw new InvalidOperationException("IPv4 required for protected path.");
-        var bound = new TcpClient(AddressFamily.InterNetwork);
-        try {
-            bound.Client.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)31, IPAddress.HostToNetworkOrder(adapter.Index));
-            bound.Client.Bind(new IPEndPoint(adapter.Address, 0));
-            await bound.ConnectAsync(endpoint.Address, endpoint.Port, ct);
-            return bound;
-        } catch { bound.Dispose(); throw; }
+        var endpoints = route.Mode == RouteMode.Android
+            ? new[]{route.Phone ?? throw new InvalidOperationException("Phone endpoint missing.")}
+            : (target.RemoteIp is {} ip ? new[]{ip} : await DedicatedDns.ResolveAsync(adapter,target.Server.IdnHost,ct)).Select(a=>new IPEndPoint(a,RemotePort(target.Server))).ToArray();
+        foreach(var endpoint in endpoints)
+        {
+            ct.ThrowIfCancellationRequested();
+            if(endpoint.AddressFamily!=AddressFamily.InterNetwork)continue;
+            var bound=new TcpClient(AddressFamily.InterNetwork);
+            try
+            {
+                DedicatedDns.Bind(bound.Client,adapter);
+                using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                attempt.CancelAfter(TimeSpan.FromSeconds(4));
+                await bound.ConnectAsync(endpoint.Address,endpoint.Port,attempt.Token);
+                return bound;
+            }
+            catch{bound.Dispose();if(ct.IsCancellationRequested)throw;}
+        }
+        throw new IOException("Selected network could not connect to ingest.");
     }
     public async ValueTask DisposeAsync()
     {

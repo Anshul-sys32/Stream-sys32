@@ -34,6 +34,9 @@ public partial class MainWindow
         var active=session;
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
         RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
+        AppPrivacyPanel.Visibility=active?.AppCaptureEnabled==true?Visibility.Visible:Visibility.Collapsed;
+        AppPrivacyStatus.Text=active?.AppPrivacyStatus??"Selected-app capture idle";
+        AppPrivacyPanel.ToolTip="This status applies only to the shared app video. Camera, camera background effects, media layers and audio are independent.";
         RecoveryHealth.Text=active!=null?CombinedRecoveryHealth():(lastSuggestedBitrate>=500?$"Idle · last suggested bitrate {lastSuggestedBitrate} kbps":"Recovery telemetry: idle");
         ApplyRecoveryBitrate.IsEnabled=active==null&&lastSuggestedBitrate>=500;
         active?.Preview.Enable(desktopPreview||phonePreview);
@@ -54,6 +57,7 @@ public partial class MainWindow
             catch{LivePreviewImage.Source=null;}
         }
         PreviewToggle.Content=desktopPreview?"Hide preview":"Show preview";
+        StudioIcon.SetData(PreviewToggle,desktopPreview?StudioIcon.EyeOff:StudioIcon.Eye);
         PreviewPanel.Visibility=desktopPreview?Visibility.Visible:Visibility.Collapsed;
         PreviewStatus.Text=active==null?"Start capture to see the outgoing feed.":bytes==null?"Waiting for outgoing video…":"Local outgoing video · 2 fps";
     }

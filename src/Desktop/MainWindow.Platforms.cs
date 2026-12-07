@@ -11,19 +11,21 @@ public partial class MainWindow
 {
     private readonly Dictionary<string,string> kickRoomIds=new();
     private string officialKickId="";
+
     private Uri? officialKickBackend;
     private void LoadOfficialPlatformOAuth()
     {
         try
         {
             using var stream=typeof(MainWindow).Assembly.GetManifestResourceStream("StreamSys32.PlatformOAuth.json");
-            if(stream==null||stream.Length>4096)return;
+            if(stream==null||stream.Length>4096){TwitchOfficialStatus.Text="Twitch sign-in is unavailable in this build.";return;}
             using var doc=JsonDocument.Parse(stream);
             var root=doc.RootElement;
             string Read(string key)=>root.TryGetProperty(key,out var v)?v.GetString()??"":"";
             bool Valid(string id)=>System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[A-Za-z0-9_-]{1,512}\z");
             var twitch=Read("twitchClientId");
-            if(Valid(twitch))TwitchClientId.Text=twitch;
+            if(Valid(twitch)){TwitchClientId.Text=twitch;TwitchOfficialStatus.Text="Ready for browser sign-in.";}
+            else TwitchOfficialStatus.Text="Twitch sign-in is unavailable in this build." ;
             var kick=Read("kickClientId");
             var backend=Read("kickBackendUrl");
             if(Valid(kick)&&Uri.TryCreate(backend,UriKind.Absolute,out var url)&&url.Scheme=="https"&&url.UserInfo.Length==0&&url.AbsolutePath=="/"&&url.Query.Length==0&&url.Fragment.Length==0)
@@ -32,9 +34,9 @@ public partial class MainWindow
                 KickClientSecret.IsEnabled=false;
                 KickOfficialStatus.Text="Official Kick login configured. No client secret needed on this device.";
             }
-            else if(Valid(kick))KickOfficialStatus.Text="Official Kick client ID is configured, but the secure server is not deployed. Use your own developer app below.";
+            else if(Valid(kick))KickOfficialStatus.Text="Kick sign-in is not available in this build. The service needs its secure authorization server.";
         }
-        catch {KickOfficialStatus.Text="Packaged platform login configuration unavailable. Use your own developer application.";}
+        catch {KickOfficialStatus.Text="Sign-in configuration unavailable in this build.";TwitchOfficialStatus.Text="Sign-in configuration unavailable in this build.";}
     }
     private void KickClientIdChanged(object sender,TextChangedEventArgs e)
     {
@@ -53,6 +55,11 @@ public partial class MainWindow
         if(session!=null||pairingBusy||captureProbeBusy||youtubeOperation!=null)return;
         string clientId=(kick?KickClientId.Text:TwitchClientId.Text).Trim();
         Uri? backend=kick&&clientId==officialKickId?officialKickBackend:null;
+        if(string.IsNullOrWhiteSpace(clientId)||(kick&&backend==null&&string.IsNullOrWhiteSpace(KickClientSecret.Password)))
+        {
+            PlatformStatus.Text=(kick?"Kick":"Twitch")+" sign-in is unavailable in this build. Install an official configured release or contact the maintainer.";
+            return;
+        }
         string? secret=kick&&backend==null?KickClientSecret.Password:null;
         using var cancel=new CancellationTokenSource();
         youtubeOperation=cancel;Config.IsEnabled=false;StartButton.IsEnabled=false;RenderYouTube();
@@ -75,6 +82,7 @@ public partial class MainWindow
                 importedPlatforms[identity]=row;
                 PlatformStatus.Text=account+" authorized and imported. Review and enable its destination.";
             }
+            MarkAccountDestination(importedPlatforms[identity]);
             if(platformChatAccounts.Remove(identity,out var previous)){previous.Disconnect();RemoveChatRoom(account.Platform.ToLowerInvariant()+":"+account.Id);}
             platformChatAccounts[identity]=account;
             RefreshPlatformAccounts();

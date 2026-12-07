@@ -58,6 +58,19 @@ try
     for(int y=110;y<290&&!loopChanged;y+=10)for(int x=110;x<410&&!loopChanged;x+=10)
         loopChanged=Pixel(vertical,1080,x,y,5,1920)!=Pixel(vertical,1080,x,y,6,1920);
     Check(loopChanged,"GIF did not continue animating beyond first loop.");
+    // The privacy slate is supplied as screen input zero. The camera remains an
+    // independent input and must be identical whether the screen is visible or masked.
+    var privacyLayout=defaults.Horizontal with {Layers=new LayoutLayer[]{defaults.Horizontal.Layers[0],defaults.Horizontal.Layers[1] with {X=1200,Y=700,Width=480,Height=270,Visible=true}}};
+    string privacyGraph=SceneComposition.Build(new[]{new LayoutFeed(privacyLayout,new Dictionary<int,int>())},1);
+    string privacyOutput=Path.Combine(dir,"privacy.rgb"),normalOutput=Path.Combine(dir,"normal.rgb");
+    foreach(var sample in new[]{(Color:"0x14252D",File:privacyOutput),(Color:"red",File:normalOutput)})
+        await Run("-hide_banner","-loglevel","error","-f","lavfi","-i",$"color={sample.Color}:s=640x360:r=5","-f","lavfi","-i","testsrc2=s=640x360:r=5",
+            "-filter_complex_threads","2","-filter_complex",privacyGraph,"-map","[out0]","-frames:v","1","-pix_fmt","rgb24","-threads","1","-f","rawvideo",sample.File);
+    var masked=File.ReadAllBytes(privacyOutput);var normal=File.ReadAllBytes(normalOutput);
+    Check(Pixel(masked,1920,600,400)!=Pixel(normal,1920,600,400),"Privacy input did not replace shared app pixels.");
+    for(int y=704;y<966;y+=13)for(int x=1204;x<1676;x+=13)
+        Check(Pixel(masked,1920,x,y)==Pixel(normal,1920,x,y),"Privacy mask altered independent camera layer.");
+    Console.WriteLine("App privacy and camera layer independence passed.");
     var hidden=h with {Layers=h.Layers.Select((l,i)=>l with {Visible=false}).ToArray()};
     string hiddenGraph=SceneComposition.Build(new[]{new LayoutFeed(hidden,new Dictionary<int,int>())});
     string hiddenOutput=Path.Combine(dir,"hidden.rgb");

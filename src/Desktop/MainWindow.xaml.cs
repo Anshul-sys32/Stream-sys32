@@ -25,6 +25,8 @@ public partial class MainWindow : Window
         public required CheckBox Enabled { get; init; }
         public required TabItem DetailPage { get; init; }
         public required TabItem KeyPage { get; init; }
+        public required Button Manage {get;init;}
+        public required Button Remove {get;init;}
     }
     private readonly List<DestinationRow> rows = new();
     private StreamingSession? session;
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LoadTheme();
         LoadShortcutSettings();
         LoadOfficialPlatformOAuth();
         InitLiveControls();
@@ -45,7 +48,7 @@ public partial class MainWindow : Window
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
         LoadAdapters();
-        AddRow("YouTube — Main", "rtmps://a.rtmps.youtube.com/live2");
+        RefreshDestinationEmpty();
         NetworkChanged(this, null);
         Config.SelectionChanged += (_,e) => { if (ReferenceEquals(e.OriginalSource,Config)) RefreshWorkflow(); };
         Config.IsEnabledChanged += (_,_) => RefreshWorkflow();
@@ -70,6 +73,16 @@ public partial class MainWindow : Window
     {
         workflowParents.Push(Config.SelectedIndex);
         Config.SelectedIndex=page;
+    }
+    private void OpenAccountsFromSetup(object sender,RoutedEventArgs e)
+    {
+        if(!Config.IsEnabled||session!=null)return;
+        NavigateCard(5);
+        NavigateCard(6);
+    }
+    private void RefreshDestinationEmpty()
+    {
+        if(DestinationEmpty!=null)DestinationEmpty.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
     }
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
@@ -126,17 +139,19 @@ public partial class MainWindow : Window
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
         WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
+        if(WorkflowProgress!=null){WorkflowProgress.Value=monitoring?6:page==13?1:page>=0&&page<5?page+1:0;WorkflowProgress.Visibility=monitoring||page==13||page<5?Visibility.Visible:Visibility.Collapsed;}
         WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13)?Visibility.Visible:Visibility.Collapsed;
-        WorkflowNext.IsEnabled=!busy;
+        WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
+        WorkflowNext.Content=page switch {13=>"Choose inputs  ›",1=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -149,7 +164,7 @@ public partial class MainWindow : Window
         RouteHelp.Text = NetworkMode.SelectedIndex switch {
             0 => "The phone receives one encoded feed per layout and publishes independently on cellular.",
             3 => "Compatibility mode: PC publishes; phone forwards each connection through cellular.",
-            1 => "Enter a current public IPv4 address for every ingest host. No default-route DNS or IPv6 fallback is performed.",
+            1 => "Choose a separate network for streaming. Ingest hostnames are resolved through that adapter only; no fallback to the gaming route.",
             _ => "Unprotected: streaming may use your gaming network. Use only if this is intentional."
         };
         foreach (var row in rows) row.RemoteIpPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -243,11 +258,13 @@ public partial class MainWindow : Window
     {
         var panel = new StackPanel();
         var card = new Border { Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
-            Background = (System.Windows.Media.Brush)FindResource("FieldBrush"), BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(1) };
+            BorderThickness = new Thickness(1) };
+        card.SetResourceReference(Border.BackgroundProperty,"FieldBrush");card.SetResourceReference(Border.BorderBrushProperty,"BorderBrush");
         var header = new DockPanel();
         var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(8,0,0,0) };
+        StudioIcon.SetData(remove,System.Windows.Media.Geometry.Parse("M5,5 L19,19 M19,5 L5,19"));
         DockPanel.SetDock(remove,Dock.Right); header.Children.Add(remove);
-        var enabled = new CheckBox { Content="Enabled", IsChecked=true };
+        var enabled = new CheckBox { Content="Include in stream", IsChecked=false };
         header.Children.Add(enabled); panel.Children.Add(header);
         TextBox Field(string caption, string value) {
             panel.Children.Add(new TextBlock { Text=caption });
@@ -293,14 +310,15 @@ public partial class MainWindow : Window
             Log(removed ? "Saved stream key removed." : "No saved stream key found.");
         });
         var vaultPanel=new StackPanel(); vaultPanel.Children.Add(vaultActions);
-        vaultPanel.Children.Add(new TextBlock { Text="Windows-only · same account name and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush") });
+        var vaultHint=new TextBlock { Text="Windows-only · same account name and server required · never exported." };vaultHint.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");vaultPanel.Children.Add(vaultHint);
         var vaultButton=new Button { Content="Saved stream key", Style=(Style)FindResource("NavigationCard") };
+        StudioIcon.SetData(vaultButton,System.Windows.Media.Geometry.Parse("M7,3 A5,5 0 1 0 7,13 A5,5 0 1 0 7,3 M11,12 L21,22 M16,17 L19,14 M19,20 L22,17"));
         panel.Children.Add(vaultButton);
-        panel.Children.Add(new TextBlock { Text="Feed layout", Margin=new Thickness(0,10,0,0) });
+
         var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
         panel.Children.Add(format);
         var ipPanel = new StackPanel();
-        ipPanel.Children.Add(new TextBlock { Text="Remote IPv4 (required for dedicated network)" });
+        ipPanel.Children.Add(new TextBlock { Text="Optional ingest IPv4 override (advanced)" });
         var ip = new TextBox();
         ipPanel.Children.Add(ip);
         panel.Children.Add(ipPanel);
@@ -311,9 +329,18 @@ public partial class MainWindow : Window
             panel.Children.RemoveAt(1);
             details.Children.Add(child);
         }
-        var summary=new Button { Style=(Style)FindResource("NavigationCard") };
-        summary.SetBinding(ContentControl.ContentProperty,new System.Windows.Data.Binding("Text"){Source=label});
-        panel.Children.Add(summary);
+        var summary=new Button { Content="Manage", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0) };
+        StudioIcon.SetData(summary,System.Windows.Media.Geometry.Parse("M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8 M12,2 L14,5 17,5 20,8 19,11 22,12 19,14 20,17 17,20 14,19 12,22 10,19 7,20 4,17 5,14 2,12 5,10 4,7 7,4 10,5 Z"));
+        var title=new TextBlock {FontSize=17,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center};
+        title.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
+        var titleRow=new DockPanel();DockPanel.SetDock(summary,Dock.Right);titleRow.Children.Add(summary);titleRow.Children.Add(title);
+        panel.Children.Insert(0,titleRow);
+        details.Children.Remove(format);
+        panel.Children.Add(new TextBlock{Text="Video format",Margin=new Thickness(0,8,0,0)});
+        panel.Children.Add(format);
+        var readiness=new TextBlock();readiness.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
+        void UpdateReadiness(){readiness.Text=key.Password.Length==0?"Not connected · manage this destination":"Ready to select · stream credentials available";}
+        key.PasswordChanged+=(_,_)=>UpdateReadiness();UpdateReadiness();panel.Children.Add(readiness);
         // Dynamic destination pages are kept alive to preserve edit state and secrets.
         var detailPage=new TabItem { Header="Destination details" };
         var detailScroll=new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Auto, Content=details };
@@ -322,11 +349,16 @@ public partial class MainWindow : Window
         Config.Items.Add(detailPage); Config.Items.Add(keyPage);
         summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
         vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
-        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); };
-        rows.Add(row);
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage, Manage=summary, Remove=remove };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); RefreshDestinationEmpty(); };
+        rows.Add(row); RefreshDestinationEmpty();
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void MarkAccountDestination(DestinationRow row)
+    {
+        // Browser-authorized feeds are selected in setup, not edited as raw credentials.
+        row.Manage.Visibility=Visibility.Collapsed;
     }
     private void ExportProfile(object sender, RoutedEventArgs e)
     {
@@ -355,7 +387,7 @@ public partial class MainWindow : Window
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
             foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; Config.Items.Remove(old.DetailPage); Config.Items.Remove(old.KeyPage); }
-            rows.Clear(); Destinations.Children.Clear();
+            rows.Clear(); Destinations.Children.Clear(); RefreshDestinationEmpty(); RefreshPlatformAccounts();
             foreach(var output in profile.Outputs)
             {
                 AddRow(output.Label,output.Server); var row=rows[^1]; row.Format.SelectedIndex=output.Vertical?1:0; row.Enabled.IsChecked=output.Enabled;
@@ -469,8 +501,8 @@ public partial class MainWindow : Window
                 if (key.Length==0 || key.Length>512 || key.Any(c => c < 32 || c > 126)) throw new ArgumentException("Each output requires a stream key.");
                 if (!keys.Add((uri.IdnHost.ToLowerInvariant(),key))) throw new ArgumentException("Duplicate stream key for the same host.");
                 IPAddress? remote = null;
-                if (mode == RouteMode.Interface && (!IPAddress.TryParse(row.RemoteIp.Text.Trim(), out remote) || !IsPublicV4(remote)))
-                    throw new ArgumentException("Every protected direct output needs an explicit public IPv4 address.");
+                if (mode == RouteMode.Interface && !string.IsNullOrWhiteSpace(row.RemoteIp.Text) && (!IPAddress.TryParse(row.RemoteIp.Text.Trim(), out remote) || !IsPublicV4(remote)))
+                    throw new ArgumentException("The optional ingest address must be a public IPv4 address. Leave it blank for automatic resolution.");
                 targets.Add(new Target(label,uri,key,row.Format.SelectedIndex==1,remote));
             }
             if (targets.Count > 16) throw new ArgumentException("Experimental build supports at most 16 outputs per session.");
@@ -487,6 +519,7 @@ public partial class MainWindow : Window
             {
                 if (game is null || adapter is null || game.Index==adapter.Index)
                     throw new ArgumentException("Select distinct gaming and streaming adapters.");
+                if(!GameProtection.Read(adapter).Up)throw new ArgumentException("The selected streaming adapter is disconnected. Reconnect it or refresh the network list.");
                 if (!GameProtection.IsSampleDefaultRoute(game))
                     throw new ArgumentException("The OS default route does not point to the selected gaming adapter for all available IP families. Correct Windows network metrics/routing before streaming.");
             }
@@ -501,14 +534,18 @@ public partial class MainWindow : Window
                     return;
                 }
             }
-            if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            if (targets.Count>0 && MessageBox.Show(this,mode == RouteMode.AndroidFanout
-                ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
-                : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
-                "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            var display=CaptureDisplay.SelectedItem as DisplayCapture;
+            var approvedApps=appCaptureSelected?SelectedAppWindows():null;
+            if(approvedApps!=null&&(approvedApps.Count==0||!approvedApps.Any(AppWindowCapture.StillExists)))throw new ArgumentException("Select at least one available app window in Inputs. Refresh the app list if needed.");
+            var display=approvedApps==null?CaptureDisplay.SelectedItem as DisplayCapture:null;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
-            if (MessageBox.Show(this,display==null?"Stream-sys32 captures the entire desktop, including all displays and visible private windows. Continue?":"Stream-sys32 captures "+display+". Close sensitive windows and verify the outgoing preview before going live. Continue?","Start desktop capture",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            var consent=approvedApps!=null?$"Only {approvedApps.Count} approved window(s) will be captured while in the foreground. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
+            if(targets.Count>0)
+            {
+                consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
+                if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
+                consent+=" Verify the selected channels and their streaming eligibility.";
+            }
+            if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
@@ -569,7 +606,7 @@ public partial class MainWindow : Window
                     Log("Layout camera layer omitted: optional camera is not enabled or available.");
             }
             pendingBreakImage=PrepareBreakImage();
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps);
             bool autoAdapt=AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
