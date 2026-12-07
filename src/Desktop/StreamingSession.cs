@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -25,6 +25,10 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    public bool AdaptiveChangeReady
+    {
+        get {lock(qualityGate)return Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
+    }
     public string HealthSummary()
     {
         var now=Environment.TickCount64;
@@ -38,7 +42,7 @@ internal sealed class StreamingSession
             lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries · "+(m.PeerAckAgeMilliseconds<0?"peer ACK unavailable":$"peer ACK {m.PeerAckAgeMilliseconds/1000.0:F1}s ago"));
         }
         if(lines.Count==0)return "Recovery telemetry: waiting for phone relay.";
-        lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; not changed live).");
+        lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; changes require an eligible capture restart).");
         lines.Add("Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
     }
@@ -54,7 +58,8 @@ internal sealed class StreamingSession
             var now=Environment.TickCount64;
             if(now-qualityTick<1000)return;
             qualityTick=now;
-            Volatile.Write(ref recommended,quality.Observe(health.Values.Where(x=>now-x.Seen<=4000).Select(x=>x.Report).ToArray()));
+            var reports=health.Values.Where(x=>now-x.Seen<=3000).Select(x=>x.Report).ToArray();
+            Volatile.Write(ref recommended,quality.Observe(reports.Length==targets.Count?reports:Array.Empty<RelayMetrics>()));
         }
     }
     private volatile int breakPort;
@@ -94,7 +99,7 @@ internal sealed class StreamingSession
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
-        quality=new RecoveryQualityAdvisor(config.Bitrate);recommended=config.Bitrate;
+        quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
         Preview=new StreamPreview(config.Ffmpeg);
         Completion = Task.Run(RunAsync);
     }
