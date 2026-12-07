@@ -4,7 +4,9 @@ import java.math.BigInteger
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.KeyPairGenerator
-import java.security.KeyStore
+import java.security.Principal
+import java.security.PrivateKey
+import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -43,19 +45,38 @@ internal class RelayIdentity private constructor(
             val cert = JcaX509CertificateConverter().getCertificate(
                 builder.build(JcaContentSignerBuilder("SHA256withRSA").build(keys.private)))
             cert.verify(keys.public)
-            val password = CharArray(32) { ('a'.code + random.nextInt(26)).toChar() }
-            try {
-                val store = KeyStore.getInstance("PKCS12").apply {
-                    load(null, null)
-                    setKeyEntry("relay", keys.private, password, arrayOf(cert))
-                }
-                val manager = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
-                    init(store, password)
-                }
-                return RelayIdentity(SSLContext.getInstance("TLS").apply {
-                    init(manager.keyManagers, null, random)
-                }, cert)
-            } finally { password.fill('\u0000') }
+            // Avoid OEM-dependent PKCS12 import and KeyManagerFactory alias selection.
+            // This key is used only by the local relay server and never persisted.
+            val manager = RelayServerKeyManager(keys.private, cert)
+            return RelayIdentity(SSLContext.getInstance("TLS").apply {
+                init(arrayOf<KeyManager>(manager), null, random)
+            }, cert)
+        }
+
+        fun protocols(supported: Array<String>): Array<String> =
+            supported.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray().also {
+                require(it.isNotEmpty()) { "TLS 1.2 or 1.3 required" }
+            }
+
+        fun configureServer(listener: SSLServerSocket) {
+            listener.useClientMode = false
+            listener.needClientAuth = false
+            listener.enabledProtocols = protocols(listener.supportedProtocols)
+        }
+
+        fun describeFailure(ex: Throwable): String {
+            // Never log free-form exception messages (may contain peer data or credentials).
+            val causes = generateSequence(ex) { it.cause }.take(5).toList()
+            val kind = when {
+                causes.any { it is java.net.SocketTimeoutException } -> "timeout"
+                causes.any { it is java.security.cert.CertificateExpiredException || it is java.security.cert.CertificateNotYetValidException } -> "certificate clock"
+                causes.any { it is java.security.cert.CertificateException } -> "certificate rejected"
+                causes.any { it is SSLProtocolException } -> "TLS protocol negotiation"
+                causes.any { it is SSLHandshakeException } -> "TLS negotiation or peer rejection"
+                causes.any { it is java.io.EOFException || it is java.net.SocketException } -> "connection closed"
+                else -> "local TLS error"
+            }
+            return "$kind (" + causes.joinToString(" / ") { it.javaClass.simpleName } + ")"
         }
 
         fun pinnedClient(pin: ByteArray): SSLContext {
@@ -75,11 +96,12 @@ internal class RelayIdentity private constructor(
     }
 
     /** Uses the production TLS identity, not a mock or a permissive trust manager. */
-    fun verifyLocalTls(pin: ByteArray = digest(certificate)) {
+    fun verifyLocalTls(pin: ByteArray = digest(certificate), protocol: String? = null) {
         val loopback = InetAddress.getByName("127.0.0.1")
         val clientContext = pinnedClient(pin)
         (context.serverSocketFactory.createServerSocket() as SSLServerSocket).use { listener ->
-            listener.enabledProtocols = arrayOf("TLSv1.2")
+            configureServer(listener)
+            if (protocol != null) listener.enabledProtocols = arrayOf(protocol)
             listener.soTimeout = 5000
             listener.bind(InetSocketAddress(loopback, 0))
             val server = FutureTask {
@@ -93,7 +115,7 @@ internal class RelayIdentity private constructor(
             val thread = Thread(server, "Relay TLS self-test").apply { isDaemon = true; start() }
             try {
                 (clientContext.socketFactory.createSocket() as SSLSocket).use { client ->
-                    client.enabledProtocols = arrayOf("TLSv1.2")
+                    client.enabledProtocols = protocol?.let { arrayOf(it) } ?: protocols(client.supportedProtocols)
                     client.soTimeout = 5000
                     client.connect(InetSocketAddress(loopback, listener.localPort), 5000)
                     client.startHandshake()
@@ -107,4 +129,22 @@ internal class RelayIdentity private constructor(
             }
         }
     }
+}
+
+// A single in-memory RSA server identity, independent of the device key-store provider.
+// TLS authenticates the server certificate; clients still prove the relay token.
+internal class RelayServerKeyManager(private val key: PrivateKey, private val cert: X509Certificate) : X509ExtendedKeyManager() {
+    private val alias = "relay"
+    private fun supports(keyType: String?) = keyType == "RSA" || keyType?.startsWith("RSA_") == true
+    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? =
+        if (supports(keyType)) arrayOf(alias) else null
+    override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?): String? =
+        if (supports(keyType)) alias else null
+    override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?): String? =
+        if (supports(keyType)) alias else null
+    override fun getCertificateChain(alias: String?): Array<X509Certificate>? = if (alias == this.alias) arrayOf(cert) else null
+    override fun getPrivateKey(alias: String?): PrivateKey? = if (alias == this.alias) key else null
+    override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
+    override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?): String? = null
+    override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?): String? = null
 }

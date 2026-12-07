@@ -258,7 +258,7 @@ await PairingTlsRoundTrip(false);
 Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
 
 Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");
-Check(RelayTls.Options(System.Net.IPAddress.Loopback).EnabledSslProtocols==System.Security.Authentication.SslProtocols.Tls12,"Consistent relay TLS protocol.");
+Check(RelayTls.Options(System.Net.IPAddress.Loopback).EnabledSslProtocols==(System.Security.Authentication.SslProtocols.Tls12|System.Security.Authentication.SslProtocols.Tls13),"Consistent secure relay TLS protocol negotiation.");
 
 Check(YouTubeOAuth.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")=="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","OAuth RFC 7636 S256 test vector.");
 var oauthCallback=YouTubeOAuth.ParseCallback("/?state=test&code=abc%2Bdef","test");

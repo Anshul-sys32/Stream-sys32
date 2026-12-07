@@ -11,6 +11,8 @@ class RelayIdentityTest {
         val identity = RelayIdentity.create(InetAddress.getByName("192.168.43.1"))
         assertEquals(64, identity.fingerprint.length)
         identity.verifyLocalTls()
+        identity.verifyLocalTls(protocol = "TLSv1.2")
+        if ("TLSv1.3" in identity.context.supportedSSLParameters.protocols) identity.verifyLocalTls(protocol = "TLSv1.3")
     }
 
     @Test fun freshIdentityAndWrongPinRejected() {

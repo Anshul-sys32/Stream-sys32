@@ -1,0 +1,5 @@
+# Relay TLS compatibility hotfix (v0.4.1)
+
+The Android relay now supplies a single ephemeral software RSA key directly through X509ExtendedKeyManager instead of depending on device-specific PKCS12/KeyManagerFactory alias selection. Both Android and Windows negotiate TLS 1.2 or TLS 1.3; no plaintext, TLS 1.0/1.1, unpinned certificate fallback or changes to relay tokens. TLS 1.2 remains available on compatible older devices. The local Android self-test exercises the actual server identity; unit and emulator tests explicitly exercise TLS 1.2 and TLS 1.3 where supported and reject incorrect pins. The QR client distinguishes a stale certificate fingerprint, clock validity failure and negotiation error. Relay diagnostics classify the exception type without logging credentials or peer-supplied text.
+
+Existing release tests cover JVM, Android emulator and .NET local handshakes, not the user's physical handset or Windows-to-Android hotspot. The user's exact failure stage has not been confirmed. After updating both apps, restart relay and obtain a fresh pairing QR or manual credentials; a relay restart deliberately invalidates the old pin/token.

@@ -130,7 +130,7 @@ public partial class MainWindow
                 panel.Children.Add(cancel);
                 var dialog = new Window { Owner=this, Title="Stream-sys32 · QR pairing", Content=new ScrollViewer { Content=panel, VerticalScrollBarVisibility=ScrollBarVisibility.Auto },
                     Width=450, SizeToContent=SizeToContent.Height, MaxHeight=SystemParameters.WorkArea.Height, ResizeMode=ResizeMode.NoResize,
-                    WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=(Brush)FindResource("CanvasBrush"), Foreground=Brushes.White,
+                    WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=(Brush)FindResource("CanvasBrush"), Foreground=(Brush)FindResource("InkBrush"),
                     ShowInTaskbar=false };
                 bool closed=false;
                 (string Address,string Fingerprint,string Token)? result=null;

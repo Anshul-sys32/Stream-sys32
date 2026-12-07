@@ -9,7 +9,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
-internal class PairingTransferException(val stage: String) : java.io.IOException("Pairing transfer failed at $stage")
+internal class PairingTransferException(val stage: String, val diagnostic: String? = null) : java.io.IOException("Pairing transfer failed at $stage")
 
 internal data class PairingRequest(val host: String, val port: Int, val pin: String, val challenge: String) {
     companion object {
@@ -36,14 +36,16 @@ internal data class PairingRequest(val host: String, val port: Int, val pin: Str
         require(RelayConfig.privateIpv4(local) && local != host && lines[0] == "$local:9443")
         require(Regex("[0-9a-fA-F]{64}").matches(lines[1]) && Regex("[A-Za-z0-9_=-]{40,64}").matches(lines[2]))
         val expected = pin.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        var pinMismatch = false
+        var clockMismatch = false
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
                 throw java.security.cert.CertificateException("Client authentication not supported")
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
                 if (chain.isEmpty() || !MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(chain[0].encoded)))
-                    throw java.security.cert.CertificateException("Pairing certificate mismatch")
-                chain[0].checkValidity()
+                    { pinMismatch = true; throw java.security.cert.CertificateException("Pairing certificate mismatch") }
+                try { chain[0].checkValidity() } catch (ex: java.security.cert.CertificateException) { clockMismatch = true; throw ex }
             }
         }
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
@@ -51,9 +53,11 @@ internal data class PairingRequest(val host: String, val port: Int, val pin: Str
         try { socket.connect(InetSocketAddress(host, port), 8000) } catch (_: Exception) { throw PairingTransferException("connect") }
         socket.soTimeout = 8000
         (tls.socketFactory.createSocket(socket, host, port, true) as SSLSocket).use { secure ->
-            secure.enabledProtocols = secure.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+            secure.enabledProtocols = RelayIdentity.protocols(secure.supportedProtocols)
             secure.soTimeout = 8000
-            try { secure.startHandshake() } catch (_: Exception) { throw PairingTransferException("tls") }
+            try { secure.startHandshake() } catch (ex: Exception) {
+                throw PairingTransferException(if (pinMismatch) "pin" else if (clockMismatch) "clock" else "tls", RelayIdentity.describeFailure(ex))
+            }
             val bytes = ("stream-sys32/pair-response/1\n$challenge\n$pairing").toByteArray(Charsets.US_ASCII)
             require(bytes.size <= 512)
             val out = DataOutputStream(secure.outputStream)

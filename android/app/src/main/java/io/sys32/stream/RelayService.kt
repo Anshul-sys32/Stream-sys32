@@ -115,9 +115,7 @@ class RelayService : Service() {
                 value.verifyLocalTls()
                 value
             } catch (ex: Exception) {
-                val types = generateSequence<Throwable>(ex) { it.cause }.take(4)
-                    .joinToString(" / ") { it.javaClass.simpleName }
-                tlsDiagnostic = "TLS $tlsStage: $types"
+                tlsDiagnostic = "TLS $tlsStage: " + RelayIdentity.describeFailure(ex)
                 android.util.Log.w("StreamSys32TLS", tlsDiagnostic)
                 stopReason = "Stopped: relay TLS self-test failed"
                 state = stopReason!!
@@ -129,7 +127,7 @@ class RelayService : Service() {
             val token = android.util.Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) },
                 android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
             val listener = context.serverSocketFactory.createServerSocket() as SSLServerSocket
-            listener.enabledProtocols = arrayOf("TLSv1.2")
+            RelayIdentity.configureServer(listener)
             listener.bind(InetSocketAddress(local, PORT))
             synchronized(lifecycleLock) {
                 if (!running) { listener.close(); return }
@@ -178,9 +176,9 @@ class RelayService : Service() {
             client.soTimeout = 10000
             try {
                 client.startHandshake()
-                tlsDiagnostic = ""
+                tlsDiagnostic = "Secure connection: " + client.session.protocol
             } catch (ex: Exception) {
-                tlsDiagnostic = "PC TLS handshake failed (" + ex.javaClass.simpleName + "). Update both apps and retry pairing."
+                tlsDiagnostic = "PC TLS handshake: " + RelayIdentity.describeFailure(ex) + ". Verify fresh pairing details."
                 return
             }
             val input = client.inputStream

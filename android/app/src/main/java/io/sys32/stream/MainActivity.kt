@@ -696,7 +696,9 @@ class MainActivity : Activity() {
                         else when ((transfer.exceptionOrNull() as? PairingTransferException)?.stage) {
                             "local" -> "Phone relay address unavailable. Restart relay with the hotspot IPv4 address."
                             "connect" -> "Cannot reach PC at ${request.host}:${request.port}. Check the PC Wi-Fi adapter and Windows private-network firewall, or use manual pairing."
-                            "tls" -> "PC certificate verification failed. Scan a fresh QR and check both device clocks."
+                            "pin" -> "PC certificate fingerprint mismatch. Close the PC QR and scan a new one. Do not bypass verification."
+                            "clock" -> "PC pairing certificate is outside its validity period. Enable automatic date and time on both devices, then scan again."
+                            "tls" -> "PC TLS negotiation failed: " + ((transfer.exceptionOrNull() as? PairingTransferException)?.diagnostic ?: "unknown TLS error") + ". Try a fresh QR or manual pairing."
                             "response" -> "PC rejected or did not acknowledge pairing. Open a fresh QR; verify both apps use the same hotspot."
                             else -> "Pairing stopped or expired. Start the relay and scan a fresh QR."
                         },
