@@ -115,14 +115,16 @@ public partial class MainWindow : Window
         if (!Config.IsEnabled) return;
         int page=Config.SelectedIndex;
         if(workflowParents.Count>0) { Config.SelectedIndex=workflowParents.Pop(); RefreshWorkflow(); return; }
-        Config.SelectedIndex=page switch { 13=>0, 1=>routeBack, >1 and <5=>page-1, _=>0 };
+        Config.SelectedIndex=page switch { 13=>0, 1=>routeBack, 33=>1, 2=>33, >2 and <5=>page-1, _=>0 };
     }
     private void WorkflowNextClick(object sender, RoutedEventArgs e)
     {
         if (!Config.IsEnabled || workflowParents.Count>0) return;
         int page=Config.SelectedIndex;
         if(page==13) Config.SelectedIndex=1;
-        else if(page is >=1 and <4) Config.SelectedIndex++;
+        else if(page==1&&(!appCaptureSelected||SelectedAppWindows().Count>0)) {Config.SelectedIndex=33;LoadPlaybackOutputs();}
+        else if(page==33) Config.SelectedIndex=2;
+        else if(page is >=2 and <4) Config.SelectedIndex++;
     }
     private void ShowWorkflowMonitor()
     {
@@ -137,20 +139,22 @@ public partial class MainWindow : Window
     {
         if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
-        string[] stages={"Setup","Inputs","Destinations","Scenes","Go live"};
+        string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
         bool youtubeDestinationPage=page is 17 or 41;
-        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":youtubeDestinationPage?"3 / 6 · DESTINATIONS":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
-        if(WorkflowProgress!=null){WorkflowProgress.Value=monitoring?6:page==13?1:youtubeDestinationPage?3:page>=0&&page<5?page+1:0;WorkflowProgress.Visibility=monitoring||page==13||youtubeDestinationPage||page<5?Visibility.Visible:Visibility.Collapsed;}
-        WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13)?Visibility.Visible:Visibility.Collapsed;
+        int step=monitoring?7:page==13?1:page==33?3:youtubeDestinationPage?4:page is 0 or 1?page+1:page is >=2 and <5?page+2:0;
+        string stage=monitoring?"MONITORING & CONTROLS":page==13?"CONNECTION SETUP":page==33?"AUDIO & CAMERA":youtubeDestinationPage?"DESTINATIONS":page is >=0 and <5?stages[page].ToUpperInvariant():((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant();
+        WorkflowStage.Text=step>0?$"{step} / 7 · {stage}":stage;
+        if(WorkflowProgress!=null){WorkflowProgress.Value=step;WorkflowProgress.Visibility=step>0?Visibility.Visible:Visibility.Collapsed;}
+        WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
-        WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13)?Visibility.Visible:Visibility.Collapsed;
+        WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
-        WorkflowNext.Content=page switch {13=>"Choose inputs  ›",1=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
+        WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
@@ -572,11 +576,11 @@ public partial class MainWindow : Window
             {
                 string? cameraError=null;
                 if(cameraDevice.Length==0||cameraDevice.Length>256||cameraDevice.Any(char.IsControl))
-                    cameraError="Select a valid camera device in Scenes.";
+                    cameraError="Select a valid camera device in Audio & camera.";
                 else if(background!=CameraEffect.None)
                 {
                     try {await Task.Run(()=>{if(usePhoneAI)CameraEffects.VerifiedModel(CameraEffects.ModelPath);else {using var model=new CameraEffects(CameraEffects.ModelPath);}});}
-                    catch {cameraError="Install or reimport the verified PP-HumanSeg model in Scenes.";}
+                    catch {cameraError="Install or reimport the verified PP-HumanSeg model in Audio & camera.";}
                 }
                 if(cameraError==null)
                 {

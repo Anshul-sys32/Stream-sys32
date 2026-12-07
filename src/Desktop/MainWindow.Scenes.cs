@@ -81,7 +81,9 @@ public partial class MainWindow
                     if(match.Success&&!devices.Contains(match.Groups[1].Value)&&devices.Count<64)devices.Add(match.Groups[1].Value);
                 }
             }
+            var previous=CameraDevice.Text;
             CameraChoices.ItemsSource=devices;
+            CameraChoices.SelectedItem=devices.Contains(previous)?previous:null;
             CameraStatus.Text=devices.Count==0?"No cameras detected. Enter the exact DirectShow device name or check Windows camera permissions.":"Select a camera from the list.";
         }
         catch {CameraStatus.Text="Camera detection failed. Check FFmpeg and Windows camera permissions.";}

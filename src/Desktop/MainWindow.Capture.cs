@@ -209,6 +209,7 @@ public partial class MainWindow
     {
         if(updatingAudioChoices||MicrophoneDevice==null||MicrophoneChoices.SelectedIndex<0)return;
         MicrophoneDevice.Text=MicrophoneChoices.SelectedIndex==0?"":MicrophoneChoices.SelectedItem as string??"";
+        if(PlaybackChoices!=null&&PlaybackChoices.Items.Count==0)LoadPlaybackOutputs();
     }
     private void MicrophoneDeviceChanged(object sender,TextChangedEventArgs e)
     {
