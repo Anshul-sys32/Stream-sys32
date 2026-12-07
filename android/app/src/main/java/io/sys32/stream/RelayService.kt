@@ -28,6 +28,8 @@ class RelayService : Service() {
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val workers = Executors.newCachedThreadPool()
+    private val tunnelWatchdog=Executors.newSingleThreadScheduledExecutor()
+    private val publisherPermits=Semaphore(16)
     private val active = ConcurrentHashMap.newKeySet<Socket>()
     private val cellularSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val permits = Semaphore(16)
@@ -171,6 +173,7 @@ class RelayService : Service() {
     private fun handle(client: SSLSocket, token: String, allowed: Set<String>) {
         var upstream: Socket? = null
         var counted = false
+        var publisherPermit=false
         try {
             client.soTimeout = 10000
             try {
@@ -231,8 +234,10 @@ class RelayService : Service() {
             val host = line(input).lowercase(Locale.ROOT)
             val port = line(input).toIntOrNull() ?: return
             if (host !in allowed || port !in setOf(1935, 443)) return
+            if(!publisherPermits.tryAcquire())return
+            publisherPermit=true
             val network = cell ?: throw IOException("No cellular network")
-            val candidates = network.getAllByName(host).filter(::publicAddress)
+            val candidates = network.getAllByName(host).filter(::publicAddress).take(4)
             var connected: Socket? = null
             for (ip in candidates) {
                 val candidate = network.socketFactory.createSocket()
@@ -249,27 +254,47 @@ class RelayService : Service() {
             }
             upstream = connected ?: throw IOException("Cellular connection failed")
             client.outputStream.write("OK\n".toByteArray(Charsets.US_ASCII)); client.outputStream.flush()
-            client.soTimeout = 0; upstream.soTimeout = 0
+            client.soTimeout = 15000; upstream.soTimeout = 0
+            upstream.sendBufferSize=256*1024
             count.incrementAndGet(); counted = true
             val remote = upstream
+            val writingUp=AtomicLong()
+            val writingDown=AtomicLong()
+            fun now()=System.nanoTime()/1_000_000
+            fun closeTunnel(){runCatching { remote.close() };runCatching { client.close() }}
+            val guard=tunnelWatchdog.scheduleAtFixedRate({
+                val time=now();val up=writingUp.get();val down=writingDown.get()
+                if((up!=0L&&time-up>=3500)||(down!=0L&&time-down>=3500))closeTunnel()
+            },250,250,TimeUnit.MILLISECONDS)
             val reply = workers.submit {
-                try { remote.inputStream.copyTo(client.outputStream, 32768) }
-                catch (_: IOException) {} finally { runCatching { client.close() }; runCatching { remote.close() } }
+                try {
+                    val buffer=ByteArray(32768)
+                    val remoteInput=remote.inputStream;val output=client.outputStream
+                    while(running&&cell==network){
+                        val n=remoteInput.read(buffer);if(n<0)break
+                        writingDown.set(now())
+                        try{output.write(buffer,0,n);output.flush()}finally{writingDown.set(0)}
+                    }
+                } catch (_: IOException) {} finally { closeTunnel() }
             }
             try {
                 val buffer = ByteArray(32768)
+                val output=remote.outputStream
                 while (running && cell == network) {
                     val n = input.read(buffer)
                     if (n < 0) break
-                    remote.outputStream.write(buffer, 0, n); uploaded.addAndGet(n.toLong())
+                    writingUp.set(now())
+                    try { output.write(buffer, 0, n); uploaded.addAndGet(n.toLong()) }
+                    finally { writingUp.set(0) }
                 }
-            } finally { runCatching { remote.close() }; reply.cancel(true) }
+            } finally { guard.cancel(false);closeTunnel();reply.cancel(true) }
         } catch (_: Exception) {
             // Never log pairing secrets, URLs or stream keys.
         } finally {
             upstream?.let { active.remove(it); cellularSockets.remove(it); runCatching { it.close() } }
             active.remove(client); runCatching { client.close() }
             if (counted) count.decrementAndGet()
+            if(publisherPermit)publisherPermits.release()
             permits.release()
         }
     }
@@ -291,10 +316,11 @@ class RelayService : Service() {
         fun send(message: String) = synchronized(lock) {
             runCatching { client.outputStream.write((message+"\n").toByteArray(Charsets.US_ASCII)); client.outputStream.flush() }
         }
-        send("OK")
-        client.soTimeout = 15000
+        if(!publisherPermits.tryAcquire(n))throw IOException("Publisher limit")
         count.incrementAndGet()
         try {
+            send("OK")
+            client.soTimeout = 15000
             FlvFanout(targets, { target ->
                 val network = cell ?: throw IOException("No cellular network")
                 openCellular(network,target.host,target.port)
@@ -302,10 +328,10 @@ class RelayService : Service() {
                 { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
                 { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
                 { runCatching { client.close() } }).run(input)
-        } finally { count.decrementAndGet() }
+        } finally { count.decrementAndGet();publisherPermits.release(n) }
     }
     private fun openCellular(network: Network, host: String, port: Int): Socket {
-        for (ip in network.getAllByName(host).filter(::publicAddress)) {
+        for (ip in network.getAllByName(host).filter(::publicAddress).take(4)) {
             val socket = network.socketFactory.createSocket()
             try {
                 synchronized(lifecycleLock) {
@@ -329,6 +355,7 @@ class RelayService : Service() {
         if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {
             getSystemService(PowerManager::class.java).removeThermalStatusListener(it)
         }
+        tunnelWatchdog.shutdownNow()
         workers.shutdownNow()
         wake?.let { if (it.isHeld) it.release() }
         aiStatus = "Camera AI: idle"
