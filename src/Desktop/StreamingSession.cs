@@ -109,9 +109,7 @@ internal sealed class StreamingSession
         public readonly bool Record;
         public readonly bool Reconnect;
         public readonly object Gate = new();
-        public bool Accepting = true, NeedsKeyframe = true;
         public volatile bool InputEnded;
-        public uint Origin;
         public bool PhoneRecovery;
         public RecoveryMediaQueue? Recovery;
         public Sink(string label, bool record, CancellationToken token, bool reconnect = false) {
@@ -286,20 +284,8 @@ internal sealed class StreamingSession
                     if(ReferenceEquals(feed,previewFeed))Preview.Offer(flv,packet);
                     foreach (var sink in feed.Sinks)
                     {
-                        if(sink.PhoneRecovery){lock(sink.Gate)sink.Recovery?.Offer(flv,packet);continue;}
-                        if (!sink.Reconnect) { OfferBytes(sink, packet.Raw); continue; }
-                        lock (sink.Gate)
-                        {
-                            if (!sink.Accepting || sink.Cancel.IsCancellationRequested) continue;
-                            if (sink.NeedsKeyframe)
-                            {
-                                if (!packet.IsKeyframe || flv.VideoConfig is null) continue;
-                                sink.Origin = packet.Timestamp;
-                                sink.NeedsKeyframe = false;
-                                foreach (var bytes in flv.Bootstrap(packet)) OfferBytes(sink, bytes);
-                            }
-                            else OfferBytes(sink, packet.AtTimestamp(packet.Timestamp >= sink.Origin ? packet.Timestamp-sink.Origin : 0));
-                        }
+                        if(sink.PhoneRecovery||sink.Reconnect){lock(sink.Gate)sink.Recovery?.Offer(flv,packet);continue;}
+                        OfferBytes(sink,packet.Raw);
                     }
                 }
             }
@@ -373,52 +359,67 @@ internal sealed class StreamingSession
     }
     private async Task PublishAsync(Target target, Sink sink)
     {
-        var ct = sink.Cancel.Token;
+        var ct=sink.Cancel.Token;
+        int retries=0;
+        bool persistent=route.Mode==RouteMode.Android;
         try
         {
-            for (int attempt = 0; attempt <= PublisherRetry.MaxRetries && !ct.IsCancellationRequested; attempt++)
+            while(!ct.IsCancellationRequested&&!sink.InputEnded)
             {
+                await using var recovery=new RecoveryMediaQueue(ct);
+                lock(sink.Gate)sink.Recovery=recovery;
+                var began=Environment.TickCount64;
                 try
                 {
-                    if (attempt > 0)
-                    {
-                        await Task.Delay(PublisherRetry.Delay(attempt), ct);
-                        lock (sink.Gate)
-                        {
-                            if (sink.InputEnded) break;
-                            sink.Accepting = true;
-                        }
-                    }
-                    await using var tunnel = new NetworkTunnel(route, target, ct);
-                    string app = target.Server.AbsolutePath.Trim('/');
-                    string tcUrl = target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/');
-                    var args = new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0:v:0","-map","0:a:0?","-c","copy",
-                        "-f","flv","-rtmp_app",app,"-rtmp_tcurl",tcUrl,"-rtmp_playpath",target.Key,
-                        $"rtmp://127.0.0.1:{tunnel.Port}/local/stream"};
-                    status(target.Label + (attempt == 0 ? ": starting publisher." : ": waiting for next keyframe."));
-                    await PumpAsync(args, sink, tunnel.Completion);
-                    if (sink.InputEnded || ct.IsCancellationRequested) break;
-                    throw new IOException("Publisher ended unexpectedly.");
+                    await using var tunnel=new NetworkTunnel(route,target,recovery.Token);
+                    string app=target.Server.AbsolutePath.Trim('/');
+                    string tcUrl=target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/');
+                    var args=new[]{"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0:v:0","-map","0:a:0?","-c","copy",
+                        "-f","flv","-rtmp_app",app,"-rtmp_tcurl",tcUrl,"-rtmp_playpath",target.Key,$"rtmp://127.0.0.1:{tunnel.Port}/local/stream"};
+                    status(target.Label+": waiting for fresh keyframe.");
+                    await PumpRecoveryAsync(args,recovery,tunnel.Completion);
+                    if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Publisher ended.");
                 }
-                catch when (ct.IsCancellationRequested) { break; }
+                catch when(ct.IsCancellationRequested||sink.InputEnded){break;}
                 catch
                 {
-                    if (sink.InputEnded || attempt == PublisherRetry.MaxRetries)
-                    {
-                        status(target.Label + ": publisher stopped; verify network and ingest settings.");
-                        break;
-                    }
-                    lock (sink.Gate)
-                    {
-                        sink.Accepting = false;
-                        while (sink.Queue.Reader.TryRead(out _)) {}
-                        sink.NeedsKeyframe = true;
-                    }
-                    status(target.Label + $": reconnecting ({attempt+1}/{PublisherRetry.MaxRetries}).");
+                    if(Environment.TickCount64-began>=30000)retries=0;
+                    if(!persistent&&retries>=PublisherRetry.MaxRetries){status(target.Label+": publisher stopped; verify network and ingest.");break;}
+                    retries=Math.Min(retries+1,6);
+                    status(target.Label+": reconnecting on the configured route.");
                 }
+                finally
+                {
+                    lock(sink.Gate)if(ReferenceEquals(sink.Recovery,recovery))sink.Recovery=null;
+                    recovery.Abort();
+                }
+                if(!ct.IsCancellationRequested&&!sink.InputEnded)
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(30,1<<Math.Max(0,retries-1))),ct);
             }
         }
-        finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
+        catch when(ct.IsCancellationRequested){}
+        finally{sink.Cancel.Cancel();sink.Queue.Writer.TryComplete();}
+    }
+    private async Task PumpRecoveryAsync(IEnumerable<string> args,RecoveryMediaQueue recovery,Task tunnel)
+    {
+        var ct=recovery.Token;
+        using var process=Launch(args,true);
+        using var kill=ct.Register(()=>Kill(process));
+        var exit=process.WaitForExitAsync();
+        recovery.Ready();
+        async Task Write()
+        {
+            await foreach(var bytes in recovery.ReadAll(ct))
+            {
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                using var abort=deadline.Token.Register(()=>Kill(process));
+                await process.StandardInput.BaseStream.WriteAsync(bytes,deadline.Token);
+            }
+        }
+        var writing=Write();
+        try{await await Task.WhenAny(writing,exit,tunnel);}
+        finally{recovery.Abort();Kill(process);try{await writing;}catch{}}
     }
     private async Task RecordAsync(Sink sink)
     {
