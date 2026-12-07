@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
@@ -61,10 +62,11 @@ public partial class MainWindow
             if(version.Code!=0 || !version.Output.Contains("ffmpeg version",StringComparison.OrdinalIgnoreCase)) throw new IOException();
             var encoder=ComboText(Encoder);
             // Actually encode one synthetic frame, not merely enumerate compiled encoders.
-            var test=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i","color=c=black:s=320x240:r=30","-frames:v","1","-c:v",encoder,"-pix_fmt","yuv420p","-f","null","-"},timeout.Token);
+            var test=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i","color=c=black:s=320x240:r=30","-frames:v","1","-c:v",encoder,"-pix_fmt",CaptureEncoding.PixelFormat(encoder),"-f","null","-"},timeout.Token);
             if(test.Code!=0)
             {
-                EngineStatus.Text="Engine found, but "+encoder+" could not encode. Choose the encoder supported by your hardware or explicit CPU x264.";
+                var reason=test.Output.Split('\n').Select(line=>CaptureDiagnostics.RedactDetail(line,new[]{EnginePath()})).Where(line=>line.Length>0).Distinct().Take(4);
+                EngineStatus.Text="Engine found, but "+encoder+" could not encode. "+string.Join(" ",reason)+" Choose a supported encoder or explicit CPU x264.";
                 return false;
             }
             EngineStatus.Text="Engine available · "+encoder+" test encode passed.";
@@ -108,23 +110,30 @@ public partial class MainWindow
     }
     private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate)
     {
-        // Test the actual orientation, rate control and number of concurrent encoder
-        // sessions without opening a network destination or sending private media.
-        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        // Exercise exactly the same scale/format/encoder/audio/mux options as live capture.
+        // Synthetic BGR video and silence only, all output in a temporary local directory.
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var directory=Path.Combine(Path.GetTempPath(),"ss32-output-probe-"+Guid.NewGuid().ToString("N"));
         try
         {
-            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
-            var formats=new List<string>();
-            if(horizontal)formats.Add("1920x1080");
-            if(vertical)formats.Add("1080x1920");
-            foreach(var size in formats)args.AddRange(new[]{"-f","lavfi","-i",$"color=c=black:s={size}:r={fps}"});
-            for(int i=0;i<formats.Count;i++)args.AddRange(new[]{"-map",$"{i}:v:0","-frames:v","2","-c:v",ComboText(Encoder),"-pix_fmt","yuv420p","-r",fps.ToString(),"-g",(fps*2).ToString(),"-b:v",$"{bitrate}k","-maxrate",$"{bitrate}k","-bufsize",$"{bitrate*2}k","-f","null","-"});
+            Directory.CreateDirectory(directory);
+            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i",$"testsrc=size=1280x720:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
+            var formats=new List<(int W,int H)>();
+            if(horizontal)formats.Add((1920,1080));
+            if(vertical)formats.Add((1080,1920));
+            for(int i=0;i<formats.Count;i++)
+            {
+                args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ComboText(Encoder)),"-t","0.5"});
+                args.AddRange(CaptureEncoding.Output(ComboText(Encoder),fps,bitrate));
+                args.Add(Path.Combine(directory,$"probe{i}.flv"));
+            }
             var result=await ProbeEngine(EnginePath(),args,timeout.Token);
-            if(result.Code==0)return null;
-            var details=result.Output.Split('\n').Select(StreamSys32.Studio.CaptureDiagnostics.Classify).Where(x=>x!=null).Distinct().Take(3);
-            return "Encoder failed for "+string.Join(" + ",formats)+" at "+fps+" fps (exit "+result.Code+"). "+string.Join(" ",details)+" Select a supported encoder or reduce output formats.";
+            if(result.Code==0&&Enumerable.Range(0,formats.Count).All(i=>new FileInfo(Path.Combine(directory,$"probe{i}.flv")).Length>100))return null;
+            var details=result.Output.Split('\n').Select(line=>CaptureDiagnostics.RedactDetail(line,new[]{directory,EnginePath()})).Where(line=>line.Length>0).Distinct().Take(8);
+            return "Encoder / FLV test failed for "+string.Join(" + ",formats.Select(f=>$"{f.W}x{f.H}"))+" at "+fps+" fps (exit "+result.Code+").\n"+string.Join("\n",details)+"\nSelect a supported encoder or reduce output formats.";
         }
-        catch{return "Encoder output-format test timed out or could not run. Check the capture engine.";}
+        catch{return "Encoder / FLV output test timed out or could not run. Check the capture engine.";}
+        finally{try{Directory.Delete(directory,true);}catch{}}
     }
     private async void TestCaptureEngine(object sender,RoutedEventArgs e)
     {

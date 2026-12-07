@@ -5,6 +5,22 @@ namespace StreamSys32.Studio;
 /// <summary>Classify engine errors without disclosing raw FFmpeg arguments, paths, device names, or credentials.</summary>
 public static class CaptureDiagnostics
 {
+    // Capture subprocesses never receive publishing keys or remote URLs. Still
+    // redact known private values, paths, endpoints and quoted text before logging.
+    public static string RedactDetail(string line,IEnumerable<string> sensitive)
+    {
+        if(string.IsNullOrWhiteSpace(line))return "";
+        line=new string(line.Where(ch=>!char.IsControl(ch)||ch=='\t').ToArray());
+        foreach(var value in sensitive.Where(v=>!string.IsNullOrWhiteSpace(v)&&v.Length>=2).Distinct().OrderByDescending(v=>v.Length))
+            line=line.Replace(value,"[redacted]",StringComparison.OrdinalIgnoreCase);
+        line=Regex.Replace(line,@"(?i)\b(?:https?|rtmps?|tcp|udp|file)://[^\s'""<>]+","[endpoint]");
+        line=Regex.Replace(line,@"(?i)(?:[a-z]:[\\/]|\\\\|/home/|/tmp/|/Users/)[^\r\n'""<>]*","[path]");
+        line=Regex.Replace(line,@"(?:""[^""]*""|'[^']*')","[quoted value]");
+        line=Regex.Replace(line,@"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b","[address]");
+        line=Regex.Replace(line,@"\b[A-Za-z0-9_+=/-]{32,}\b","[redacted]");
+        line=line.Trim();
+        return line.Length>360?line[..360]:line;
+    }
     public static string? Classify(string line)
     {
         if(string.IsNullOrWhiteSpace(line))return null;

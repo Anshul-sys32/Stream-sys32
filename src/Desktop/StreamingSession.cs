@@ -307,11 +307,9 @@ internal sealed class StreamingSession
                 var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
                 args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",microphoneGraph?$"[aout{i}]":"1:a:0"});
-                if(!sceneGraph)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
-                args.AddRange(new[] {
-                    "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),
-                    "-b:v",$"{config.Bitrate}k","-maxrate",$"{config.Bitrate}k","-bufsize",$"{config.Bitrate*2}k",
-                    "-c:a","aac","-b:a","160k","-ar","48000","-f","flv",FeedUrl(feed)});
+                if(!sceneGraph)args.AddRange(new[]{"-vf",CaptureEncoding.Scale(w,h,config.Encoder)});
+                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,config.Bitrate));
+                args.Add(FeedUrl(feed));
             }
             capture.Add(CaptureAsync(args, ct));
             await Task.WhenAll(capture);
@@ -529,14 +527,22 @@ internal sealed class StreamingSession
     {
         try {
             var diagnostics=new System.Collections.Concurrent.ConcurrentDictionary<string,byte>();
-            using var process = Launch(args, false,line=>{var message=CaptureDiagnostics.Classify(line);if(message!=null)diagnostics.TryAdd(message,0);});
+            var details=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var sensitive=new List<string>{config.Ffmpeg,config.AudioDevice,config.MicrophoneDevice??"",config.CameraDevice??"",config.BreakImage??"",config.Recording??"",route.Token,route.Fingerprint};
+            foreach(var target in targets){sensitive.Add(target.Key);sensitive.Add(target.Server.ToString());}
+            if(config.Layouts!=null)foreach(var layout in new[]{config.Layouts.Horizontal,config.Layouts.Vertical})foreach(var layer in layout.Layers)if(layer.Path!=null)sensitive.Add(layer.Path);
+            using var process = Launch(args, false,line=>{
+                var message=CaptureDiagnostics.Classify(line);if(message!=null)diagnostics.TryAdd(message,0);
+                if(details.Count<24){var detail=CaptureDiagnostics.RedactDetail(line,sensitive);if(detail.Length>0)details.Enqueue(detail);}
+            });
             using var kill = ct.Register(() => Kill(process));
             await process.WaitForExitAsync();
             if (process.ExitCode != 0 && !ct.IsCancellationRequested)
             {
                 status("Capture process failed (exit " + process.ExitCode + ").");
                 foreach(var message in diagnostics.Keys.OrderBy(x=>x.StartsWith("FFmpeg reported an invalid argument",StringComparison.Ordinal)?1:0).Take(8))status("FFmpeg: "+message);
-                if(diagnostics.IsEmpty)status("FFmpeg returned an unclassified error. Verify the capture devices and encoder in Inputs and Settings.");
+                foreach(var detail in details.Distinct().Take(16))status("Capture detail: "+detail);
+                if(diagnostics.IsEmpty&&details.IsEmpty)status("FFmpeg returned no usable error details.");
                 Stop();
             }
         } catch when (ct.IsCancellationRequested) {}

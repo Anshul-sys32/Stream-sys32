@@ -260,6 +260,10 @@ Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
 Check(CaptureDiagnostics.Classify("[dshow] Could not find audio only device with name PRIVATE_DEVICE")?.Contains("not found")==true,"Classifies missing capture audio.");
 Check(CaptureDiagnostics.Classify("Error parsing a filter description around: PRIVATE_FILTER")?.Contains("PRIVATE_FILTER")==false,"Filter diagnostic never exposes input data.");
 Check(CaptureDiagnostics.Classify("rtmps://example.test/live/PRIVATE_KEY")==null,"Unclassified raw URLs are not logged.");
+Check(CaptureEncoding.PixelFormat("h264_amf")=="nv12"&&CaptureEncoding.PixelFormat("h264_nvenc")=="nv12","Hardware output pixel format.");
+Check(CaptureEncoding.Output("libx264",30,5500).Contains("no_duration_filesize"),"Non-seekable FLV metadata flags.");
+var redacted=CaptureDiagnostics.RedactDetail("Input error PRIVATE_DEVICE rtmps://example.test/live/PRIVATE_KEY",new[]{"PRIVATE_DEVICE","PRIVATE_KEY"});
+Check(!redacted.Contains("PRIVATE_DEVICE")&&!redacted.Contains("PRIVATE_KEY")&&!redacted.Contains("example.test"),"Capture details remove known secrets and URLs.");
 Check(!RelayTls.Options(System.Net.IPAddress.Loopback).AllowTlsResume,"Phone connections must perform fresh certificate authentication.");
 
 Check(RelayTls.Options(System.Net.IPAddress.Parse("192.168.43.1")).TargetHost=="192.168.43.1","Relay uses actual IP as TLS target.");

@@ -85,6 +85,15 @@ try
     Check(await MicRms(true,false,1)==0,"Muted microphone leaked audio.");
     Check(await MicRms(false,false,1)>100,"Enabled microphone is silent.");
     Check(await MicRms(true,true,2)>100,"Muting microphone removed independent audio.");
+    // Match the production output configuration from a BGR source through H.264/AAC/FLV.
+    var outputProbe=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc=size=1280x720:rate=30,format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
+    foreach(var format in new[]{(W:1920,H:1080),(W:1080,H:1920)})
+    {
+        outputProbe.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(format.W,format.H,"libx264"),"-threads","2","-t","0.3"});
+        outputProbe.AddRange(CaptureEncoding.Output("libx264",30,5500));
+        outputProbe.Add(Path.Combine(dir,$"output-{format.W}.flv"));
+    }
+    await Run(outputProbe.ToArray());
     // The production graph includes the audio control port; exercise it together
     // with real video scaling, AAC and FLV muxing, not only an audio-only graph.
     int controlPort;
