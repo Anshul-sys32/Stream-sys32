@@ -7,7 +7,11 @@ using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record AppWindowChoice(AppWindowIdentity Identity,string Title,string Application);
+internal sealed record AppWindowChoice(AppWindowIdentity? Identity,string Title,string Application,string? Executable=null)
+{
+    internal string Key=>Executable??("window:"+Identity?.ToString());
+    internal bool Running {get;init;}
+}
 
 internal static class AppWindowCapture
 {
@@ -72,7 +76,17 @@ internal static class AppWindowCapture
         if(GetWindowDisplayAffinity(hwnd,out uint affinity)&&affinity!=0)return false;
         return true;
     }
-    internal static bool StillExists(AppWindowChoice choice)=>Identify(new IntPtr(choice.Identity.Handle))==choice.Identity;
+    private static string? ProcessExecutable(AppWindowIdentity id)
+    {
+        try
+        {
+            using var process=Process.GetProcessById(id.ProcessId);
+            if(process.StartTime.ToUniversalTime().Ticks!=id.ProcessStartedUtcTicks||process.HasExited)return null;
+            var path=process.MainModule?.FileName;
+            return path!=null&&Path.IsPathFullyQualified(path)&&Identify(new IntPtr(id.Handle))==id?Path.GetFullPath(path):null;
+        }
+        catch{return null;}
+    }
     internal static IReadOnlyList<AppWindowChoice> Enumerate()
     {
         var list=new List<AppWindowChoice>();
@@ -86,7 +100,8 @@ internal static class AppWindowCapture
                 if(GetWindowText(hwnd,title,title.Capacity)==0||string.IsNullOrWhiteSpace(title.ToString()))return true;
                 if(Identify(hwnd) is not {} id)return true;
                 using var process=Process.GetProcessById(id.ProcessId);
-                list.Add(new(id,title.ToString(),process.ProcessName));
+                string? executable=ProcessExecutable(id);
+                list.Add(new AppWindowChoice(executable==null?id:null,title.ToString(),process.ProcessName,executable){Running=true});
             }
             catch{}
             return true;
@@ -94,13 +109,15 @@ internal static class AppWindowCapture
         if(!EnumWindows(callback,IntPtr.Zero))throw new IOException("App enumeration failed.");
         return list.OrderBy(a=>a.Application,StringComparer.OrdinalIgnoreCase).ThenBy(a=>a.Title,StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private static AppWindowIdentity? Foreground(HashSet<AppWindowIdentity> approved)
+    private sealed record Approval(HashSet<AppWindowIdentity> Windows,HashSet<string> Executables);
+    private static AppWindowIdentity? Foreground(Approval approved)
     {
         var hwnd=GetForegroundWindow();
-        // Cheap allowlist gate before querying process metadata.
-        if(!approved.Any(a=>a.Handle==hwnd.ToInt64())||!Available(hwnd))return null;
-        var id=Identify(hwnd);
-        return id.HasValue&&approved.Contains(id.Value)?id:null;
+        if(!Available(hwnd))return null;
+        if(approved.Executables.Count==0&&!approved.Windows.Any(a=>a.Handle==hwnd.ToInt64()))return null;
+        if(Identify(hwnd) is not {} id)return null;
+        var path=approved.Executables.Count==0?null:ProcessExecutable(id);
+        return AppPrivacyPolicy.IsApproved(id,path,approved.Windows,approved.Executables)&&GetForegroundWindow()==hwnd?id:null;
     }
     private sealed class Dib:IDisposable
     {
@@ -165,7 +182,7 @@ internal static class AppWindowCapture
         internal AppWindowIdentity? Id;
         internal long At;
     }
-    private static void CaptureWorker(HashSet<AppWindowIdentity> approved,Mailbox mailbox,CancellationToken ct,int rate)
+    private static void CaptureWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate)
     {
         // A previous session may still be blocked in a native call. Wait without
         // entering another native capture and stop promptly on session cancellation.
@@ -205,7 +222,7 @@ internal static class AppWindowCapture
     internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
-        var approved=choices.Select(a=>a.Identity).ToHashSet();
+        var approved=new Approval(choices.Where(a=>a.Identity.HasValue).Select(a=>a.Identity!.Value).ToHashSet(),choices.Where(a=>a.Executable!=null).Select(a=>a.Executable!).ToHashSet(StringComparer.OrdinalIgnoreCase));
         var mailbox=new Mailbox();var slate=Slate();var send=new byte[slate.Length];
         using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();
@@ -223,7 +240,7 @@ internal static class AppWindowCapture
                 var foreground=Foreground(approved);bool visible;
                 lock(mailbox.Gate)
                 {
-                    visible=AppPrivacyPolicy.MayPublish(foreground,mailbox.Id,Environment.TickCount64,mailbox.At,approved);
+                    visible=AppPrivacyPolicy.FreshMatch(foreground,mailbox.Id,Environment.TickCount64,mailbox.At);
                     if(visible)Buffer.BlockCopy(mailbox.Pixels,0,send,0,send.Length);
                 }
                 // Check focus again after copying. If it changed, discard the frame.

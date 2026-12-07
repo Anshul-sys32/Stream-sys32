@@ -1,12 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private bool appCaptureSelected;
+    private bool appCaptureSelected,appCatalogBusy;
     private readonly List<(AppWindowChoice Window,CheckBox Check)> appRows=new();
     private void SelectScreenCapture(object sender,RoutedEventArgs e)=>SetAppCaptureMode(false);
     private void SelectAppCapture(object sender,RoutedEventArgs e)=>SetAppCaptureMode(true);
@@ -21,36 +21,60 @@ public partial class MainWindow
         if(apps)LoadAppWindows();
         RefreshWorkflow();
     }
-    private void RefreshAppList(object sender,RoutedEventArgs e)
-    {
-        if(session==null&&Config.IsEnabled&&appCaptureSelected)LoadAppWindows();
-    }
+    private void RefreshAppList(object sender,RoutedEventArgs e){if(session==null&&Config.IsEnabled&&appCaptureSelected)LoadAppWindows();}
     private IReadOnlyList<AppWindowChoice> SelectedAppWindows()=>appRows.Where(r=>r.Check.IsChecked==true).Select(r=>r.Window).ToArray();
-    private string CaptureSourceSummary()=>appCaptureSelected?$"Selected apps · {SelectedAppWindows().Count} approved window(s)":CaptureDisplay.SelectedItem?.ToString()??"Default display";
-    private void LoadAppWindows()
+    private string CaptureSourceSummary()=>appCaptureSelected?$"Selected apps · {SelectedAppWindows().Count} approved sources":CaptureDisplay.SelectedItem?.ToString()??"Default display";
+    private async void LoadAppWindows()
     {
-        var selected=SelectedAppWindows().Select(w=>w.Identity).ToHashSet();
-        IReadOnlyList<AppWindowChoice> current;
-        try{current=AppWindowCapture.Enumerate();}
-        catch{AppListStatus.Text="Could not refresh open apps. Try again.";return;}
-        AppChoices.Children.Clear();appRows.Clear();
-        foreach(var item in current)
+        if(appCatalogBusy)return;appCatalogBusy=true;AppListStatus.Text="Finding running and installed applications…";
+        try
         {
-            var title=new TextBlock{Text=item.Title,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
-            var app=new TextBlock{Text=item.Application,FontSize=12,TextWrapping=TextWrapping.Wrap};
-            app.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
-            var details=new StackPanel();details.Children.Add(title);details.Children.Add(app);
-            var check=new CheckBox{Content=details,IsChecked=selected.Contains(item.Identity),Margin=new Thickness(0,8,0,8)};
-            System.Windows.Automation.AutomationProperties.SetName(check,item.Application+" — "+item.Title);
-            appRows.Add((item,check));AppChoices.Children.Add(check);
-            check.Checked+=(_,_)=>RefreshAppCount();check.Unchecked+=(_,_)=>RefreshAppCount();
+            var running=AppWindowCapture.Enumerate();
+            var installed=await Task.Run(InstalledAppCatalog.Discover);
+            if(session!=null)return;
+            var selected=SelectedAppWindows().ToDictionary(w=>w.Key,StringComparer.OrdinalIgnoreCase);
+            var items=running.Concat(installed).Concat(selected.Values).GroupBy(i=>i.Key,StringComparer.OrdinalIgnoreCase).Select(g=>g.First()).OrderByDescending(i=>i.Running).ThenBy(i=>i.Title,StringComparer.OrdinalIgnoreCase).ToArray();
+            AppChoices.Children.Clear();appRows.Clear();
+            foreach(var item in items)AddAppChoice(item,selected.ContainsKey(item.Key));
+            ApplyAppSearch();
         }
+        catch{AppListStatus.Text="Could not refresh application catalog. You can add an executable manually.";}
+        finally{appCatalogBusy=false;RefreshWorkflow();}
+    }
+    private void AddInstalledExecutable(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||!Config.IsEnabled)return;
+        var picker=new OpenFileDialog{Title="Select an application executable",Filter="Applications (*.exe)|*.exe",CheckFileExists=true};
+        if(picker.ShowDialog(this)!=true)return;
+        if(InstalledAppCatalog.FromExecutable(picker.FileName) is not {} item){AppListStatus.Text="Choose an accessible application executable.";return;}
+        var existing=appRows.FirstOrDefault(r=>r.Window.Key.Equals(item.Key,StringComparison.OrdinalIgnoreCase));
+        if(existing.Check!=null)existing.Check.IsChecked=true;
+        else AddAppChoice(item,true);
+        AppSearch.Text="";ApplyAppSearch();
+    }
+    private void AddAppChoice(AppWindowChoice item,bool selected)
+    {
+        var title=new TextBlock{Text=item.Title,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
+        var sub=new TextBlock{Text=(item.Running?"Running":"Installed / saved")+(item.Executable==null?" · current window only":" · "+item.Application),FontSize=12,TextWrapping=TextWrapping.Wrap};
+        sub.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
+        var details=new StackPanel();details.Children.Add(title);details.Children.Add(sub);
+        var check=new CheckBox{Content=details,IsChecked=selected,Margin=new Thickness(0,8,0,8),ToolTip=item.Executable??"Current window only"};
+        System.Windows.Automation.AutomationProperties.SetName(check,item.Title+" — "+sub.Text);
+        appRows.Add((item,check));AppChoices.Children.Add(check);
+        check.Checked+=(_,_)=>RefreshAppCount();check.Unchecked+=(_,_)=>RefreshAppCount();
+    }
+    private void AppSearchChanged(object sender,TextChangedEventArgs e){if(AppSearch!=null&&AppChoices!=null)ApplyAppSearch();}
+    private void ApplyAppSearch()
+    {
+        var query=AppSearch.Text.Trim();
+        foreach(var row in appRows)row.Check.Visibility=query.Length==0||row.Window.Title.Contains(query,StringComparison.OrdinalIgnoreCase)||row.Window.Application.Contains(query,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
         RefreshAppCount();
     }
     private void RefreshAppCount()
     {
+        if(AppListStatus==null)return;
         int count=SelectedAppWindows().Count;
-        AppListStatus.Text=appRows.Count==0?"No eligible open windows. Open an app and refresh.":count==0?$"{appRows.Count} open windows · choose at least one to continue":$"{appRows.Count} open windows · {count} selected";
+        AppListStatus.Text=appRows.Count==0?"No apps found. Add an executable or refresh.":$"{appRows.Count} applications · {count} selected";
         RefreshWorkflow();
     }
 }

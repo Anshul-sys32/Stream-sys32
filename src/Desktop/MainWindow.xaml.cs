@@ -538,10 +538,10 @@ public partial class MainWindow : Window
                 }
             }
             var approvedApps=appCaptureSelected?SelectedAppWindows():null;
-            if(approvedApps!=null&&(approvedApps.Count==0||!approvedApps.Any(AppWindowCapture.StillExists)))throw new ArgumentException("Select at least one available app window in Inputs. Refresh the app list if needed.");
+            if(approvedApps!=null&&approvedApps.Count==0)throw new ArgumentException("Select at least one application in Display & apps.");
             var display=approvedApps==null?CaptureDisplay.SelectedItem as DisplayCapture:null;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
-            var consent=approvedApps!=null?$"Only {approvedApps.Count} approved window(s) will be captured while in the foreground. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
+            var consent=approvedApps!=null?$"Only the {approvedApps.Count} approved sources will be captured in the foreground. Executable approvals include new windows from that exact executable during this session. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
             if(targets.Count>0)
             {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");

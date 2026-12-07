@@ -17,6 +17,10 @@ Check(!AppPrivacyPolicy.MayPublish(recycled,recycled,1000,900,appAllowlist),"Reu
 Check(!AppPrivacyPolicy.MayPublish(approvedWindow,otherWindow,1000,900,appAllowlist),"Never show a previous app after switching.");
 Check(!AppPrivacyPolicy.MayPublish(approvedWindow,null,1000,900,appAllowlist),"Missing capture must hide.");
 Check(AppPrivacyPolicy.MayPublish(otherWindow,otherWindow,1000,900,new[]{approvedWindow,otherWindow}),"Multiple approved windows can switch.");
+Check(AppPrivacyPolicy.IsApproved(recycled,@"C:\Games\Valorant.exe",Array.Empty<AppWindowIdentity>(),new[]{@"c:\games\valorant.exe"}),"Installed app can start later.");
+Check(!AppPrivacyPolicy.IsApproved(recycled,@"D:\Other\Valorant.exe",Array.Empty<AppWindowIdentity>(),new[]{@"C:\Games\Valorant.exe"}),"Do not trust process names.");
+Check(!AppPrivacyPolicy.IsApproved(recycled,null,new[]{approvedWindow},Array.Empty<string>()),"Unreadable executable cannot authorize reused HWND.");
+Check(!AppPrivacyPolicy.FreshMatch(recycled,approvedWindow,1000,900),"New window cannot publish old frame.");
 Console.WriteLine("App privacy policy smoke tests passed.");
 var source = new Source(Guid.NewGuid(), "Game", SourceKind.Window);
 var scene = new Scene(Guid.NewGuid(), "Gameplay", new[] { new Layer(source.Id, 0, 0, 1920, 1080) });
