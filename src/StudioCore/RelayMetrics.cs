@@ -2,19 +2,21 @@ using System.Globalization;
 
 namespace StreamSys32.Studio;
 
-public sealed record RelayMetrics(string State,long Bytes,int Tags,long AgeMilliseconds,long DroppedTags,long UploadKbps,long Reconnects)
+public sealed record RelayMetrics(string State,long Bytes,int Tags,long AgeMilliseconds,long DroppedTags,long UploadKbps,long Reconnects,long PeerAckAgeMilliseconds=-1)
 {
     public static bool TryParse(string line,int destinations,out int index,out RelayMetrics? report)
     {
         index=-1;report=null;
         if(line.Length>512)return false;
         var p=line.Split(' ',StringSplitOptions.RemoveEmptyEntries);
-        if(p.Length!=9||p[0]!="M"||!int.TryParse(p[1],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index<0||index>=destinations||
+        if(p.Length is not (9 or 10)||p[0]!="M"||!int.TryParse(p[1],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index<0||index>=destinations||
             p[2] is not ("connecting" or "reconnecting" or "waiting-keyframe" or "publishing" or "buffer-full" or "stalled" or "failed" or "ended"))return false;
         var n=new long[6];
         for(int i=0;i<n.Length;i++)if(!long.TryParse(p[i+3],NumberStyles.None,CultureInfo.InvariantCulture,out n[i])||n[i]<0)return false;
         if(n[0]>8*1024*1024||n[1]>1024||n[2]>60000||n[4]>1000000)return false;
-        report=new(p[2],n[0],(int)n[1],n[2],n[3],n[4],n[5]);return true;
+        long ack=-1;
+        if(p.Length==10&&(!long.TryParse(p[9],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out ack)||ack< -1))return false;
+        report=new(p[2],n[0],(int)n[1],n[2],n[3],n[4],n[5],ack);return true;
     }
 }
 
