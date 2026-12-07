@@ -139,8 +139,9 @@ public partial class MainWindow : Window
         string[] stages={"Setup","Inputs","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
-        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
-        if(WorkflowProgress!=null){WorkflowProgress.Value=monitoring?6:page==13?1:page>=0&&page<5?page+1:0;WorkflowProgress.Visibility=monitoring||page==13||page<5?Visibility.Visible:Visibility.Collapsed;}
+        bool youtubeDestinationPage=page is 17 or 41;
+        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":youtubeDestinationPage?"3 / 6 · DESTINATIONS":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
+        if(WorkflowProgress!=null){WorkflowProgress.Value=monitoring?6:page==13?1:youtubeDestinationPage?3:page>=0&&page<5?page+1:0;WorkflowProgress.Visibility=monitoring||page==13||youtubeDestinationPage||page<5?Visibility.Visible:Visibility.Collapsed;}
         WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;

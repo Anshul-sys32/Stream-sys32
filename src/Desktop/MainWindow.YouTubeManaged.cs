@@ -24,6 +24,7 @@ public partial class MainWindow
         var vertical=YouTubeNewFormat.SelectedIndex==1;
         bool kids=YouTubeAudience.SelectedIndex==1;
         if(MessageBox.Show(this,$"Prepare a {privacy} YouTube broadcast called '{title}'? It will publish only when you start the stream.","Prepare broadcast",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        bool included=false;
         preparingYouTube=true;Config.IsEnabled=false;
         try
         {
@@ -41,9 +42,11 @@ public partial class MainWindow
                 var broadcasts=(YouTubeBroadcastList.ItemsSource as IEnumerable<YouTubeBroadcast>)?.ToList()??new();
                 broadcasts.Add(broadcast);YouTubeBroadcastList.ItemsSource=broadcasts;YouTubeBroadcastList.SelectedItem=broadcast;
                 YouTubePrepareStatus.Text="Prepared and included. Start streaming after reviewing setup; publication follows confirmed ingest.";
+                YouTubeDestinationStatus.Text="Included: "+broadcast.Title;
+                included=true;
             });
         }
-        finally{preparingYouTube=false;Config.IsEnabled=true;RefreshWorkflow();}
+        finally{preparingYouTube=false;Config.IsEnabled=true;if(included&&Config.SelectedIndex==17&&workflowParents.Count>0)Config.SelectedIndex=workflowParents.Pop();RefreshWorkflow();}
     }
     private ManagedYouTube[] SelectedManagedYouTube()=>managedYouTube.Where(m=>rows.Contains(m.Row)&&m.Row.Enabled.IsChecked==true&&m.Row.Key.Password==m.Stream.Key&&m.Row.Server.Text==m.Stream.Server).ToArray();
     private string ManagedYouTubeConsent(ManagedYouTube[] selected)=>selected.Length==0?"":"\n\nPublish prepared YouTube broadcasts after ingest is confirmed: "+string.Join(", ",selected.Select(m=>m.Broadcast.Title+" ("+m.Privacy+")"))+". Stop stream ends these broadcasts permanently.";

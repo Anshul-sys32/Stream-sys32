@@ -24,6 +24,10 @@ public partial class MainWindow
         YouTubeConnectedPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         YouTubeBroadcastControls.IsEnabled=connected&&!busy;
         YouTubeExistingPanel.IsEnabled=connected&&!busy&&session==null;
+        OpenExistingYouTubeCard.IsEnabled=connected&&!busy;
+        OpenPrepareYouTubeCard.IsEnabled=connected&&!busy;
+        YouTubeManualCard.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        YouTubeManualPanel.IsEnabled=connected&&!busy&&session==null;
         YouTubeLivePanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         YouTubeLivePanel.IsEnabled=connected&&!busy;
         YouTubeRefresh.IsEnabled=connected&&!busy;
@@ -99,6 +103,7 @@ public partial class MainWindow
         YouTubeStreams.ItemsSource=streams;
         YouTubeBindingStreams.ItemsSource=streams;
         YouTubeStreams.SelectedIndex=-1;
+        if(YouTubeExistingBroadcast.SelectedItem is YouTubeBroadcast existing)YouTubeBindingStreams.SelectedItem=streams.FirstOrDefault(s=>s.Id==existing.StreamId);
         YouTubeStreamStatus.Text=streams.Count==0?"No existing streams. Prepare a new broadcast; we create its secure ingest automatically.":"Existing streams are optional for advanced workflows.";
     }
     private async void RefreshYouTubeStreams(object sender,RoutedEventArgs e)
@@ -119,7 +124,7 @@ public partial class MainWindow
         if(YouTubeUseStream==null||YouTubeStreamStatus==null||YouTubeStreams==null)return;
         YouTubeUseStream.IsEnabled=youtube?.IsConnected==true&&youtubeOperation==null&&YouTubeStreams.SelectedItem is YouTubeStream;
         if(YouTubeStreams.SelectedItem is YouTubeStream stream)
-            YouTubeStreamStatus.Text="Ingest status: "+stream.Status+". Use the broadcast controls below.";
+            YouTubeStreamStatus.Text="Ingest status: "+stream.Status+". Manual import only; use Destinations for managed broadcasts.";
     }
     private void UseYouTubeStream(object sender,RoutedEventArgs e)
     {
@@ -140,7 +145,7 @@ public partial class MainWindow
     {
         CloseYouTubeChatRooms(); youtube?.Dispose();youtube=null;youtubeChannel="";
         foreach(var row in youtubeRows){row.Key.Clear();row.Enabled.IsChecked=false;}
-        youtubeRows.Clear();managedYouTube.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;YouTubeExistingBroadcast.ItemsSource=null;YouTubeBindingStreams.ItemsSource=null;
+        youtubeRows.Clear();managedYouTube.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;YouTubeExistingBroadcast.ItemsSource=null;YouTubeBindingStreams.ItemsSource=null;YouTubeDestinationStatus.Text="";
     }
     private void DisconnectYouTube(object sender,RoutedEventArgs e)
     {
@@ -173,21 +178,6 @@ public partial class MainWindow
     }
     private async void RefreshBroadcasts(object sender,RoutedEventArgs e)
         =>await BroadcastOperation(async (_,ct)=>{await LoadBroadcasts(ct);YouTubeBroadcastStatus.Text="Broadcasts refreshed.";});
-    private async void CreateYouTubeBroadcast(object sender,RoutedEventArgs e)
-    {
-        if(session!=null)return;
-        if(YouTubeStreams.SelectedItem is not YouTubeStream stream||string.IsNullOrWhiteSpace(YouTubeBroadcastTitle.Text)||YouTubeAudience.SelectedIndex<0)
-        {YouTubeBroadcastStatus.Text="Select an ingest stream, enter a title and choose the audience.";return;}
-        var privacy=(YouTubePrivacy.SelectedItem as ComboBoxItem)?.Content?.ToString()??"unlisted";
-        var title=YouTubeBroadcastTitle.Text.Trim();
-        var kids=YouTubeAudience.SelectedIndex==1;
-        await BroadcastOperation(async (api,ct)=>{
-            var b=await api.CreateBroadcast(title,privacy,stream.Id,kids,ct);
-            YouTubeBroadcastStatus.Text="Created and bound. Add the ingest destination, enable it, then start streaming.";
-            await LoadBroadcasts(ct);
-            YouTubeBroadcastList.SelectedItem=(YouTubeBroadcastList.ItemsSource as IEnumerable<YouTubeBroadcast>)?.FirstOrDefault(x=>x.Id==b.Id);
-        });
-    }
     private async void UploadYouTubeThumbnail(object sender,RoutedEventArgs e)
     {
         if(youtube?.IsConnected!=true||youtubeOperation!=null||YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)

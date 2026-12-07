@@ -1,0 +1,3 @@
+# Simplified destinations
+
+Connected channels and included destinations remain visible. YouTube has two navigation cards: Use existing broadcast and Prepare a YouTube broadcast. Each opens its own page with the existing global Back button and returns to the destination list when successful. Existing binding is automatic; changing it is optional and only allowed for upcoming broadcasts. The manual raw ingest importer is in Settings > Advanced > Manual YouTube ingest. The redundant manual create-broadcast button is removed; use Prepare for new events or Use existing for binding. Ordinary users never need to choose an ingest stream. No TLS or encoding changes.

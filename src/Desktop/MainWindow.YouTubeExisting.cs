@@ -16,6 +16,7 @@ public partial class MainWindow
         var b=YouTubeExistingBroadcast.SelectedItem as YouTubeBroadcast;
         YouTubeAttachButton.IsEnabled=b!=null&&(b.Status is "created" or "ready" or "testing" or "testStarting" or "live" or "liveStarting");
         if(b==null){YouTubeExistingStatus.Text="Choose an upcoming or active broadcast.";return;}
+        YouTubeBindingStreams.IsEnabled=b.Status is "created" or "ready";
         YouTubeBindingStreams.SelectedItem=(YouTubeBindingStreams.ItemsSource as IEnumerable<YouTubeStream>)?.FirstOrDefault(s=>s.Id==b.StreamId);
         YouTubeExistingStatus.Text=b.Status is "complete" or "revoked"?"Completed / unavailable — history only. Create a new broadcast to stream again.":
             b.StreamId.Length==0?"Unbound — a new secure stream will be created, or select an existing stream below.":"Bound — use its current stream, or choose another only while upcoming.";
@@ -27,6 +28,7 @@ public partial class MainWindow
         bool vertical=YouTubeExistingFormat.SelectedIndex==1;
         if(selected.Status is "complete" or "revoked")return;
         if(MessageBox.Show(this,$"Include existing broadcast '{selected.Title}' ({selected.Privacy})? Starting will publish it when ingest is ready; stopping may end this broadcast permanently. Ensure no other encoder is sending to its key.","Use existing YouTube broadcast",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        bool included=false;
         Config.IsEnabled=false;preparingYouTube=true;
         try
         {
@@ -63,9 +65,11 @@ public partial class MainWindow
                 YouTubeStreams.ItemsSource=streams;YouTubeBindingStreams.ItemsSource=streams;
                 await LoadBroadcasts(ct);
                 YouTubeExistingStatus.Text="Bound and included: "+b.Title+". Start streaming from the review page.";
+                YouTubeDestinationStatus.Text="Included: "+b.Title;
+                included=true;
             });
             if(YouTubePrepareStatus.Text.StartsWith("YouTube request failed")||YouTubePrepareStatus.Text.StartsWith("Operation canceled"))YouTubeExistingStatus.Text=YouTubePrepareStatus.Text;
         }
-        finally{preparingYouTube=false;Config.IsEnabled=true;RefreshWorkflow();}
+        finally{preparingYouTube=false;Config.IsEnabled=true;if(included&&Config.SelectedIndex==41&&workflowParents.Count>0)Config.SelectedIndex=workflowParents.Pop();RefreshWorkflow();}
     }
 }
