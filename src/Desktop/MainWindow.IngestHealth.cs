@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Threading;
 using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
@@ -41,7 +42,7 @@ public partial class MainWindow
                     }
                     catch when(!stop.IsCancellationRequested){lines.Add("YouTube ingest status unavailable (API access or quota).");}
                 }
-                // Limit parallel metadata requests; never poll or send media on the gaming connection.
+                // Limit parallel metadata requests; poll only metadata on the PC default connection when opted in.
                 using var limit=new SemaphoreSlim(3);
                 var reports=await Task.WhenAll(accounts.Select(async item=>{
                     await limit.WaitAsync(stop.Token);
