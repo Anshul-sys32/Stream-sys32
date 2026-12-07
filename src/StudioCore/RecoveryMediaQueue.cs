@@ -7,7 +7,7 @@ public sealed record RecoveryBufferStats(long Bytes,int Tags,long AgeMillisecond
 
 /// <summary>Never blocks the encoder. Every discontinuity discards the entire attempt,
 /// including any partial writes, and requires a new transport and fresh keyframe.</summary>
-public sealed class RecoveryMediaQueue : IDisposable
+public sealed class RecoveryMediaQueue : IAsyncDisposable
 {
     private sealed record Entry(byte[] Data,long Time);
     private readonly object gate=new();
@@ -20,12 +20,13 @@ public sealed class RecoveryMediaQueue : IDisposable
     private bool accepting,needsKeyframe=true,closed;
     private uint origin;
     private readonly CancellationTokenSource stop;
+    private Task cancellation=Task.CompletedTask;
     public CancellationToken Token=>stop.Token;
     public RecoveryMediaQueue(CancellationToken cancellation,long maxBytes=4*1024*1024,int maxTags=1024,long maxAgeMilliseconds=2500,Func<long>? clock=null)
     {
         if(maxBytes<1||maxTags<1||maxAgeMilliseconds<1)throw new ArgumentOutOfRangeException();
         this.maxBytes=maxBytes;this.maxTags=maxTags;maxAge=maxAgeMilliseconds;
-        this.clock=clock??(()=>Stopwatch.GetTimestamp()*1000/Stopwatch.Frequency);
+        this.clock=clock??(()=>Environment.TickCount64);
         stop=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
     }
     public void Ready(){lock(gate){if(!closed&&!stop.IsCancellationRequested)accepting=true;}}
@@ -38,7 +39,7 @@ public sealed class RecoveryMediaQueue : IDisposable
         pending.Clear();bytes=0;queue.Writer.TryComplete();
         while(queue.Reader.TryRead(out _)){}
         // Socket cancellation callbacks must not block capture distribution.
-        _=stop.CancelAsync();
+        cancellation=stop.CancelAsync();
     }
     public void Abort(){lock(gate)AbortLocked();}
     public void Offer(FlvStream flv,FlvPacket packet)
@@ -78,6 +79,5 @@ public sealed class RecoveryMediaQueue : IDisposable
             if(entry!=null)yield return entry.Data;
         }
     }
-    public void Dispose(){lock(gate){AbortLocked();} /* linked cancellation is disposed after callbacks finish */ _=DisposeWhenCanceled();}
-    private async Task DisposeWhenCanceled(){try{await stop.CancelAsync();}catch{}finally{stop.Dispose();}}
+    public async ValueTask DisposeAsync(){lock(gate){AbortLocked();}try{await cancellation;}catch{}finally{stop.Dispose();}}
 }
