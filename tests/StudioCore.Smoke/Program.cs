@@ -280,6 +280,16 @@ ptt.SetArmed(true);
 Check(!ptt.Observe(true,true)&&!ptt.Observe(false,true)&&ptt.Observe(true,true),"Rearm requires release and fresh press.");
 Check(!ptt.Observe(true,false)&&!ptt.Observe(true,true),"Loss of readiness closes and requires release.");
 Check(PushToTalkGate.ValidKey(PushToTalkGate.DefaultKey)&&!PushToTalkGate.ValidKey(0),"PTT key validation.");
+var mouseBindings=new[]{(Vk:0x01,Label:"Mouse 1 (left)"),(Vk:0x02,Label:"Mouse 2 (right)"),(Vk:0x04,Label:"Mouse 3 (middle)"),(Vk:0x05,Label:"Mouse 4 (X1)"),(Vk:0x06,Label:"Mouse 5 (X2)")};
+foreach(var binding in mouseBindings)
+{
+    Check(PushToTalkGate.IsMouseButton(binding.Vk)&&PushToTalkGate.ValidKey(binding.Vk)&&PushToTalkGate.KeyLabel(binding.Vk)==binding.Label,"Mouse PTT binding and label.");
+    var mouseGate=new PushToTalkGate();
+    Check(!mouseGate.Observe(true,true)&&!mouseGate.Observe(false,true)&&mouseGate.Observe(true,true)&&!mouseGate.Observe(false,true),"Mouse PTT must require a new hold and mute on release.");
+}
+Check(!PushToTalkGate.ValidKey(0x03)&&!PushToTalkGate.ValidKey(0x07),"Reject unsupported mouse virtual keys.");
+Check(PushToTalkGate.PhysicalMouseKey(1,true)==2&&PushToTalkGate.PhysicalMouseKey(2,true)==1&&PushToTalkGate.PhysicalMouseKey(5,true)==5&&PushToTalkGate.PhysicalMouseKey(1,false)==1,"Preserve physical mouse identity when Windows swaps primary buttons.");
+Check(PushToTalkGate.KeyLabel(0x77)=="F8"&&PushToTalkGate.KeyLabel(0x56)=="V","Existing keyboard bindings preserved.");
 var sample=new byte[]{42,43,44,45};
 Check(!ptt.FilterBlock(sample,true,true,true)&&sample.All(b=>b==0),"Unarmed startup hold filters PCM to silence.");
 ptt.Observe(false,true);

@@ -39,6 +39,20 @@ public sealed class PushToTalkGate
     }
     public static string[] InputArguments(bool queueSupported,string endpoint)
         =>CaptureInputOptions.Queue(queueSupported,4).Concat(new[]{"-f","s16le","-ar","48000","-ac","2","-i",endpoint}).ToArray();
-    public static bool ValidKey(int key)=>key is >=0x30 and <=0x39 or >=0x41 and <=0x5A or >=0x70 and <=0x7B;
+    // Windows physical mouse virtual-key codes, not WPF MouseButton enum values.
+    public static bool IsMouseButton(int key)=>key is 0x01 or 0x02 or 0x04 or 0x05 or 0x06;
+    public static bool ValidKey(int key)=>IsMouseButton(key)||key is >=0x30 and <=0x39 or >=0x41 and <=0x5A or >=0x70 and <=0x7B;
+    public static string KeyLabel(int key)=>key switch
+    {
+        0x01=>"Mouse 1 (left)",0x02=>"Mouse 2 (right)",0x04=>"Mouse 3 (middle)",
+        0x05=>"Mouse 4 (X1)",0x06=>"Mouse 5 (X2)",
+        >=0x70 and <=0x7B=>"F"+(key-0x6F),
+        >=0x30 and <=0x39 or >=0x41 and <=0x5A=>((char)key).ToString(),
+        _=>"Not assigned"
+    };
+    // WPF left/right messages follow logical buttons; GetAsyncKeyState
+    // reads physical buttons. Translate for a swapped-button Windows setup.
+    public static int PhysicalMouseKey(int logicalKey,bool swapped)
+        =>swapped?(logicalKey switch {0x01=>0x02,0x02=>0x01,_=>logicalKey}):logicalKey;
     public const int DefaultKey=0x77; // F8
 }

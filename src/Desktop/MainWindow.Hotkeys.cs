@@ -23,6 +23,8 @@ public partial class MainWindow
     private static readonly Shortcut DefaultMicrophone=new(3,0x4D);
     private Shortcut? breakShortcut=DefaultBreak,cameraShortcut=DefaultCamera,microphoneShortcut=DefaultMicrophone;
     private int pushToTalkKey=PushToTalkGate.DefaultKey;
+    private bool capturingPushToTalkBinding;
+    [DllImport("user32.dll")]private static extern int GetSystemMetrics(int index);
     private static string ShortcutPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","shortcuts.json");
 
     [DllImport("user32.dll", SetLastError=true)]
@@ -109,21 +111,56 @@ public partial class MainWindow
     private void ResetSceneShortcuts(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;pushToTalkKey=PushToTalkGate.DefaultKey;SaveShortcutSettings();
+        CancelPushToTalkBinding();breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;pushToTalkKey=PushToTalkGate.DefaultKey;SaveShortcutSettings();
     }
     private bool PushToTalkKeyConflict(int key)=>new[]{breakShortcut,cameraShortcut,microphoneShortcut,Emergency}.Any(binding=>binding?.VirtualKey==key);
-    private string PushToTalkKeyText()=>ShortcutText(new Shortcut(0,pushToTalkKey));
-    private void CapturePushToTalkKey(object sender,KeyEventArgs e)
+    private string PushToTalkKeyText()=>PushToTalkGate.KeyLabel(pushToTalkKey);
+    private void BeginPushToTalkBinding(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
+        capturingPushToTalkBinding=true;
+        PushToTalkBinding.Focus();
+        if(!PushToTalkBinding.IsKeyboardFocusWithin){CancelPushToTalkBinding();return;}
+        PushToTalkBinding.Text="Press a key or click a mouse button…";
+        ShortcutStatus.Text="Press a keyboard key, or click a mouse button inside the binding field. Esc cancels.";
+    }
+    private void CancelPushToTalkBinding()
+    {
+        if(!capturingPushToTalkBinding)return;
+        capturingPushToTalkBinding=false;
+        PushToTalkBinding.Text=PushToTalkKeyText();
+        ShortcutStatus.Text="Binding unchanged.";
+    }
+    private void PushToTalkBindingLostFocus(object sender,KeyboardFocusChangedEventArgs e)=>CancelPushToTalkBinding();
+    private void CapturePushToTalkKey(object sender,KeyEventArgs e)
+    {
+        if(session!=null||!capturingPushToTalkBinding)return;
         var key=e.Key==Key.System?e.SystemKey:e.Key;
-        if(key is Key.Tab or Key.Escape)return;
+        if(key==Key.Tab){CancelPushToTalkBinding();return;}
         e.Handled=true;
-        if(Keyboard.Modifiers!=ModifierKeys.None)return;
-        int vk=KeyInterop.VirtualKeyFromKey(key);
-        if(!PushToTalkGate.ValidKey(vk)){ShortcutStatus.Text="Choose a single letter, number or F1–F12.";return;}
+        if(key==Key.Escape){CancelPushToTalkBinding();return;}
+        if(Keyboard.Modifiers!=ModifierKeys.None){ShortcutStatus.Text="Choose a single key without modifiers.";return;}
+        AssignPushToTalkBinding(KeyInterop.VirtualKeyFromKey(key));
+    }
+    private void CapturePushToTalkMouse(object sender,MouseButtonEventArgs e)
+    {
+        if(session!=null||!capturingPushToTalkBinding)return;
+        e.Handled=true;
+        int logical=e.ChangedButton switch
+        {
+            MouseButton.Left=>0x01,MouseButton.Right=>0x02,MouseButton.Middle=>0x04,
+            MouseButton.XButton1=>0x05,MouseButton.XButton2=>0x06,_=>0
+        };
+        if(logical!=0)AssignPushToTalkBinding(PushToTalkGate.PhysicalMouseKey(logical,GetSystemMetrics(23)!=0)); // SM_SWAPBUTTON
+    }
+    private void AssignPushToTalkBinding(int vk)
+    {
+        if(!PushToTalkGate.ValidKey(vk)){ShortcutStatus.Text="Choose a letter, number, F1–F12, or Mouse 1–5.";return;}
         if(PushToTalkKeyConflict(vk)){ShortcutStatus.Text="That key conflicts with another studio shortcut.";return;}
-        pushToTalkKey=vk;SaveShortcutSettings();
+        capturingPushToTalkBinding=false;
+        pushToTalkKey=vk;
+        SaveShortcutSettings();
+        if(vk is 0x01 or 0x02)ShortcutStatus.Text+=" Note: this mouse button also performs its normal game action.";
     }
     private void RefreshPushToTalkSetup()
     {
