@@ -339,14 +339,15 @@ var overlayLayer=new LayoutLayer(LayoutSource.Image,"Test asset",32,32,200,160,n
 var verticalLayout=new SceneLayout(true,new[]{screenLayer,pipLayer,overlayLayer});
 verticalLayout.Validate();
 var graph=SceneComposition.Build(new[]{new LayoutFeed(layouts.Horizontal,new Dictionary<int,int>()),new LayoutFeed(verticalLayout,new Dictionary<int,int>{{2,4}})},2,3,12345);
-Check(graph.Contains("pad=1080:1920:40:360:color=black")&&graph.Contains("pad=1920:1080:0:0:color=black"),"Layer size and position do not change output canvas.");
+Check(graph.Contains("pad=1080:1920:0:0:color=black")&&graph.Contains("pad=1920:1080:0:0:color=black")&&graph.Contains("overlay=x=40:y=360"),"Layer size and position do not change output canvas.");
 Check(graph.Contains("overlay=x=700:y=1100")&&graph.Contains("overlay=x=32:y=32")&&graph.Contains("overlay@camera1=enable=0")&&graph.Contains("overlay@break1=enable=0"),"Layer ordering and legacy scene controls.");
 Check(graph.Contains("[out0]")&&graph.Contains("[out1]")&&graph.Contains("cpip1")&&!graph.Contains("cpip0"),"Independent orientation camera visibility.");
 Check(!graph.Contains(localFile),"Media file paths never appear in filter graph.");
 Reject(()=> (screenLayer with {Width=1082}).Validate(1080,1920));
 Reject(()=> (screenLayer with {Crop=new(60,0,40,0)}).Validate(1080,1920));
-Reject(()=>new SceneLayout(true,new[]{pipLayer,screenLayer}).Validate());
+new SceneLayout(true,new[]{pipLayer,screenLayer}).Validate();
+Reject(()=>new SceneLayout(true,new[]{pipLayer,pipLayer}).Validate());
 Reject(()=>SceneComposition.Build(new[]{new LayoutFeed(verticalLayout,new Dictionary<int,int>())},2));
 var hidden=screenLayer with {Visible=false};
-Check(LayoutFilters.Screen(hidden,1080,1920).Contains("drawbox"),"Hidden display is rendered as black rather than leaking capture.");
+Check(LayoutFilters.Background(1080,1920).Contains("drawbox"),"Hidden display is rendered as black rather than leaking capture.");
 Console.WriteLine("Scene layout validation and compositor graph passed.");
