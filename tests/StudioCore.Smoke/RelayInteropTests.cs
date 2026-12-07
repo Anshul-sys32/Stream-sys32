@@ -15,7 +15,15 @@ internal static class RelayInteropTests
         Directory.CreateDirectory(dir);
         try
         {
-            using var cert=PairingCertificate.Create(IPAddress.Loopback);
+            // Generate a fixture-only exportable identity. The production QR certificate
+            // deliberately imports a non-exportable Windows key and must remain that way.
+            using var rsa=RSA.Create(2048);
+            var request=new CertificateRequest("CN=Stream-sys32 JSSE test",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection {new Oid("1.3.6.1.5.5.7.3.1")},false));
+            var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(IPAddress.Loopback);request.CertificateExtensions.Add(san.Build());
+            using var cert=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddMinutes(10));
             string pfx=Path.Combine(dir,"identity.pfx");
             File.WriteAllBytes(pfx,cert.Export(X509ContentType.Pfx,"test-only-relay"));
             var info=new ProcessStartInfo(Path.Combine(javaHome,"bin",OperatingSystem.IsWindows()?"java.exe":"java")){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};
