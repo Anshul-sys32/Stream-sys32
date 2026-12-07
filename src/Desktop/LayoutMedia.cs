@@ -20,7 +20,8 @@ internal static class LayoutMedia
         if(input.Length is <8 or >MaxBytes)throw new ArgumentException("Each image or GIF must be 20 MB or smaller.");
         var decoder=BitmapDecoder.Create(input,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnDemand);
         bool gif=source==LayoutSource.Gif;
-        if(gif?decoder is not GifBitmapDecoder:decoder is not (PngBitmapDecoder or JpegBitmapDecoder))
+        var extension=Path.GetExtension(path).ToLowerInvariant();
+        if(gif?decoder is not GifBitmapDecoder||extension!=".gif":decoder is PngBitmapDecoder?extension!=".png":decoder is JpegBitmapDecoder?extension is not (".jpg" or ".jpeg"):true)
             throw new ArgumentException("The file contents must match PNG, JPEG or GIF.");
         if(decoder.Frames.Count is <1 or >300||(!gif&&decoder.Frames.Count!=1))throw new ArgumentException("Media has too many frames (GIF limit: 300).");
         long pixels=0;
@@ -32,7 +33,11 @@ internal static class LayoutMedia
         }
         input.Position=0;
         var image=new BitmapImage();
-        image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=640;image.StreamSource=input;image.EndInit();image.Freeze();
+        image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;
+        var first=decoder.Frames[0];
+        if(first.PixelWidth>=first.PixelHeight)image.DecodePixelWidth=Math.Min(640,first.PixelWidth);
+        else image.DecodePixelHeight=Math.Min(640,first.PixelHeight);
+        image.StreamSource=input;image.EndInit();image.Freeze();
         return image;
     }
     public static PreparedLayouts Stage(SceneLayouts layouts,bool horizontal,bool vertical)
