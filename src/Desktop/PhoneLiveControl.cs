@@ -23,7 +23,7 @@ internal static class PhoneLiveControl
         var adapter=route.Adapter??throw new ArgumentException();
         var phone=route.Phone??throw new ArgumentException();
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
         using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
         var client=connection.Client;var tls=connection.Stream;
         using var close=ct.Register(client.Dispose);

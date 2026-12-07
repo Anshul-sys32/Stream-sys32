@@ -6,4 +6,5 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/StudioCore/StudioCore.csproj" /><Compile Include="../../src/Desktop/DedicatedDns.cs" Link="DedicatedDns.cs" /></ItemGroup>
+  <ItemGroup><None Update="RelayJsse.java" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
 </Project>

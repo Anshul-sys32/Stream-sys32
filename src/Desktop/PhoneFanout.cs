@@ -17,7 +17,7 @@ internal static class PhoneFanout
         var phone = route.Phone ?? throw new InvalidOperationException("Phone address required.");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
         using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
         var client=connection.Client;var tls=connection.Stream;
         using var close=stop.Token.Register(client.Dispose);

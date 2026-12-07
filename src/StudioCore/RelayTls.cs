@@ -25,7 +25,8 @@ public static class RelayTls
         TargetHost=phone.ToString(),
         EnabledSslProtocols=protocols,
         AllowTlsResume=false,
-        EncryptionPolicy=EncryptionPolicy.RequireEncryption
+        EncryptionPolicy=EncryptionPolicy.RequireEncryption,
+        CertificateRevocationCheckMode=System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
     };
 
     // Windows/Android interoperability: try TLS 1.2 first, then a fresh TLS 1.3
@@ -40,7 +41,7 @@ public static class RelayTls
         {
             ct.ThrowIfCancellationRequested();
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(7));
+            deadline.CancelAfter(TimeSpan.FromSeconds(12));
             TcpClient? client=null;SslStream? tls=null;
             bool sawCertificate=false,matched=false,connected=false;
             try
@@ -59,8 +60,8 @@ public static class RelayTls
             {
                 last=ex;
                 if(sawCertificate&&!matched)throw new RelayHandshakeException("Phone certificate fingerprint mismatch. Restart relay and pair again.",ex);
-                var cause=ex.InnerException??ex;
-                failures.Add($"{protocol}: {(connected?(matched?"pin matched":"no verified certificate"):"TCP connect failed")} · {cause.GetType().Name} 0x{cause.HResult:X8}");
+                var causes=new List<string>();for(Exception? cause=ex;cause!=null&&causes.Count<4;cause=cause.InnerException)causes.Add($"{cause.GetType().Name} 0x{cause.HResult:X8}");
+                failures.Add($"{protocol}: {(connected?(matched?"pin matched":"no verified certificate"):"TCP connect failed")} · {string.Join(" / ",causes)}");
                 // A TCP failure is not a TLS protocol incompatibility.
                 if(!connected)break;
             }

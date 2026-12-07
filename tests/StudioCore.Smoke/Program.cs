@@ -255,6 +255,7 @@ async Task PairingTlsRoundTrip(bool correctPin)
 }
 await PairingTlsRoundTrip(true);
 await PairingTlsRoundTrip(false);
+if(Environment.GetEnvironmentVariable("STREAM_SYS32_JSSE_TEST")=="1")await RelayInteropTests.Run();
 Console.WriteLine("QR pairing TLS handshake and mismatched-pin tests passed.");
 Check(!RelayTls.Options(System.Net.IPAddress.Loopback).AllowTlsResume,"Phone connections must perform fresh certificate authentication.");
 

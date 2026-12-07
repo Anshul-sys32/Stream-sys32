@@ -95,9 +95,10 @@ public partial class MainWindow
             {
                 try{await PhoneLiveControl.Run(route,BuildPhoneSnapshot,HandlePhoneCommand,stop.Token);}
                 catch when(stop.IsCancellationRequested){break;}
-                catch
+                catch(Exception ex)
                 {
                     if(phoneControlStop!=stop)break;
+                    if(ex is RelayHandshakeException failure)Log("Phone control TLS: "+failure.Diagnostic);
                     phonePreview=false;ClearPhoneChat();RefreshLivePreview();
                     Log("Phone live controls disconnected; streaming is unaffected. Retrying local connection.");
                     await Task.Delay(5000,stop.Token);

@@ -43,7 +43,7 @@ public partial class MainWindow
 
         try
         {
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(35));
             stage="certificate";
             using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,fingerprint,timeout.Token);
             var tls=connection.Stream;
@@ -70,6 +70,7 @@ public partial class MainWindow
                 "certificate"=> $"Phone connection failed ({ex.GetType().Name}, 0x{(ex.InnerException??ex).HResult:X8}). Check hotspot and selected adapter.",
                 _=>"Phone did not confirm pairing. Update both apps, restart the relay, and paste fresh credentials."
             };
+            Log("Phone pairing: "+PairingSummary.Text);
             return false;
         }
         finally { pairingBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }

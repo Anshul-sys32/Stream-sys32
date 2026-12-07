@@ -57,7 +57,13 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet build src/Desktop/Desktop.csproj -c Release
       - run: dotnet build src/NetworkProbe/NetworkProbe.csproj -c Release
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - run: dotnet run --project tests/StudioCore.Smoke/StudioCore.Smoke.csproj -c Release
+        env:
+          STREAM_SYS32_JSSE_TEST: '1'
       - name: Package official public platform OAuth configuration
         shell: pwsh
         env:

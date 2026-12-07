@@ -40,7 +40,7 @@ internal sealed class NetworkTunnel : IAsyncDisposable
         using var cancelLocal = ct.Register(local.Dispose);
         listener.Stop();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
         using var connection=route.Mode==RouteMode.Android?await PhoneRelayConnection.OpenAsync(route.Adapter??throw new InvalidOperationException(),route.Phone??throw new InvalidOperationException(),route.Fingerprint,timeout.Token):null;
         using var remote = connection==null?await OpenAsync(timeout.Token):null;
         using var cancelRemote = ct.Register((connection?.Client??remote!).Dispose);

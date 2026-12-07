@@ -20,10 +20,13 @@ class RelayService : Service() {
         @Volatile private var state = "Stopped"
         @Volatile private var pair = ""
         @Volatile private var tlsDiagnostic = ""
+        private val authenticated = AtomicInteger()
+        private val handshakeFailures = AtomicInteger()
+        @Volatile private var lastAuthenticatedProtocol = ""
         @Volatile private var aiStatus = "Camera AI: idle"
         private val count = AtomicInteger()
         private val uploaded = AtomicLong()
-        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\n$tlsDiagnostic\n$aiStatus"
+        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\nAuthenticated relay connections: ${authenticated.get()} · last TLS: ${lastAuthenticatedProtocol.ifBlank { "none" }}\nFailed/abandoned handshakes: ${handshakeFailures.get()}\n$tlsDiagnostic\n$aiStatus"
         fun pairing() = pair
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
@@ -77,7 +80,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; tlsDiagnostic = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); state = "Starting relay"; stopReason = null
+        running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -173,12 +176,16 @@ class RelayService : Service() {
         var counted = false
         var publisherPermit=false
         try {
-            client.soTimeout = 10000
+            client.soTimeout = 15000
             try {
+                client.useClientMode = false
+                client.enabledProtocols = RelayIdentity.protocols(client.supportedProtocols)
                 client.startHandshake()
-                tlsDiagnostic = "Secure connection: " + client.session.protocol
             } catch (ex: Exception) {
-                tlsDiagnostic = "PC TLS handshake: " + RelayIdentity.describeFailure(ex) + ". Verify fresh pairing details."
+                handshakeFailures.incrementAndGet()
+                val detail=RelayIdentity.describeFailure(ex)
+                tlsDiagnostic = "Last incomplete TLS attempt: $detail. Check PC pairing or event log for the client-side error."
+                android.util.Log.w("StreamSys32TLS", tlsDiagnostic)
                 return
             }
             val input = client.inputStream
@@ -191,6 +198,8 @@ class RelayService : Service() {
                 }
                 return
             }
+            authenticated.incrementAndGet(); lastAuthenticatedProtocol=client.session.protocol
+            tlsDiagnostic = "Relay authenticated ($protocol) · " + client.session.protocol
             if (protocol == "SS32/CHECK/1") {
                 val reply = if (cell != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
