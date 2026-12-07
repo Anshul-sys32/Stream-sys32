@@ -31,7 +31,7 @@ internal class RecoveryQueue(
         }
     }
     fun suspend() = lock.withLock {
-        accepting = false; discard(); keyframe = true; changed.signalAll()
+        accepting = false; restart = false; discard(); keyframe = true; changed.signalAll()
     }
     fun stop() = lock.withLock {
         stopped = true; accepting = false; discard(); changed.signalAll()
