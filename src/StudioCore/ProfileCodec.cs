@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace StreamSys32.Studio;
 
 // Portable, credential-free profile. Never include tokens, key references, local executable paths or network addresses.
-public sealed record ProfileOutput(string Label,string Server,bool Vertical,bool Enabled,int? BitrateOverride=null);
+public sealed record ProfileOutput(string Label,string Server,bool Vertical,bool Enabled,[property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? BitrateOverride=null);
 public sealed record StreamingProfile(int Version,string Capture,string Encoder,int BitrateKbps,int Fps,string AudioDevice,IReadOnlyList<ProfileOutput> Outputs);
 
 public static class ProfileCodec

@@ -71,6 +71,22 @@ try
     for(int y=704;y<966;y+=13)for(int x=1204;x<1676;x+=13)
         Check(Pixel(masked,1920,x,y)==Pixel(normal,1920,x,y),"Privacy mask altered independent camera layer.");
     Console.WriteLine("App privacy and camera layer independence passed.");
+    // Run the actual grouped composition + shared audio graph through FFmpeg.
+    // Two rates reuse the landscape composition; portrait remains independent.
+    var groupedRates=BitrateGroups.Plan(new[]{new BitrateFeed(false,1200),new BitrateFeed(false,600),new BitrateFeed(true,600)});
+    string groupedGraph=SceneComposition.Build(new[]{new LayoutFeed(defaults.Horizontal,new Dictionary<int,int>()),new LayoutFeed(defaults.Vertical,new Dictionary<int,int>())},defaultFit:true,outputHeight:720)
+        +";"+BitrateGroups.SplitComposed(groupedRates)+";"+MicrophoneMix.BuildMixer(-1,0,false,true,groupedRates.Length);
+    var groupedArgs=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=s=640x360:r=10","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-filter_complex_threads","2","-filter_complex",groupedGraph};
+    for(int i=0;i<groupedRates.Length;i++)
+    {
+        groupedArgs.AddRange(new[]{"-map",$"[enc{i}]","-map",$"[aout{i}]","-t","0.5","-threads","2"});
+        groupedArgs.AddRange(CaptureEncoding.Output("libx264",10,groupedRates[i].Kbps));
+        groupedArgs.Add(Path.Combine(dir,$"group-{i}.flv"));
+    }
+    await Run(groupedArgs.ToArray());
+    for(int i=0;i<groupedRates.Length;i++)
+        Check(new FileInfo(Path.Combine(dir,$"group-{i}.flv")).Length>100,"Every distinct bitrate group must produce media.");
+    Console.WriteLine("Independent grouped video/audio encoding passed.");
     // Real FFmpeg graph: mute the mic tone while preserving the separate input.
     async Task<double> MicRms(bool muted,bool other,int feeds,int micGain=0,int gameGain=0)
     {

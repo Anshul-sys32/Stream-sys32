@@ -694,7 +694,7 @@ public partial class MainWindow : Window
                 if(request!=null)
                 {
                     if(request.Index<0)targets=targets.Select(t=>t with {BitrateOverride=null}).ToList();
-                    else targets[request.Index]=targets[request.Index] with {BitrateOverride=request.Kbps};
+                    else targets=targets.Select((t,i)=>i==request.Index?t with {BitrateOverride=request.Kbps}:t).ToList();
                 }
                 capture=capture with {Bitrate=next,QualityCeilingKbps=Math.Max(bitrate,next)};
                 if(request!=null)
@@ -709,6 +709,8 @@ public partial class MainWindow : Window
                     var probeError=await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups);
                     if(captureStopRequested||closingAfterStop)break;
                     if(probeError!=null){Log("Bitrate change failed preflight; session stopped. "+probeError);break;}
+                    if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display)||GpuVideoPipeline.Desktop(pipeline)&&DisplayCapture.Enumerate().Count!=1)
+                    {Log("Bitrate restart canceled after preflight: route or display changed. No fallback.");break;}
                 }
                 active=new StreamingSession(capture,route,targets,Log);session=active;
                 bitrateRestarting=false;RegisterSessionHotkey();
