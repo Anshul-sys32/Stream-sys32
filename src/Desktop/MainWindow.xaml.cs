@@ -45,6 +45,10 @@ public partial class MainWindow : Window
         LoadAdapters();
         AddRow("YouTube — Main", "rtmps://a.rtmps.youtube.com/live2");
         NetworkChanged(this, null);
+        Config.SelectionChanged += (_,e) => { if (ReferenceEquals(e.OriginalSource,Config)) RefreshWorkflow(); };
+        Config.IsEnabledChanged += (_,_) => RefreshWorkflow();
+        StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
+        RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
             youtubeOperation?.Cancel();
@@ -56,6 +60,61 @@ public partial class MainWindow : Window
             await session.Completion;
             closingAfterStop = true; Close();
         };
+    }
+    private int returnStage;
+    private int settingsParent = 5;
+    private bool monitoring;
+    private void OpenSettings(object sender, RoutedEventArgs e)
+    {
+        if (!Config.IsEnabled || session != null) return;
+        if (monitoring) { monitoring=false; Config.Visibility=Visibility.Visible; WorkflowMonitor.Visibility=Visibility.Collapsed; }
+        if (Config.SelectedIndex < 5) returnStage=Config.SelectedIndex;
+        Config.SelectedIndex=5;
+        RefreshWorkflow();
+    }
+    private void OpenWorkflowPage(object sender, RoutedEventArgs e)
+    {
+        if (!Config.IsEnabled || sender is not Button b || !int.TryParse(b.Tag?.ToString(),out int index)) return;
+        if (Config.SelectedIndex < 5) returnStage=Config.SelectedIndex;
+        settingsParent=Config.SelectedIndex==6?6:5;
+        Config.SelectedIndex=index;
+    }
+    private void WorkflowBackClick(object sender, RoutedEventArgs e)
+    {
+        if (monitoring) { if (session!=null || !Config.IsEnabled) return; monitoring=false; WorkflowMonitor.Visibility=Visibility.Collapsed; Config.Visibility=Visibility.Visible; Config.SelectedIndex=4; RefreshWorkflow(); return; }
+        if (!Config.IsEnabled) return;
+        int page=Config.SelectedIndex;
+        Config.SelectedIndex=page switch { 5=>returnStage, 7 or 12=>6, >5=>settingsParent, >0=>page-1, _=>0 };
+        if(Config.SelectedIndex==6) settingsParent=5;
+    }
+    private void WorkflowNextClick(object sender, RoutedEventArgs e)
+    {
+        if (Config.IsEnabled && Config.SelectedIndex is >=0 and <4) Config.SelectedIndex++;
+    }
+    private void ShowWorkflowMonitor()
+    {
+        monitoring=true;
+        Config.Visibility=Visibility.Collapsed;
+        WorkflowMonitor.Visibility=Visibility.Visible;
+        RefreshWorkflow();
+    }
+    private void RefreshWorkflow()
+    {
+        if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null) return;
+        int page=Config.SelectedIndex;
+        string[] stages={"Setup","Inputs","Destinations","Scenes","Go live"};
+        bool busy=!Config.IsEnabled;
+        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page>=5?"SETTINGS":page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
+        WorkflowSettings.Visibility=monitoring||page>=5?Visibility.Collapsed:Visibility.Visible;
+        WorkflowSettings.IsEnabled=!busy;
+        WorkflowBack.Visibility=(monitoring||page>0)?Visibility.Visible:Visibility.Collapsed;
+        WorkflowBack.IsEnabled=!busy && session==null;
+        WorkflowNext.Visibility=!monitoring&&page>=0&&page<4?Visibility.Visible:Visibility.Collapsed;
+        WorkflowNext.IsEnabled=!busy;
+        StartButton.Visibility=!monitoring&&page==4?Visibility.Visible:Visibility.Collapsed;
+        StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
+        if(page==4)
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim()}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -481,6 +540,7 @@ public partial class MainWindow : Window
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            ShowWorkflowMonitor();
             pendingBreakImage=null;
             pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false; RenderSceneControls();

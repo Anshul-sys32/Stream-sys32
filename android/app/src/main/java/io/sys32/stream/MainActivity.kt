@@ -60,6 +60,11 @@ class MainActivity : Activity() {
     private lateinit var hosts: EditText
     private lateinit var overview: ScrollView
     private lateinit var settings: ScrollView
+    private lateinit var addressSettings: ScrollView
+    private lateinit var hostsSettings: ScrollView
+    private lateinit var aboutSettings: ScrollView
+    private lateinit var connectionPage: ScrollView
+    private lateinit var pairingPage: ScrollView
     private lateinit var previewPage: ScrollView
     private lateinit var commentsPage: LinearLayout
     private lateinit var liveImage: ImageView
@@ -263,7 +268,7 @@ class MainActivity : Activity() {
 
         val pairing = card()
         pairing.block(text("02  ·  Pair your PC", 19f, ink, true))
-        pairing.block(caption("Open Network → Pair with phone QR on your PC."), 6)
+        pairing.block(caption("Open Setup → Pair with phone QR on your PC."), 6)
         pairingDetails = text("Start the relay to generate credentials.", 13f, muted).apply {
             background = shape(field, 12, border)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -294,9 +299,21 @@ class MainActivity : Activity() {
         }
         pairing.block(manualPairingButton, 8)
         pairing.block(manualPairingPanel)
-        home.block(network, 14)
-        home.block(pairing, 14)
-        home.block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply."), 14)
+        val setupMenu=card()
+        setupMenu.block(heading("Setup"))
+        setupMenu.block(button("Phone connection  ›") { showPage(7) },8)
+        setupMenu.block(button("Pair your PC  ›") { showPage(8) },6)
+        home.block(setupMenu,14)
+        connectionPage=scroll(page().apply {
+            block(button("‹ Back") { showPage(0) })
+            block(network,12)
+            block(button("Continue to pairing  ›") { showPage(8) },12)
+        })
+        pairingPage=scroll(page().apply {
+            block(button("‹ Back") { showPage(7) })
+            block(pairing,12)
+            block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply."),14)
+        })
         val liveMenu=card()
         liveMenu.block(heading("Live studio"))
         liveMenu.block(caption("Monitor your outgoing stream and control scenes from the paired PC."),6)
@@ -315,7 +332,8 @@ class MainActivity : Activity() {
         addressCard.block(caption("Optional. Enter the phone's hotspot IPv4 address if it isn't detected automatically."), 6)
         manual = input("192.168.x.x").apply { contentDescription = "Manual phone IPv4 address" }
         addressCard.block(manual, 12)
-        preferences.block(addressCard, 16)
+        addressSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(addressCard,12) })
+        preferences.block(button("Manual address  ›") { showPage(4) },16)
         val hostsCard = card()
         hostsCard.block(heading("Allowed publishing hosts"))
         hostsCard.block(caption("Exact hostnames only, separated by spaces. This allowlist limits which servers the relay can reach."), 6)
@@ -324,7 +342,8 @@ class MainActivity : Activity() {
             contentDescription = "Allowed publishing hostnames"
         }
         hostsCard.block(hosts, 12)
-        preferences.block(hostsCard, 14)
+        hostsSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(hostsCard,12) })
+        preferences.block(button("Allowed publishing hosts  ›") { showPage(5) },8)
         val about = card()
         about.block(heading("About Stream-sys32"))
         about.block(caption("Developed by Anshul Chauhan"), 5)
@@ -332,7 +351,8 @@ class MainActivity : Activity() {
         about.block(button("Buy me a coffee") { openLink("https://support.anshulchauhan405405.workers.dev/") }, 8)
         about.block(caption("Installed version · v" + BuildConfig.VERSION_NAME), 12)
         about.block(button("Check for updates") { checkForUpdates() }, 8)
-        preferences.block(about, 14)
+        aboutSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(about,12) })
+        preferences.block(button("About & updates  ›") { showPage(6) },8)
         settings = scroll(preferences)
 
         val live=page()
@@ -400,6 +420,7 @@ class MainActivity : Activity() {
         pages.addView(settings, FrameLayout.LayoutParams(-1, -1))
         pages.addView(previewPage,FrameLayout.LayoutParams(-1,-1))
         pages.addView(commentsPage,FrameLayout.LayoutParams(-1,-1))
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage).forEach { pages.addView(it,FrameLayout.LayoutParams(-1,-1)) }
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = vertical().apply {
             setPadding(dp(20), dp(12), dp(20), dp(12))
@@ -432,15 +453,16 @@ class MainActivity : Activity() {
     private fun showPage(index: Int) {
         if(selectedPage==2&&index!=2)LiveControl.send("preview",false)
         if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
-        selectedPage=index.coerceIn(0,3)
+        selectedPage=index.coerceIn(0,8)
         revealPairing = false
         manualPairingExpanded = false
         overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
         settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
         previewPage.visibility=if(selectedPage==2)View.VISIBLE else View.GONE
         commentsPage.visibility=if(selectedPage==3)View.VISIBLE else View.GONE
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage).forEachIndexed { i, view -> view.visibility=if(selectedPage==i+4) View.VISIBLE else View.GONE }
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
-            val selected = i == selectedPage || (i==0&&selectedPage>=2)
+            val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..8
             view.isSelected = selected
             view.background = ripple(if (selected) accent else surface, 10)
             view.setTextColor(if (selected) bg else muted)
@@ -518,7 +540,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity result API")
     override fun onBackPressed() {
-        if(selectedPage!=0)showPage(0) else super.onBackPressed()
+        when(selectedPage) { in 4..6 -> showPage(1); 8 -> showPage(7); 0 -> super.onBackPressed(); else -> showPage(0) }
     }
 
     private fun reloadAddresses(preferred: String? = addresses.selectedItem?.toString()) {
