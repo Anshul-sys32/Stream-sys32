@@ -33,7 +33,8 @@ public partial class MainWindow
     {
         var active=session;
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
-        RecoveryHealth.Text=active?.HealthSummary()??(lastSuggestedBitrate>=500?$"Idle · last suggested bitrate {lastSuggestedBitrate} kbps":"Recovery telemetry: idle");
+        RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
+        RecoveryHealth.Text=active!=null?CombinedRecoveryHealth():(lastSuggestedBitrate>=500?$"Idle · last suggested bitrate {lastSuggestedBitrate} kbps":"Recovery telemetry: idle");
         ApplyRecoveryBitrate.IsEnabled=active==null&&lastSuggestedBitrate>=500;
         active?.Preview.Enable(desktopPreview||phonePreview);
         var bytes=desktopPreview?active?.Preview.Image:null;
@@ -99,7 +100,7 @@ public partial class MainWindow
         var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
         return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive,
-            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,active?.HealthSummary()??"Recovery telemetry: idle");
+            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,CombinedRecoveryHealth());
     }
     private async Task HandlePhoneCommand(PhoneLiveCommand cmd)
     {
