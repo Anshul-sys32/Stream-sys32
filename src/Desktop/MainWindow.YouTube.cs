@@ -245,6 +245,11 @@ public partial class MainWindow
         string? id=selected?.Id;
         if(activeIds.Length>0 && (id==null || !activeIds.Contains(id,StringComparer.Ordinal)))
             id=activeIds.Length==1?activeIds[0]:null;
+        if(session!=null && activeIds.Length==0)
+        {
+            var bound=(YouTubeStreams.ItemsSource as IEnumerable<YouTubeStream>)?.FirstOrDefault(s=>s.Id==selected?.StreamId);
+            if(bound==null||!session.HasYouTubeTarget(bound))id=null;
+        }
         OpenFixedUrl(YouTubeStudioLinks.LiveControlRoom(id));
     }
     private void OpenGoogleCloud(object sender,RoutedEventArgs e)=>OpenFixedUrl("https://console.cloud.google.com/apis/credentials");

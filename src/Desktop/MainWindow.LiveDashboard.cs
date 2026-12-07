@@ -30,7 +30,9 @@ public partial class MainWindow
         QuickGameGain.Text=active?.CanAdjustGameGain==true?(active.GameGainConfirmed?GainText(active.GameGainDb):"Unconfirmed"):"—";
         QuickMicGain.Text=active?.CanAdjustMicGain==true?(active.MicGainConfirmed?GainText(active.MicGainDb):"Unconfirmed"):"—";
         bool youtubeConnected=youtube?.IsConnected==true;
-        OpenYouTubeControlRoom.Visibility=youtubeConnected?Visibility.Visible:Visibility.Collapsed;
+        bool manualYouTube=rows.Any(r=>r.Enabled.IsChecked==true&&Uri.TryCreate(r.Server.Text.Trim(),UriKind.Absolute,out var server)&&
+            (server.IdnHost.Equals("youtube.com",StringComparison.OrdinalIgnoreCase)||server.IdnHost.EndsWith(".youtube.com",StringComparison.OrdinalIgnoreCase)));
+        OpenYouTubeControlRoom.Visibility=youtubeConnected||manualYouTube?Visibility.Visible:Visibility.Collapsed;
         YouTubeControlUnavailable.Visibility=youtubeConnected?Visibility.Collapsed:Visibility.Visible;
         if(!ReferenceEquals(dashboardSession,active)||dashboardRows.Count!=views.Count)
         {
