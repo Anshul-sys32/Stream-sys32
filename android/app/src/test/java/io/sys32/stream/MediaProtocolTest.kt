@@ -64,4 +64,62 @@ class MediaProtocolTest {
             assertTrue("No received media; "+File(dir,"receiver.log").readText(),output.exists() && output.length()>1024)
         } finally { receiver?.destroyForcibly(); dir.deleteRecursively() }
     }
+
+    @Test fun fanoutSurvivesTemporaryDestinationFailure() {
+        val available=runCatching{ProcessBuilder("ffmpeg","-version").redirectErrorStream(true).start().also{
+            it.inputStream.readBytes();it.waitFor()
+        }.exitValue()==0}.getOrDefault(false)
+        assumeTrue("FFmpeg required for local recovery test",available)
+        val dir=Files.createTempDirectory("ss32-fanout-recovery").toFile()
+        val receivers=mutableListOf<Process>()
+        var producer:Process?=null
+        val executor=java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val ports=ServerSocket(0).use{a->ServerSocket(0).use{b->listOf(a.localPort,b.localPort)}}
+            ports.forEachIndexed{i,port->
+                receivers.add(ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-rtmp_listen","1",
+                    "-i","rtmp://127.0.0.1:$port/live/test","-c","copy","-f","flv",File(dir,"receiver-$i.flv").absolutePath)
+                    .redirectErrorStream(true).redirectOutput(File(dir,"receiver-$i.log")).start())
+            }
+            val failures=java.util.concurrent.atomic.AtomicInteger()
+            val recovered=java.util.concurrent.atomic.AtomicBoolean()
+            val healthy=java.util.concurrent.atomic.AtomicBoolean()
+            val successfulConnects=java.util.concurrent.atomic.AtomicIntegerArray(2)
+            val targets=ports.map{RtmpTarget(false,"127.0.0.1",it,"live","test")}
+            // Let the actual receivers bind before producing real-time FLV.
+            Thread.sleep(500)
+            val source=ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-re","-f","lavfi","-i","testsrc2=size=160x90:rate=10",
+                "-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-t","10","-c:v","libx264","-tune","zerolatency",
+                "-pix_fmt","yuv420p","-g","10","-c:a","aac","-f","flv","pipe:1").redirectError(File(dir,"source.log")).start()
+            producer=source
+            val fanout=FlvFanout(targets,{target->
+                val i=ports.indexOf(target.port)
+                if(i==1&&failures.getAndIncrement()<2)throw IOException("Simulated temporary cellular failure")
+                Socket().also{socket->
+                    try{socket.connect(InetSocketAddress("127.0.0.1",target.port),1500);successfulConnects.incrementAndGet(i)}
+                    catch(e:Exception){socket.close();throw e}
+                }
+            },{socket->runCatching{socket.close()}},{i,state->
+                if(state=="publishing")if(i==0)healthy.set(true) else recovered.set(true)
+            },{})
+            val job=executor.submit{source.inputStream.use{fanout.run(it)}}
+            job.get(25,TimeUnit.SECONDS)
+            assertTrue("Synthetic media producer failed",source.waitFor(5,TimeUnit.SECONDS)&&source.exitValue()==0)
+            assertTrue("Unaffected destination did not publish",healthy.get())
+            assertTrue("Failed destination did not recover",recovered.get())
+            assertEquals("Healthy destination must not reconnect",1,successfulConnects.get(0))
+            assertEquals("Recovered destination should need one successful socket",1,successfulConnects.get(1))
+            receivers.forEachIndexed{i,receiver->
+                assertTrue("Receiver did not exit",receiver.waitFor(10,TimeUnit.SECONDS))
+                val file=File(dir,"receiver-$i.flv")
+                assertTrue("Receiver $i has no media; "+File(dir,"receiver-$i.log").readText(),file.exists()&&file.length()>1024)
+                val tags=mutableListOf<FlvTag>()
+                file.inputStream().use{input->val reader=FlvReader(input);while(true)tags.add(reader.next()?:break)}
+                val first=tags.first{it.type==9&&it.data[1].toInt()==1}
+                assertEquals("Recovered stream begins on a keyframe",0x10,first.data[0].toInt() and 0xf0)
+            }
+        } finally {
+            producer?.destroyForcibly();receivers.forEach{it.destroyForcibly()};executor.shutdownNow();dir.deleteRecursively()
+        }
+    }
 }
