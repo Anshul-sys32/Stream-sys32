@@ -215,12 +215,36 @@ public sealed class YouTubeOAuth : IDisposable
         }
         return list;
     }
-    public async Task<YouTubeBroadcast> CreateBroadcast(string title,string privacy,string streamId,bool madeForKids,CancellationToken ct)
+    public async Task<YouTubeStream> CreateStream(string title,CancellationToken ct)
     {
-        if(string.IsNullOrWhiteSpace(title)||title.Length>100||privacy is not ("private" or "unlisted" or "public")||string.IsNullOrWhiteSpace(streamId))
+        if(string.IsNullOrWhiteSpace(title)||title.Length>100)throw new ArgumentException("Enter a stream title of up to 100 characters.");
+        using var doc=await Write("liveStreams?part=snippet,cdn,contentDetails,status",new {
+            snippet=new {title=title.Trim()},
+            cdn=new {ingestionType="rtmp",resolution="variable",frameRate="variable"},
+            contentDetails=new {isReusable=false}
+        },ct);
+        var item=doc.RootElement;
+        var info=item.GetProperty("cdn").GetProperty("ingestionInfo");
+        var server=info.GetProperty("rtmpsIngestionAddress").GetString();
+        var key=info.GetProperty("streamName").GetString();
+        var id=item.GetProperty("id").GetString();
+        if(!SafeIngest(server)||string.IsNullOrEmpty(key)||key.Length>512||key.Any(ch=>ch<33||ch>126)||string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("YouTube did not return a usable secure ingest endpoint.");
+        return new YouTubeStream(id,title.Trim(),server!,key,"created");
+    }
+    public async Task<YouTubeBroadcast> ReadBroadcast(string id,CancellationToken ct)
+    {
+        using var doc=await Get("liveBroadcasts?part=snippet,status,contentDetails&id="+Uri.EscapeDataString(id),ct);
+        var items=doc.RootElement.GetProperty("items");
+        if(items.GetArrayLength()!=1)throw new InvalidOperationException("YouTube broadcast unavailable.");
+        return Broadcast(items[0]);
+    }
+    public async Task<YouTubeBroadcast> CreateBroadcast(string title,string privacy,string streamId,bool madeForKids,CancellationToken ct,string description="")
+    {
+        if(string.IsNullOrWhiteSpace(title)||title.Length>100||description.Length>5000||privacy is not ("private" or "unlisted" or "public")||string.IsNullOrWhiteSpace(streamId))
             throw new ArgumentException("Enter a title, privacy and existing stream.");
         using var doc=await Write("liveBroadcasts?part=snippet,status,contentDetails",new {
-            snippet=new {title=title.Trim(),scheduledStartTime=DateTimeOffset.UtcNow.AddMinutes(1).ToString("O")},
+            snippet=new {title=title.Trim(),description,scheduledStartTime=DateTimeOffset.UtcNow.AddMinutes(1).ToString("O")},
             status=new {privacyStatus=privacy,selfDeclaredMadeForKids=madeForKids},
             contentDetails=new {enableAutoStart=false,enableAutoStop=false,monitorStream=new {enableMonitorStream=false}}
         },ct);

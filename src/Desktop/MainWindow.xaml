@@ -250,22 +250,24 @@
       </StackPanel>
      </StackPanel></Border></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Where are you streaming?"/><TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18" Text="Choose the connected channels you want to include. Accounts are managed separately in Settings."/><TextBlock x:Name="DestinationEmpty" Text="No channels connected yet. Connect a streaming account to get started." Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,8"/><Button local:StudioIcon.Data="M12,3 A4,4 0 1 0 12,11 A4,4 0 1 0 12,3 M4,21 V19 A8,6 0 0 1 20,19 V21" Content="Connect or manage accounts" Click="OpenAccountsFromSetup" HorizontalAlignment="Left" Margin="0,0,0,16"/><StackPanel x:Name="Destinations"/><StackPanel x:Name="YouTubeConnectedPanel" Visibility="Collapsed">
-        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
+       <Border Style="{StaticResource Card}" Margin="0,12,0,12"><StackPanel x:Name="YouTubeBroadcastControls">
+         <TextBlock FontSize="17" FontWeight="SemiBold" Text="Prepare a YouTube broadcast"/>
+         <TextBlock Foreground="{DynamicResource MutedBrush}" Text="We create the secure stream and bind it automatically. Start streaming publishes it after YouTube confirms ingest."/>
+         <TextBlock Text="Broadcast title" Margin="0,8,0,0"/><TextBox x:Name="YouTubeBroadcastTitle" MaxLength="100"/>
+         <TextBlock Text="Description (optional)"/><TextBox x:Name="YouTubeDescription" MaxLength="5000" AcceptsReturn="True" Height="70" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+         <TextBlock Text="Visibility"/><ComboBox x:Name="YouTubePrivacy" SelectedIndex="0"><ComboBoxItem Content="unlisted"/><ComboBoxItem Content="private"/><ComboBoxItem Content="public"/></ComboBox>
+         <TextBlock Text="Audience"/><ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
+         <TextBlock Text="Video format"/><ComboBox x:Name="YouTubeNewFormat" SelectedIndex="0"><ComboBoxItem Content="Horizontal · 16:9"/><ComboBoxItem Content="Vertical · 9:16"/></ComboBox>
+         <Button local:StudioIcon.Data="M12,4 V20 M4,12 H20" Content="Prepare &amp; include broadcast" Click="PrepareYouTubeBroadcast" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Left"/>
+         <TextBlock x:Name="YouTubePrepareStatus" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
+       </StackPanel></Border>
+       <Expander Header="Existing streams and manual broadcast setup" IsExpanded="False">        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
         <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
         <TextBlock x:Name="YouTubeStreamStatus" Foreground="{DynamicResource MutedBrush}"/>
         <WrapPanel><Button local:StudioIcon.Data="M12,4 V20 M4,12 H20" x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button local:StudioIcon.Data="M20,10 A8,8 0 0 0 5,7 L3,10 M3,4 V10 H9 M4,14 A8,8 0 0 0 19,17 L21,14 M21,20 V14 H15" x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
-        <StackPanel x:Name="YouTubeBroadcastControls" Margin="0,14,0,0">
-         <TextBlock FontSize="17" FontWeight="SemiBold" Text="Broadcast controls"/>
-         <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Create a broadcast using the selected ingest stream, start the local stream, then go live here. Ending a broadcast is permanent."/>
-         <TextBlock Text="Broadcast title" Margin="0,8,0,0"/>
-         <TextBox x:Name="YouTubeBroadcastTitle" MaxLength="100"/>
-         <TextBlock Text="Visibility"/>
-         <ComboBox x:Name="YouTubePrivacy" SelectedIndex="0"><ComboBoxItem Content="unlisted"/><ComboBoxItem Content="private"/><ComboBoxItem Content="public"/></ComboBox>
-         <TextBlock Text="Audience"/>
-         <ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
-         <Button local:StudioIcon.Data="M8,4 L20,12 8,20 Z" Content="Create and bind broadcast" Click="CreateYouTubeBroadcast" HorizontalAlignment="Left"/>
-        </StackPanel>
-       </StackPanel><TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0" Text="For YouTube Shorts, choose a vertical feed. Linked dual-format streams must be configured in YouTube Studio."/></StackPanel></ScrollViewer></TabItem>
+<Button Content="Create broadcast using selected existing stream" Click="CreateYouTubeBroadcast"/></Expander>
+       <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0" Text="Prepare separate horizontal or vertical broadcasts as needed. Linked dual-format broadcasting on a single event is not configured by this app."/>
+       </StackPanel></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Make the stream yours"/><TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18" Text="Use the default layout or customise your scene. Changes apply to the next stream."/><Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Path Data="M3,3 H21 V21 H3 Z M3,9 H21 M10,9 V21" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False"/><TextBlock FontSize="17" FontWeight="SemiBold" Text="Stream layout"/></StackPanel>
       <TextBlock Foreground="{DynamicResource MutedBrush}" Text="Independent 1920 × 1080 and 1080 × 1920 canvases. Position, resize and crop screen/camera layers or add images and animated GIFs." TextWrapping="Wrap"/><CheckBox x:Name="UseCustomLayout" Content="Use custom stream layouts" IsChecked="False" Checked="LayoutEnabledChanged" Unchecked="LayoutEnabledChanged" Margin="0,10,0,0"/><Button local:StudioIcon.Data="M3,3 H21 V21 H3 Z M3,9 H21 M10,9 V21" Content="Edit horizontal / vertical layouts" Click="EditStreamLayout" Visibility="{Binding IsChecked, ElementName=UseCustomLayout, Converter={StaticResource WorkflowBoolVisibility}}"/><TextBlock x:Name="LayoutStatus" Foreground="{DynamicResource MutedBrush}" Text="Default full-canvas screen fit · custom layouts are retained." TextWrapping="Wrap"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Layout changes are applied at the next session start. Camera layers require the optional camera enabled in Inputs." TextWrapping="Wrap" Margin="0,6,0,0"/>
      </StackPanel></Border><Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Path Data="M7,5 V19 M17,5 V19" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False"/><TextBlock FontSize="17" FontWeight="SemiBold" Text="Break screen"/></StackPanel>
@@ -295,7 +297,7 @@
       </StackPanel>
      </Border>
 
-     <Button local:StudioIcon.Data="M8,4 L20,12 8,20 Z" Content="Open YouTube Studio" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/>
+     <Button local:StudioIcon.Data="M8,4 L20,12 8,20 Z" Content="YouTube Studio (optional account tools)" Click="OpenYouTubeStudio" HorizontalAlignment="Left"/>
     </StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Video and audio"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>      <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Video quality" Margin="0,0,0,10"/>
@@ -358,7 +360,7 @@
 </StackPanel></ScrollViewer></TabItem>
 <TabItem Header="Manual audio device"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual audio device"/><StackPanel><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Exact DirectShow audio input name. Desktop/system audio is available only if Windows exposes a compatible capture device."/><TextBox x:Name="AudioDevice" TextChanged="AudioDeviceChanged"/></StackPanel></StackPanel></ScrollViewer></TabItem>
 <TabItem Header="Manual camera device"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual camera device"/><StackPanel><TextBlock Text="Exact DirectShow video input name"/><TextBox x:Name="CameraDevice"/></StackPanel></StackPanel></ScrollViewer></TabItem>
-<TabItem Header="YouTube horizontal + vertical setup"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="YouTube horizontal + vertical setup"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="YouTube horizontal + vertical setup"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="YouTube horizontal + vertical setup"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Use separate horizontal and vertical broadcasts. Linked dual-format events are not supported by the current in-app integration."/></StackPanel></ScrollViewer></TabItem>
 <TabItem Header="YouTube broadcast"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel></StackPanel></ScrollViewer></TabItem>
 <TabItem Header="Manual feed"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual feed"/><Button local:StudioIcon.Data="M12,4 V20 M4,12 H20" HorizontalAlignment="Left" Content="Add manual feed" Click="AddDestination"/></StackPanel></ScrollViewer></TabItem>
 <TabItem Header="Google OAuth setup and privacy"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Google OAuth setup and privacy"/><StackPanel>

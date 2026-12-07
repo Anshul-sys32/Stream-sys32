@@ -97,7 +97,7 @@ public partial class MainWindow
         var streams=await youtube.Streams(ct);
         YouTubeStreams.ItemsSource=streams;
         YouTubeStreams.SelectedIndex=-1;
-        YouTubeStreamStatus.Text=streams.Count==0?"No compatible existing RTMPS streams. A stream key must be configured first.":"Select a stream. Only existing YouTube RTMPS endpoints are listed.";
+        YouTubeStreamStatus.Text=streams.Count==0?"No existing streams. Prepare a new broadcast; we create its secure ingest automatically.":"Existing streams are optional for advanced workflows.";
     }
     private async void RefreshYouTubeStreams(object sender,RoutedEventArgs e)
     {
@@ -138,7 +138,7 @@ public partial class MainWindow
     {
         CloseYouTubeChatRooms(); youtube?.Dispose();youtube=null;youtubeChannel="";
         foreach(var row in youtubeRows){row.Key.Clear();row.Enabled.IsChecked=false;}
-        youtubeRows.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;
+        youtubeRows.Clear();managedYouTube.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;
     }
     private void DisconnectYouTube(object sender,RoutedEventArgs e)
     {
@@ -159,10 +159,10 @@ public partial class MainWindow
         using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         youtubeOperation=cancel;RenderYouTube();StartButton.IsEnabled=false;
         try {await action(youtube,cancel.Token);}
-        catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";}
-        catch(ArgumentException ex){YouTubeBroadcastStatus.Text=ex.Message;}
-        catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;}
-        catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";}
+        catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";if(preparingYouTube)YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
+        catch(ArgumentException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubePrepareStatus.Text=ex.Message;}
+        catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubePrepareStatus.Text=ex.Message;}
+        catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";if(preparingYouTube)YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
         finally {youtubeOperation=null;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy;RenderYouTube();}
     }
     private async void RefreshBroadcasts(object sender,RoutedEventArgs e)
@@ -203,6 +203,7 @@ public partial class MainWindow
     private async Task TransitionYouTube(string state)
     {
         if(YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)return;
+        if(autoYouTubeTask is {IsCompleted:false}){YouTubeBroadcastStatus.Text="Automatic publication is checking ingest. Wait for its result or stop streaming.";return;}
         var active=session;
         if(state=="live"&&(active==null||active.Completion.IsCompleted)){YouTubeBroadcastStatus.Text="Start streaming from the setup review first. Then return here to publish the YouTube broadcast.";return;}
         if(MessageBox.Show(this,(state=="live"?"Go live with ":"End permanently: ")+b.Title+"?","YouTube broadcast",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
@@ -226,6 +227,7 @@ public partial class MainWindow
                 if(!ready)throw new InvalidOperationException("YouTube is not receiving this stream yet. Check relay connection, destination status and stream key; retry without restarting capture.");
                 if(session!=active||active.Completion.IsCompleted)throw new InvalidOperationException("Local streaming stopped before publication.");
             }
+            if(state=="live"&&currentYouTube.Any(m=>m.Broadcast.Id==b.Id))attemptedYouTubeLive.Add(b.Id);
             var result=await api.Transition(b.Id,state,ct);
             YouTubeBroadcastStatus.Text="YouTube status: "+result.Status+".";
             await LoadBroadcasts(ct);

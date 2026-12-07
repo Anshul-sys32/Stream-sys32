@@ -32,7 +32,7 @@ public partial class MainWindow
     private void RefreshLivePreview()
     {
         var active=session;
-        YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true;
+        YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
         RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
