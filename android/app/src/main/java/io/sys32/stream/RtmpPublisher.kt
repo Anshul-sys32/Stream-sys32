@@ -62,6 +62,9 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
     @Volatile private var closed = false
     @Volatile var rejected = false
         private set
+    @Volatile var lastPeerAckMs = 0L
+        private set
+    private var peerAckSequence = -1L
 
     private data class Message(val type: Int, val stream: Int, val timestamp: Long, val data: ByteArray)
     private class State {
@@ -72,6 +75,7 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
 
     fun connect() {
         base.soTimeout = 15000; base.tcpNoDelay = true
+        base.sendBufferSize = 256 * 1024
         socket = if (target.secure) {
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(base, target.host, target.port, true) as SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
@@ -199,7 +203,7 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
                 val value = if (state.extended) input.u32() else time.toLong()
                 if (fmt == 0) { state.timestamp = value; state.delta = 0 }
                 else { state.delta = value; state.timestamp = (state.timestamp + value) and 0xffffffffL }
-                state.data = ByteArray(state.length); state.offset = 0
+                allocate(state); state.offset = 0
             } else {
                 if (state.extended) input.u32()
                 if (state.offset == state.length) {
@@ -213,14 +217,27 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
                 val bytes = ByteArrayOutputStream().also { DataOutputStream(it).writeInt(counted.count.toInt()) }.toByteArray()
                 send(3,0,0,bytes,2); lastAck = counted.count
             }
-            if (state.offset == state.length) return Message(state.type,state.stream,state.timestamp,state.data)
+            if (state.offset == state.length) {
+                val message=Message(state.type,state.stream,state.timestamp,state.data)
+                state.data=ByteArray(0)
+                return message
+            }
         }
+    }
+    private fun allocate(state: State) {
+        val used=states.values.sumOf { it.data.size.toLong() }-state.data.size
+        require(used+state.length <= 8L*1024*1024) { "RTMP inbound buffer limit" }
+        state.data=ByteArray(state.length)
     }
     private fun control(m: Message) {
         val data = DataInputStream(ByteArrayInputStream(m.data))
         when (m.type) {
             1 -> { val size = data.readInt(); require(size in 1..1_048_576); inChunk = size }
             2 -> { val id = data.readInt(); states[id]?.let { it.offset = it.length } }
+            3 -> if(m.data.size==4) {
+                val sequence=data.u32()
+                if(sequence!=peerAckSequence){peerAckSequence=sequence;lastPeerAckMs=System.nanoTime()/1_000_000}
+            }
             4 -> if (m.data.size >= 6 && data.readUnsignedShort() == 6) {
                 val pong = m.data.copyOf(); pong[0] = 0; pong[1] = 7; send(4,0,0,pong,2)
             }
@@ -230,8 +247,8 @@ internal class RtmpPublisher(private val base: Socket, private val target: RtmpT
     }
     override fun close() {
         closed = true
-        if (::socket.isInitialized) runCatching { socket.close() }
         runCatching { base.close() }
+        if (::socket.isInitialized) runCatching { socket.close() }
     }
 }
 
