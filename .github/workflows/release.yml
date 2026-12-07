@@ -37,6 +37,16 @@ jobs:
           fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
+  scene-composition:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: dotnet run --project tests/SceneComposition.Smoke/SceneComposition.Smoke.csproj -c Release
   windows:
     needs: version
     runs-on: windows-latest
@@ -222,7 +232,7 @@ jobs:
           path: android/app/build/outputs/androidTest-results/connected/
 
   publish:
-    needs: [version, windows, android, android-tls-runtime]
+    needs: [version, windows, android, android-tls-runtime, scene-composition]
     runs-on: ubuntu-latest
     permissions:
       contents: write
