@@ -285,3 +285,46 @@ foreach(var malformed in new[]{"{}", "{\"event\":42}", System.Text.Json.JsonSeri
     Check(!KickDirectChat.TryParseMessage(doc.RootElement,kickChannel,out _),"Ignore malformed/non-chat frames.");
 }
 Console.WriteLine("Kick direct chat validation and parsing passed.");
+
+long recoveryClock=100;
+await using(var media=new RecoveryMediaQueue(default,maxBytes:1024,maxTags:16,maxAgeMilliseconds:2500,clock:()=>recoveryClock))
+{
+    media.Offer(flvReader,recoveryKey);
+    Check(media.Stats.Bytes==0,"Connecting queue discards media.");
+    media.Ready();
+    media.Offer(flvReader,new FlvPacket(interframe,9,120));
+    Check(media.Stats.Bytes==0,"Recovery waits for an IDR.");
+    media.Offer(flvReader,recoveryKey);
+    Check(media.Stats.Tags==4,"Reconnect atomically bootstraps codec headers and keyframe.");
+    recoveryClock+=2500;
+    media.Offer(flvReader,new FlvPacket(interframe,9,160));
+    Check(media.Token.IsCancellationRequested&&media.Stats.Bytes==0,"Stale queue cancels isolated attempt and frees bytes.");
+}
+await using(var tiny=new RecoveryMediaQueue(default,maxBytes:16))
+{
+    tiny.Ready();tiny.Offer(flvReader,recoveryKey);
+    Check(tiny.Token.IsCancellationRequested&&tiny.Stats.Tags==0,"Oversize bootstrap aborts without partial FLV writes.");
+}
+await using(var healthy=new RecoveryMediaQueue(default))
+{
+    healthy.Ready();healthy.Offer(flvReader,recoveryKey);
+    using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    await using var read=healthy.ReadAll(deadline.Token).GetAsyncEnumerator();
+    Check(await read.MoveNextAsync()&&read.Current.SequenceEqual(flvHeader),"Fresh connection starts at FLV header.");
+    Check(await read.MoveNextAsync()&&read.Current.Length==avc.Length,"Fresh connection has AVC config.");
+    Check(!healthy.Token.IsCancellationRequested,"Other recovery queue remains independent.");
+}
+Check(RelayMetrics.TryParse("M 0 publishing 1024 20 100 22 4200 2 300",2,out int metricIndex,out var relayMetric)&&metricIndex==0&&relayMetric?.PeerAckAgeMilliseconds==300,"Relay telemetry validates expected fields.");
+foreach(var badMetric in new[]{"M 2 publishing 0 0 0 0 0 0 -1","M 0 publishing 99999999 0 0 0 0 0 -1","M 0 nonsense 0 0 0 0 0 0 -1","M 0 publishing 0 0 0 -1 0 0 -1"})
+    Check(!RelayMetrics.TryParse(badMetric,2,out _,out _),"Reject malformed relay metrics.");
+var slowMetric=new RelayMetrics("publishing",1000000,150,1500,0,2800,0);
+var healthyMetric=new RelayMetrics("publishing",100,1,100,0,4500,0);
+var advisor=new RecoveryQualityAdvisor(4500);
+for(int i=0;i<8;i++)advisor.Observe([slowMetric,healthyMetric]);
+Check(advisor.RecommendedKbps==4500&&!advisor.ReadyToApply,"Isolated outage cannot lower shared bitrate.");
+for(int i=0;i<5;i++)advisor.Observe([slowMetric,slowMetric]);
+Check(advisor.ReadyToApply&&advisor.RecommendedKbps<4500&&advisor.RecommendedKbps>=500,"Sustained shared congestion recommends conservative rate.");
+var restore=new RecoveryQualityAdvisor(2000,4500);
+for(int i=0;i<90;i++)restore.Observe([healthyMetric,healthyMetric]);
+Check(restore.ReadyToApply&&restore.RecommendedKbps==2200,"Stable recovery probes bitrate gradually.");
+Console.WriteLine("Recovery queues, telemetry, and adaptive quality policy passed.");
