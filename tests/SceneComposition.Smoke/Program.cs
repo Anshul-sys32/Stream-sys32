@@ -36,8 +36,8 @@ try
     string outputH=Path.Combine(dir,"h.rgb"),outputV=Path.Combine(dir,"v.rgb");
     await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=red:s=640x360:r=5,drawbox=x=0:y=0:w=64:h=ih:color=yellow:t=fill","-f","lavfi","-i","color=lime:s=640x360:r=5",
         "-f","image2","-pattern_type","none","-i",image,"-f","image2","-pattern_type","none","-i",image,"-stream_loop","-1","-ignore_loop","1","-f","gif","-i",gif,
-        "-filter_complex_threads","2","-filter_complex",graph,"-map","[out0]","-frames:v","7","-pix_fmt","rgb24","-threads","1","-f","rawvideo",outputH,
-        "-map","[out1]","-frames:v","7","-pix_fmt","rgb24","-threads","1","-f","rawvideo",outputV);
+        "-filter_complex_threads","2","-filter_complex",graph,"-map","[out0]","-frames:v","7","-r","5","-pix_fmt","rgb24","-threads","1","-f","rawvideo",outputH,
+        "-map","[out1]","-frames:v","7","-r","5","-pix_fmt","rgb24","-threads","1","-f","rawvideo",outputV);
     byte[] horizontal=File.ReadAllBytes(outputH),vertical=File.ReadAllBytes(outputV);
     Check(horizontal.Length==1920*1080*3*7&&vertical.Length==1080*1920*3*7,"Canvas dimensions or frame counts changed.");
     (int R,int G,int B) Pixel(byte[] bytes,int w,int x,int y,int frame=0,int height=1080)
