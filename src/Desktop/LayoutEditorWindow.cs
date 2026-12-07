@@ -39,7 +39,7 @@ internal sealed class LayoutEditorWindow : Window
     private int H=>sceneIndex==0?1080:1920;
     public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled)
     {
-        Owner=owner;Title="Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;
+        Owner=owner;Title="Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Background=(Brush)owner.FindResource("CanvasBrush");Foreground=ink=(Brush)owner.FindResource("InkBrush");
         accent=(Brush)owner.FindResource("AccentBrush");muted=(Brush)owner.FindResource("MutedBrush");field=(Brush)owner.FindResource("FieldBrush");
@@ -50,13 +50,13 @@ internal sealed class LayoutEditorWindow : Window
         footer.Children.Add(Button("Cancel",()=>Close()));
         footer.Children.Add(Button("Save both layouts",Save));
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var toolbar=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,12)};
+        var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         orientation.Items.Add("Horizontal · 16:9");orientation.Items.Add("Vertical · 9:16");orientation.Width=190;
         orientation.SelectionChanged+=(_,_)=>{if(updating)return;if(dirty&&!ApplyFields()){updating=true;orientation.SelectedIndex=sceneIndex;updating=false;return;}sceneIndex=Math.Max(0,orientation.SelectedIndex);selected=0;Refresh();};
         toolbar.Children.Add(orientation);
         toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
         var clean=new CheckBox{Content="Hide guides",Foreground=ink,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
-        clean.Checked+=(_,_)=>{if(ApplyFields()){cleanPreview=true;Refresh();}else clean.IsChecked=false;};clean.Unchecked+=(_,_)=>{cleanPreview=false;Refresh();};toolbar.Children.Add(clean);
+        clean.Checked+=(_,_)=>{if(ApplyFields()){cleanPreview=true;Refresh();}else clean.IsChecked=false;};clean.Unchecked+=(_,_)=>{if(!ApplyFields())return;cleanPreview=false;Refresh();};toolbar.Children.Add(clean);
         toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.ToList();selected=0;Refresh();}}));
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
         var grid=new Grid();
