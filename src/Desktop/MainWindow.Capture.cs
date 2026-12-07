@@ -41,7 +41,7 @@ public partial class MainWindow
         return (process.ExitCode,(await stdout)+(await stderr));
     }
 
-    private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false,int outputHeight=1080)
+    private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false,int outputHeight=1080,IReadOnlyList<BitrateFeed>? rateGroups=null)
     {
         ResetEngineSelection();
         var binaries=EngineCandidates();
@@ -84,7 +84,7 @@ public partial class MainWindow
                     failures.Add(encoder+" / "+engine.Version+": "+(EncoderCompatibility.RequiresOlderNvenc(test.Output)?"driver NVENC API incompatible":reason));continue;
                 }
                 resolvedEngine=engine.Path;resolvedEncoder=encoder;resolvedInputQueue=engine.InputQueue;
-                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate,outputHeight);
+                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate,outputHeight,rateGroups);
                 if(error!=null){failures.Add(encoder+" / "+engine.Version+": "+error.Split('\n')[0]);ResetEngineSelection();continue;}
                 EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed. "+(resolvedInputQueue?"Input queue supported.":"Using FFmpeg default input buffering.");
                 return true;
@@ -126,7 +126,7 @@ public partial class MainWindow
         }
         return null;
     }
-    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate,int outputHeight=1080)
+    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate,int outputHeight=1080,IReadOnlyList<BitrateFeed>? rateGroups=null)
     {
         // Exercise exactly the same scale/format/encoder/audio/mux options as live capture.
         // Synthetic BGR video and silence only, all output in a temporary local directory.
@@ -136,13 +136,12 @@ public partial class MainWindow
         {
             Directory.CreateDirectory(directory);
             var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i",$"testsrc=size=1280x720:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
-            var formats=new List<(int W,int H)>();
-            if(horizontal)formats.Add(GpuVideoPipeline.Size(false,outputHeight));
-            if(vertical)formats.Add(GpuVideoPipeline.Size(true,outputHeight));
+            var groups=rateGroups??(horizontal?new[]{new BitrateFeed(false,bitrate)}:Array.Empty<BitrateFeed>()).Concat(vertical?new[]{new BitrateFeed(true,bitrate)}:Array.Empty<BitrateFeed>()).ToArray();
+            var formats=groups.Select(g=>GpuVideoPipeline.Size(g.Vertical,outputHeight)).ToList();
             for(int i=0;i<formats.Count;i++)
             {
                 args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ActualEncoder()),"-t","0.5"});
-                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,bitrate));
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,groups[i].Kbps));
                 args.Add(Path.Combine(directory,$"probe{i}.flv"));
             }
             var result=await ProbeEngine(EnginePath(),args,timeout.Token);

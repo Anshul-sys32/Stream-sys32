@@ -23,7 +23,7 @@ public partial class MainWindow
         LiveCaptureState.Text=state;
         LiveCaptureState.SetResourceReference(TextBlock.ForegroundProperty,fresh?"SuccessBrush":running?"WarningBrush":"MutedBrush");
         LiveCaptureFormat.Text=active==null?"No capture":active.CaptureFormat+"\n"+active.VideoPipelineLabel;
-        LiveBitrate.Text=active==null?"—":$"{active.ConfiguredKbps:N0} kbps";
+        LiveBitrate.Text=active==null?"—":active.BitrateSummary;
         LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
         LiveDestinationHint.Text=views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
         LiveSessionHeadline.Text=!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";

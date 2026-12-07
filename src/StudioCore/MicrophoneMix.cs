@@ -20,7 +20,7 @@ public static class MicrophoneMix
     public static string BuildMixer(int microphoneInput,int port,bool muted,bool gameAudio,int feeds,int gameGainDb=0,int micGainDb=0)
     {
         bool microphone=microphoneInput>=2;
-        if((!microphone&&microphoneInput!=-1)||(!microphone&&!gameAudio)||port is <0 or >65535||feeds is <1 or >2)
+        if((!microphone&&microphoneInput!=-1)||(!microphone&&!gameAudio)||port is <0 or >65535||feeds is <1 or >BitrateGroups.MaxFeeds)
             throw new ArgumentException("Invalid audio mixer graph.");
         string control=port==0?"":$"azmq=bind_address='tcp\\://127.0.0.1\\:{port}',";
         const string format="aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,";
@@ -33,7 +33,7 @@ public static class MicrophoneMix
         if(gameAudio&&microphone){graph.Add("[game][mic]amix=inputs=2:duration=longest:normalize=0[mixed]");source="mixed";}
         // Disable automatic make-up gain; bound the sum before AAC encoding.
         graph.Add("["+source+"]alimiter=limit=0.95:level=0[limited]");
-        graph.Add("[limited]"+(feeds==1?"anull[aout0]":"asplit=2[aout0][aout1]"));
+        graph.Add("[limited]"+(feeds==1?"anull[aout0]":"asplit="+feeds+string.Concat(Enumerable.Range(0,feeds).Select(i=>$"[aout{i}]"))));
         return string.Join(";",graph);
     }
 }

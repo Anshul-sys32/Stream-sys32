@@ -8,29 +8,52 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private sealed record RateRequest(int Kbps,int Game,int Mic,bool Muted,bool PttArmed,bool Break,bool Camera,bool Ending);
+    private sealed record RateRequest(int Index,int Kbps,int Game,int Mic,bool Muted,bool PttArmed,bool Break,bool Camera,bool Ending);
     private RateRequest? pendingBitrate;
     private bool bitrateRestarting;
     private StreamingSession? rateSession;
-    private bool RateAvailable(StreamingSession? active)=>active?.CanRestartBitrate==true&&active.CaptureFresh&&!bitrateRestarting&&!captureStopRequested&&!sceneBusy&&!microphoneBusy&&!gainBusy&&youtubeOperation==null&&autoYouTubeTask is not {IsCompleted:false};
+    private bool RateAvailable(StreamingSession? active)=>active?.CanRestartBitrate==true&&active.DestinationRates().Count>0&&active.CaptureFresh&&!bitrateRestarting&&!captureStopRequested&&!sceneBusy&&!microphoneBusy&&!gainBusy&&youtubeOperation==null&&autoYouTubeTask is not {IsCompleted:false};
     private void RenderLiveRate(StreamingSession? active)
     {
         if(LiveRateInput==null)return;
-        if(!ReferenceEquals(rateSession,active)){rateSession=active;if(active!=null)LiveRateInput.Text=active.ConfiguredKbps.ToString();}
-        LiveRateCurrent.Text=active==null?"No active stream":$"Current: {active.ConfiguredKbps:N0} kbps";
-        LiveRateSuggestion.Text=active==null?"":$"Recovery recommendation: {active.RecommendedKbps:N0} kbps";
+        if(!ReferenceEquals(rateSession,active))
+        {
+            int previous=LiveRateDestination.SelectedIndex;
+            rateSession=active;
+            LiveRateDestination.ItemsSource=active==null?new[]{"All destinations (shared rate)"}:new[]{"All destinations (shared rate)"}.Concat(active.DestinationRates().Select(x=>x.Label)).ToArray();
+            LiveRateDestination.SelectedIndex=Math.Clamp(previous,0,LiveRateDestination.Items.Count-1);
+            UpdateRateInput();
+        }
+        LiveRateCurrent.Text=active==null?"No active stream":$"Current: {active.BitrateSummary}";
+        LiveRateSuggestion.Text=active==null?"":active.HasIndependentRates?"Shared-rate recovery recommendation unavailable with independent rates.":$"Recovery recommendation: {active.RecommendedKbps:N0} kbps";
+        UseLiveSuggestedRate.IsEnabled=active!=null&&!active.HasIndependentRates;
         ApplyLiveRate.IsEnabled=RateAvailable(active);
         LiveRateStatus.Text=bitrateRestarting?"Reconnecting capture…":active==null?"Start a stream first.":active.HasRecording?"Unavailable while recording.":!active.CanRestartBitrate?"Unavailable for this capture configuration or unconfirmed audio gain.":autoYouTubeTask is {IsCompleted:false}?"Wait for broadcast publication to finish.":"Apply a new bitrate when capture is active and controls are idle.";
     }
-    private void UseLiveRateSuggestion(object sender,RoutedEventArgs e){if(session is {} active)LiveRateInput.Text=active.RecommendedKbps.ToString();}
+    private void LiveRateDestinationChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)=>UpdateRateInput();
+    private void UpdateRateInput()
+    {
+        if(LiveRateInput==null||LiveRateDestination==null||rateSession is not {} active)return;
+        int index=LiveRateDestination.SelectedIndex-1;
+        var rates=active.DestinationRates();
+        LiveRateInput.Text=(index>=0&&index<rates.Count?rates[index].Kbps:active.ConfiguredKbps).ToString();
+    }
+    private void UseLiveRateSuggestion(object sender,RoutedEventArgs e){if(session is {} active&&!active.HasIndependentRates){LiveRateDestination.SelectedIndex=0;LiveRateInput.Text=active.RecommendedKbps.ToString();}}
     private void ApplyLiveRateClick(object sender,RoutedEventArgs e)
     {
         var active=session;if(!RateAvailable(active)||active==null)return;
         if(!int.TryParse(LiveRateInput.Text,out int kbps)||kbps is <500 or >25000){MessageBox.Show(this,"Choose 500–25000 kbps.","Live bitrate");return;}
-        if(kbps==active.ConfiguredKbps)return;
-        if(MessageBox.Show(this,$"Change from {active.ConfiguredKbps} to {kbps} kbps? Capture and publishing briefly reconnect; provider playback may be interrupted.","Apply live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        int index=LiveRateDestination.SelectedIndex-1;
+        var rates=active.DestinationRates();
+        if(index>=rates.Count||rates.Count==0)return;
+        if(index<0?!active.HasIndependentRates&&kbps==active.ConfiguredKbps:kbps==rates[index].Kbps)return;
+        int groups;
+        try{groups=active.GroupCountAfterRate(index,kbps);}
+        catch(ArgumentException ex){MessageBox.Show(this,ex.Message,"Live bitrate");return;}
+        string scope=index<0?"all destinations (clears individual overrides)":rates[index].Label;
+        if(MessageBox.Show(this,$"Set {scope} to {kbps} kbps ({groups} encoder group(s))? All publishers reconnect, and playback may be interrupted. More encoder groups increase processing load. If the new configuration fails preflight the session stops.","Apply live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         if(session!=active||!RateAvailable(active))return;
-        pendingBitrate=new(kbps,active.GameGainDb,active.MicGainDb,active.MicrophoneMuted,active.PushToTalkArmed,breakActive,cameraActive,endingActive);
+        pendingBitrate=new(index,kbps,active.GameGainDb,active.MicGainDb,active.MicrophoneMuted,active.PushToTalkArmed,breakActive,cameraActive,endingActive);
         bitrateRestarting=true;Log("Manual bitrate change requested; preserving scene and audio settings.");
         active.Stop();RefreshLivePreview();
     }

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace StreamSys32.Studio;
 
 // Portable, credential-free profile. Never include tokens, key references, local executable paths or network addresses.
-public sealed record ProfileOutput(string Label,string Server,bool Vertical,bool Enabled);
+public sealed record ProfileOutput(string Label,string Server,bool Vertical,bool Enabled,int? BitrateOverride=null);
 public sealed record StreamingProfile(int Version,string Capture,string Encoder,int BitrateKbps,int Fps,string AudioDevice,IReadOnlyList<ProfileOutput> Outputs);
 
 public static class ProfileCodec
@@ -33,7 +33,7 @@ public static class ProfileCodec
         foreach(var output in profile.Outputs)
         {
             if(output is null || string.IsNullOrWhiteSpace(output.Label)||output.Label.Length>120 ||
-                output.Server is null || output.Server.Length>512)
+                output.Server is null || output.Server.Length>512 || output.BitrateOverride.HasValue&&!BitrateGroups.Valid(output.BitrateOverride.Value))
                 throw new ArgumentException("Invalid output.");
             if(string.IsNullOrEmpty(output.Server)&&!output.Enabled) continue;
             if(!Uri.TryCreate(output.Server,UriKind.Absolute,out var uri)||uri.Scheme is not ("rtmp" or "rtmps")||

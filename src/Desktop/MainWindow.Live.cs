@@ -56,7 +56,7 @@ public partial class MainWindow
         RenderLiveRate(active);
         YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
-        if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
+        if(active!=null)lastSuggestedBitrate=active.HasIndependentRates?0:active.RecommendedKbps;
         RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
         AppPrivacyPanel.Visibility=active?.AppCaptureEnabled==true?Visibility.Visible:Visibility.Collapsed;
         AppPrivacyStatus.Text=active?.AppPrivacyStatus??"Selected-app capture idle";

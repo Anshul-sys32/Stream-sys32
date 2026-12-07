@@ -20,6 +20,7 @@ public partial class MainWindow : Window
         public required TextBox Server { get; init; }
         public required PasswordBox Key { get; init; }
         public required ComboBox Format { get; init; }
+        public required TextBox Rate { get; init; }
         public required TextBox RemoteIp { get; init; }
         public required FrameworkElement RemoteIpPanel { get; init; }
         public required CheckBox Enabled { get; init; }
@@ -209,13 +210,13 @@ public partial class MainWindow : Window
         try
         {
             var enabled = rows.Where(r => r.Enabled.IsChecked == true).ToArray();
-            var plan = BandwidthPlan.Estimate(enabled.Count(r=>r.Format.SelectedIndex==0), enabled.Count(r=>r.Format.SelectedIndex==1),
-                bitrate, 160, NetworkMode.SelectedIndex==0, NetworkMode.SelectedIndex==3);
+            if(!BitrateGroups.Valid(bitrate))throw new ArgumentException("Invalid default bitrate.");
+            var plan=BandwidthPlan.Estimate(enabled.Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)),160,NetworkMode.SelectedIndex==0,NetworkMode.SelectedIndex==3);
             BandwidthSummary.Text = $"PC streaming path: {plan.PcUplinkMbps:F2} Mbps payload / {plan.SuggestedPcMbps:F2} Mbps with headroom.\n" +
                 (plan.CellularUplinkMbps > 0 ? $"Cellular: {plan.CellularUplinkMbps:F2} Mbps payload / {plan.SuggestedCellularMbps:F2} Mbps with headroom.\n" : "") +
-                $"{plan.EncodedFeeds} network feed layout(s). Estimate only; OBS must use the planned bitrate.";
+                $"{plan.EncodedFeeds} network encoder group(s). Payload estimate only.";
         }
-        catch (ArgumentException) { BandwidthSummary.Text = "Choose a valid bitrate and at most 16 enabled destinations."; }
+        catch (ArgumentException ex) { BandwidthSummary.Text = ex.Message; }
     }
     private void PastePairing(object sender, RoutedEventArgs e)
     {
@@ -347,6 +348,10 @@ public partial class MainWindow : Window
         details.Children.Remove(format);
         panel.Children.Add(new TextBlock{Text="Video format",Margin=new Thickness(0,8,0,0)});
         panel.Children.Add(format);
+        panel.Children.Add(new TextBlock{Text="Video bitrate (kbps) · blank uses default",Margin=new Thickness(0,8,0,0)});
+        var rate=new TextBox{MaxLength=5,ToolTip="500–25000 kbps. Example: YouTube 17000, Twitch 6000, Kick 8000. Check channel limits."};
+        System.Windows.Automation.AutomationProperties.SetName(rate,"Destination video bitrate");
+        panel.Children.Add(rate);
         var readiness=new TextBlock();readiness.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
         void UpdateReadiness(){readiness.Text=key.Password.Length==0?"Not connected · manage this destination":"Ready to select · stream credentials available";}
         key.PasswordChanged+=(_,_)=>UpdateReadiness();UpdateReadiness();panel.Children.Add(readiness);
@@ -358,7 +363,7 @@ public partial class MainWindow : Window
         Config.Items.Add(detailPage); Config.Items.Add(keyPage);
         summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
         vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
-        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage, Manage=summary, Remove=remove };
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, Rate=rate, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage, Manage=summary, Remove=remove };
         remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); RefreshDestinationEmpty(); };
         rows.Add(row); RefreshDestinationEmpty();
         Destinations.Children.Add(card);
@@ -376,7 +381,7 @@ public partial class MainWindow : Window
             if(!int.TryParse(Bitrate.Text,out var bitrate)) throw new ArgumentException("Invalid bitrate.");
             var profile = new StreamingProfile(1,"desktop",
                 ComboText(Encoder),bitrate,int.Parse(ComboText(Fps)),AudioDevice.Text.Trim(),
-                rows.Select(r=>new ProfileOutput(r.Label.Text.Trim(),r.Server.Text.Trim(),r.Format.SelectedIndex==1,r.Enabled.IsChecked==true)).ToArray());
+                rows.Select(r=>new ProfileOutput(r.Label.Text.Trim(),r.Server.Text.Trim(),r.Format.SelectedIndex==1,r.Enabled.IsChecked==true,BitrateGroups.ParseOverride(r.Rate.Text))).ToArray());
             var content=ProfileCodec.Encode(profile);
             var picker=new SaveFileDialog { Filter="Stream-sys32 profile (*.json)|*.json", DefaultExt=".json", AddExtension=true };
             if(picker.ShowDialog(this)==true) { File.WriteAllText(picker.FileName,content); Log("Profile exported without credentials."); }
@@ -399,7 +404,7 @@ public partial class MainWindow : Window
             rows.Clear(); Destinations.Children.Clear(); RefreshDestinationEmpty(); RefreshPlatformAccounts();
             foreach(var output in profile.Outputs)
             {
-                AddRow(output.Label,output.Server); var row=rows[^1]; row.Format.SelectedIndex=output.Vertical?1:0; row.Enabled.IsChecked=output.Enabled;
+                AddRow(output.Label,output.Server); var row=rows[^1]; row.Format.SelectedIndex=output.Vertical?1:0; row.Rate.Text=output.BitrateOverride?.ToString()??""; row.Enabled.IsChecked=output.Enabled;
             }
             Log("Profile imported. Enter stream keys before starting.");
         }
@@ -514,7 +519,7 @@ public partial class MainWindow : Window
                 IPAddress? remote = null;
                 if (mode == RouteMode.Interface && !string.IsNullOrWhiteSpace(row.RemoteIp.Text) && (!IPAddress.TryParse(row.RemoteIp.Text.Trim(), out remote) || !IsPublicV4(remote)))
                     throw new ArgumentException("The optional ingest address must be a public IPv4 address. Leave it blank for automatic resolution.");
-                targets.Add(new Target(label,uri,key,row.Format.SelectedIndex==1,remote));
+                targets.Add(new Target(label,uri,key,row.Format.SelectedIndex==1,remote,BitrateGroups.ParseOverride(row.Rate.Text)));
             }
             if (targets.Count > 16) throw new ArgumentException("Experimental build supports at most 16 outputs per session.");
             string? record = null;
@@ -525,6 +530,7 @@ public partial class MainWindow : Window
                 record = RecordPath.Text;
             }
             if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
+            var rateGroups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(bitrate))),record!=null?bitrate:null);
             var game = GameAdapter.SelectedItem as AdapterChoice;
             if (mode != RouteMode.Default && targets.Count>0)
             {
@@ -558,6 +564,8 @@ public partial class MainWindow : Window
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
                 if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
                 consent+=" Verify the selected channels and their streaming eligibility.";
+                consent+="\n\nEncoder groups: "+rateGroups.Length+".\n"+string.Join("\n",targets.Select(t=>$"{t.Label}: {t.EffectiveKbps(bitrate):N0} kbps"));
+                if(rateGroups.Length>1)consent+="\nMultiple encoders increase GPU/CPU load.";
             }
             bool usePtt=PushToTalkEnabled.IsChecked==true&&MicrophoneDevice.Text.Trim().Length>0;
             if(usePtt&&PushToTalkKeyConflict(pushToTalkKey))throw new ArgumentException("Choose a non-conflicting push-to-talk key in Settings → Shortcuts.");
@@ -568,7 +576,7 @@ public partial class MainWindow : Window
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
-            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight)) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight,rateGroups)) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             if(ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Log(EngineStatus.Text);
             var audio=approvedApps!=null?"":AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
@@ -647,7 +655,7 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
             var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp);
-            bool autoAdapt=mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
+            bool autoAdapt=!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
@@ -679,19 +687,32 @@ public partial class MainWindow : Window
                 }
                 await active.Completion;
                 var request=pendingBitrate;pendingBitrate=null;
-                if(request!=null)next=request.Kbps;
+                if(request!=null)next=request.Index<0?request.Kbps:capture.Bitrate;
                 if(next==0||captureStopRequested||closingAfterStop)break;
                 if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display)||GpuVideoPipeline.Desktop(pipeline)&&DisplayCapture.Enumerate().Count!=1)
                 {Log("Bitrate restart canceled: route or display changed. No fallback.");break;}
+                if(request!=null)
+                {
+                    if(request.Index<0)targets=targets.Select(t=>t with {BitrateOverride=null}).ToList();
+                    else targets[request.Index]=targets[request.Index] with {BitrateOverride=request.Kbps};
+                }
                 capture=capture with {Bitrate=next,QualityCeilingKbps=Math.Max(bitrate,next)};
                 if(request!=null)
                 {
                     autoAdapt=false; // Explicit operator choice wins for the rest of this session.
                     capture=capture with {InitialGameGain=request.Game,InitialMicGain=request.Mic,MicrophoneStartsMuted=request.Muted,InitialPttArmed=request.PttArmed,InitialBreak=request.Break,InitialCamera=request.Camera,InitialEnding=request.Ending};
                 }
+                if(request!=null)
+                {
+                    var nextGroups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(next))));
+                    SessionStatus.Text="Testing new encoder groups…";
+                    var probeError=await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups);
+                    if(captureStopRequested||closingAfterStop)break;
+                    if(probeError!=null){Log("Bitrate change failed preflight; session stopped. "+probeError);break;}
+                }
                 active=new StreamingSession(capture,route,targets,Log);session=active;
                 bitrateRestarting=false;RegisterSessionHotkey();
-                Log($"Capture restarted at {next} kbps; reconnecting the same destinations.");
+                Log($"Capture restarted at {active.BitrateSummary}; reconnecting the same destinations.");
                 SessionStatus.Text="Capture reconnecting";
                 RefreshLivePreview();RenderSceneControls();
             }

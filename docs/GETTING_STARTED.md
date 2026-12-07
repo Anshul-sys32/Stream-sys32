@@ -49,7 +49,7 @@ Select Dedicated network, then distinct Windows gaming and streaming adapters wi
 - **Twitch / Kick:** authorize accounts in Settings → Accounts & login → Twitch / Kick, then enable the desired imported rows in Destinations. Use a provider-approved test method when available; do not assume these platforms have YouTube-style unlisted broadcasts.
 - **Manual:** Settings → Advanced & developer tools → Custom RTMP destinations. Enter the provider's RTMP(S) application URL and key separately. Prefer RTMPS; plain RTMP requires explicit consent. Keep keys private. Optional Windows Credential Manager storage is explicit and keys are never exported.
 - Choose horizontal or vertical for each destination. Current managed YouTube integration supports independent events, not linked dual-format single events. Use the official dashboard for unsupported linked-format workflows; see [dual format](YOUTUBE_DUAL_FORMAT.md).
-- All destinations use the same configured video bitrate; each orientation needs its own encode. Phone relay requires the exact ingest hostname in its allowlist. Estimate bandwidth before starting.
+- Each destination can override the default video bitrate (500–25,000 kbps); leave blank to inherit. Identical orientation and bitrate share an encoder group. A maximum of four distinct groups including recording is supported. Phone relay requires the exact ingest hostname in its allowlist. Estimate bandwidth before starting.
 
 ## 5. Configure scenes and thumbnails
 
@@ -64,7 +64,7 @@ Break and ending screens leave audio live; neither ends the broadcast. Mute sepa
 3. For managed YouTube events, local capture starts first; the app requests publication only after the exact bound ingest is active. Verify provider live status. Manual RTMPS destinations may require publishing from the platform dashboard.
 4. Open Monitoring & Controls. Check recovery/ingest health, audio and gameplay FPS/frame times. Preview is opt-in and adds decode work; keep it off when not needed. Confirm actual playback at the provider.
 5. Use microphone toggle (Ctrl+Alt+M by default), PTT, live mixer and scene controls as needed. Comments and viewer counts require supported authorized accounts; counts may be unavailable.
-6. Adjust bitrate only when available, with confirmation: capture and publishers briefly reconnect; recording and phone camera processing block this control. It is not a seamless quality switch.
+6. Adjust individual destination bitrate or all destinations in the Live bitrate page, with confirmation: capture and all publishers reconnect; recording and phone camera processing block this control. It is not a seamless quality switch.
 7. Show the ending screen if desired, mute as needed and press Stop stream. Managed YouTube stop attempts to complete the selected managed broadcasts; verify provider status. Do not assume local stop ends every manual broadcast.
 
 ## Portable profiles

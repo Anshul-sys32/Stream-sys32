@@ -25,6 +25,11 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    public bool HasIndependentRates=>targets.Any(t=>t.BitrateOverride.HasValue);
+    public string BitrateSummary=>targets.Count==0?$"{config.Bitrate:N0} kbps":string.Join(" / ",targets.Select(t=>t.EffectiveKbps(config.Bitrate)).Distinct().OrderByDescending(x=>x).Select(x=>x.ToString("N0")))+" kbps";
+    public IReadOnlyList<(string Label,int Kbps)> DestinationRates()=>targets.Select(t=>($"{t.Label} · {(t.Vertical?"Vertical":"Horizontal")}",t.EffectiveKbps(config.Bitrate))).ToArray();
+    public int GroupCountAfterRate(int index,int kbps)
+        =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
     public string VideoPipelineLabel=>config.GpuAppCapture?"Windows Graphics Capture + GPU resize":GpuVideoPipeline.Label(config.VideoPipeline);
     private long lastVideoAt;
@@ -38,7 +43,7 @@ internal sealed class StreamingSession
     {
         long now=Environment.TickCount64;
         return targets.Select((target,i)=>{
-            string format=target.Vertical?"Vertical":"Horizontal";
+            string format=(target.Vertical?"Vertical":"Horizontal")+$" · {target.EffectiveKbps(config.Bitrate):N0} kbps";
             if(health.TryGetValue(i,out var value))
             {
                 if(now-value.Seen>=4000)return new DestinationView(target.Label,format,"Telemetry stale","Waiting for a fresh publisher report",false,true);
@@ -62,7 +67,7 @@ internal sealed class StreamingSession
     public string AppAudioStatus=>config.SelectedAppAudioEnabled?Volatile.Read(ref appAudioStatus):"App audio disabled";
     public bool AdaptiveChangeReady
     {
-        get {lock(qualityGate)return Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
+        get {lock(qualityGate)return !HasIndependentRates&&Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
     }
     public string RecoveryHeadline()
     {
@@ -84,7 +89,7 @@ internal sealed class StreamingSession
             lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries · "+(m.PeerAckAgeMilliseconds<0?"peer ACK unavailable":$"peer ACK {m.PeerAckAgeMilliseconds/1000.0:F1}s ago"));
         }
 
-        lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; changes require an eligible capture restart).");
+        lines.Add(HasIndependentRates?$"Configured {BitrateSummary} · shared-rate recovery advice disabled for independent rates.":$"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (changes require an eligible capture restart).");
         lines.Add("Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
     }
@@ -95,6 +100,7 @@ internal sealed class StreamingSession
         bool changed=!health.TryGetValue(i,out var previous)||previous.Report.State!=report.State;
         health[i]=(report,Environment.TickCount64);
         if(changed)status(target.Label+": "+report.State);
+        if(HasIndependentRates)return;
         lock(qualityGate)
         {
             var now=Environment.TickCount64;
@@ -248,7 +254,7 @@ internal sealed class StreamingSession
             Cancel = record ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(token);
         }
     }
-    private sealed record Feed(bool Vertical, TcpListener Listener, List<Sink> Sinks);
+    private sealed record Feed(bool Vertical,int Kbps,TcpListener Listener,List<Sink> Sinks);
     private async Task RunAsync()
     {
         var ct = lifetime.Token;
@@ -258,10 +264,11 @@ internal sealed class StreamingSession
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null;
         try
         {
-            foreach (bool vertical in new[] { false, true })
+            var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
+            foreach(var group in groups)
             {
-                var selected = targets.Where(t => t.Vertical == vertical).ToArray();
-                if (selected.Length == 0 && (vertical || config.Recording is null)) continue;
+                bool vertical=group.Vertical;
+                var selected=targets.Where(t=>t.Vertical==vertical&&t.EffectiveKbps(config.Bitrate)==group.Kbps).ToArray();
                 var sinks = new List<Sink>();
                 if (route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
                 {
@@ -273,14 +280,14 @@ internal sealed class StreamingSession
                     var sink = new Sink(target.Label, false, ct, reconnect:true); sinks.Add(sink);
                     jobs.Add(PublishAsync(target, sink));
                 }
-                if (!vertical && config.Recording != null)
+                if (!vertical && config.Recording != null && group.Kbps==config.Bitrate)
                 {
                     var sink = new Sink("Recording", true, ct); sinks.Add(sink);
                     jobs.Add(RecordAsync(sink));
                 }
                 var listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start(1);
-                var feed = new Feed(vertical, listener, sinks);
+                var feed = new Feed(vertical,group.Kbps,listener,sinks);
                 feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
@@ -369,7 +376,7 @@ internal sealed class StreamingSession
                     reservation.Start();
                     breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
                     reservation.Stop();
-                    breakFeeds=feeds.Count;
+                    breakFeeds=feeds.Select(f=>f.Vertical).Distinct().Count();
                 }
                 int cameraInput=-1, breakInput=-1,endingInput=-1;
                 if(config.CameraDevice!=null)
@@ -418,9 +425,9 @@ internal sealed class StreamingSession
                 if(config.EndingImage!=null){endingInput=nextInput++;args.AddRange(new[]{"-i",config.EndingImage});}
                 var layouts=config.Layouts??SceneLayouts.Default();
                 var compositions=new List<LayoutFeed>();
-                foreach(var feed in feeds)
+                foreach(var vertical in feeds.Select(f=>f.Vertical).Distinct())
                 {
-                    var scene=layouts.For(feed.Vertical);scene.Validate();
+                    var scene=layouts.For(vertical);scene.Validate();
                     var media=new Dictionary<int,int>();
                     for(int j=0;j<scene.Layers.Count;j++)
                     {
@@ -435,20 +442,20 @@ internal sealed class StreamingSession
                     compositions.Add(new LayoutFeed(scene,media));
                 }
                 string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding,config.OutputHeight);
-                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(audioMixer?";"+audioGraph:"")});
+                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+";"+BitrateGroups.SplitComposed(groups)+(audioMixer?";"+audioGraph:"")});
             }
             else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
             for(int i=0;i<feeds.Count;i++)
             {
                 var feed=feeds[i];
                 var (w,h)=GpuVideoPipeline.Size(feed.Vertical,config.OutputHeight);
-                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
+                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[enc{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
                 if(!sceneGraph)
                 {
                     var filter=GpuVideoPipeline.Filter(config.VideoPipeline,w,h,config.Encoder);
                     if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
                 }
-                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,config.Bitrate,GpuVideoPipeline.HardwareFrames(config.VideoPipeline)));
+                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,feed.Kbps,GpuVideoPipeline.HardwareFrames(config.VideoPipeline)));
                 args.Add(FeedUrl(feed));
             }
             capture.Add(CaptureAsync(args, ct));

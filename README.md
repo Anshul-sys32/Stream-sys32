@@ -33,11 +33,11 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 | Competitive gaming / low overhead | 720p | 30 | 3,000–4,500 kbps |
 | Smooth YouTube gameplay | 720p | 60 | 8,000 kbps |
 | High quality YouTube only | 1080p | 60 | 17,000 kbps |
-| YouTube + Twitch + Kick (shared feed) | 720p60 or 1080p60 | 60 | 4,500 or 6,000 kbps respectively |
+| YouTube + Twitch + Kick (shared rate) | 720p60 or 1080p60 | 60 | 4,500 or 6,000 kbps respectively |
 
-These are starting targets, not measured performance guarantees. The app currently uses one shared bitrate across destinations (and a separate encode per active orientation). Selected-app capture currently supplies up to 30 source FPS; a 60 FPS output can repeat frames. Prefer 720p30 if gameplay frame times suffer. Check platform requirements and sustained upload capacity before increasing quality.
+These are starting targets, not measured performance guarantees. Each destination can override the default bitrate; equal orientation and bitrate share an encode (up to four distinct groups including recording). Live rate changes reconnect all publishers after confirmation. Selected-app capture currently supplies up to 30 source FPS; a 60 FPS output can repeat frames. Prefer 720p30 if gameplay frame times suffer. Check platform requirements and sustained upload capacity before increasing quality.
 
-**Example:** a stable 47 Mbps router can comfortably budget three shared 6 Mbps destinations (about 24 Mbps including the app's 30% headroom). A 1.1 Mbps cellular upload is unsuitable for these gaming profiles, regardless of download speed. Use Direct stream over the router rather than assuming Phone relay uses Wi-Fi internet.
+**Example:** a stable 47 Mbps router can comfortably budget three 6 Mbps destinations (about 24 Mbps including the app's 30% headroom). A 1.1 Mbps cellular upload is unsuitable for these gaming profiles, regardless of download speed. Use Direct stream over the router rather than assuming Phone relay uses Wi-Fi internet.
 
 [Full streaming quality, bandwidth calculations and troubleshooting guide](docs/STREAMING_GUIDE.md)
 

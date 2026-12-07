@@ -13,7 +13,10 @@ internal sealed record AdapterChoice(int Index, IPAddress Address, string Label)
     public override string ToString() => Label;
 }
 internal sealed record RouteConfig(RouteMode Mode, AdapterChoice? Adapter, IPEndPoint? Phone, string Fingerprint, string Token);
-internal sealed record Target(string Label, Uri Server, string Key, bool Vertical, IPAddress? RemoteIp);
+internal sealed record Target(string Label, Uri Server, string Key, bool Vertical, IPAddress? RemoteIp,int? BitrateOverride=null)
+{
+    public int EffectiveKbps(int fallback)=>BitrateOverride??fallback;
+}
 
 internal sealed class NetworkTunnel : IAsyncDisposable
 {

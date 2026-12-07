@@ -5,6 +5,18 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+var independent=new[]{new BitrateFeed(false,17000),new BitrateFeed(false,6000),new BitrateFeed(false,6000),new BitrateFeed(true,8000)};
+var independentGroups=BitrateGroups.Plan(independent);
+Check(independentGroups.Length==3&&independentGroups[0].Kbps==17000&&independentGroups[2].Vertical,"Group distinct orientation and rate.");
+Check(BitrateGroups.Plan(independent,4500).Length==4,"Recording uses its own default rate group.");
+Check(BitrateGroups.SplitComposed(independentGroups)=="[out0]split=2[enc0][enc1];[out1]null[enc2]","Share composed layout per orientation.");
+Check(MicrophoneMix.BuildMixer(2,0,false,true,4).Contains("asplit=4[aout0][aout1][aout2][aout3]"),"One mixer supplies four rate groups.");
+var independentBandwidth=BandwidthPlan.Estimate(independent,160,true,false);
+Check(Math.Abs(independentBandwidth.PcUplinkMbps-31.48)<0.001&&Math.Abs(independentBandwidth.CellularUplinkMbps-37.64)<0.001,"Phone groups vs per-destination publishing bandwidth.");
+Check(BitrateGroups.ParseOverride("")==null&&BitrateGroups.ParseOverride("6000")==6000,"Optional rate override.");
+foreach(var invalid in new[]{"499","25001","bad"}){bool failed=false;try{BitrateGroups.ParseOverride(invalid);}catch(ArgumentException){failed=true;}Check(failed,"Invalid bitrate rejected.");}
+bool tooManyGroups=false;try{BitrateGroups.Plan(Enumerable.Range(1,5).Select(i=>new BitrateFeed(false,i*1000)));}catch(ArgumentException){tooManyGroups=true;}Check(tooManyGroups,"Bound distinct encoder groups.");
+Console.WriteLine("Independent bitrate planning passed.");
 Check(YouTubeStudioLinks.LiveControlRoom("aBcd_12-xyz")=="https://studio.youtube.com/video/aBcd_12-xyz/livestreaming","Open exact YouTube broadcast control room.");
 foreach (var invalidId in new string?[]{null,"","short","../evil.com","aBcd?12-xyz","https://example.com"})
     Check(YouTubeStudioLinks.LiveControlRoom(invalidId)=="https://www.youtube.com/livestreaming","Invalid or absent broadcast ID must use trusted fallback.");
