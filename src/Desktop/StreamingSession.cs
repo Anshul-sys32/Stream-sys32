@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -172,14 +172,17 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
                 args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
-            bool sceneGraph=config.BreakImage!=null||config.CameraDevice!=null;
+            bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
             if(sceneGraph)
             {
-                var reservation=new TcpListener(IPAddress.Loopback,0);
-                reservation.Start();
-                breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
-                reservation.Stop();
-                breakFeeds=feeds.Count;
+                if(config.BreakImage!=null||config.CameraDevice!=null)
+                {
+                    var reservation=new TcpListener(IPAddress.Loopback,0);
+                    reservation.Start();
+                    breakPort=((IPEndPoint)reservation.LocalEndpoint).Port;
+                    reservation.Stop();
+                    breakFeeds=feeds.Count;
+                }
                 int nextInput=2, cameraInput=-1, breakInput=-1;
                 if(config.CameraDevice!=null)
                 {
@@ -219,34 +222,24 @@ internal sealed class StreamingSession
                     breakInput=nextInput++;
                     args.AddRange(new[]{"-i",config.BreakImage});
                 }
-                var graph=new List<string>();
-                string Split(string prefix)=>feeds.Count==1?$"[{prefix}0]":",split="+feeds.Count+string.Concat(Enumerable.Range(0,feeds.Count).Select(i=>$"[{prefix}{i}]"));
-                graph.Add($"[0:v]zmq=bind_address='tcp\\://127.0.0.1\\:{breakPort}'"+Split("d"));
-                void Source(int input,string prefix)
+                var layouts=config.Layouts??SceneLayouts.Default();
+                var compositions=new List<LayoutFeed>();
+                foreach(var feed in feeds)
                 {
-                    if(input>=0)graph.Add($"[{input}:v]setpts=PTS-STARTPTS"+Split(prefix));
-                }
-                Source(cameraInput,"c");Source(breakInput,"b");
-                for(int i=0;i<feeds.Count;i++)
-                {
-                    int w=feeds[i].Vertical?1080:1920,h=feeds[i].Vertical?1920:1080;
-                    string fit=$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
-                    graph.Add($"[d{i}]{fit}[base{i}]");
-                    string current=$"[base{i}]";
-                    if(cameraInput>=0)
+                    var scene=layouts.For(feed.Vertical);scene.Validate();
+                    var media=new Dictionary<int,int>();
+                    for(int j=0;j<scene.Layers.Count;j++)
                     {
-                        graph.Add($"[c{i}]{fit},format=yuv420p[cam{i}]");
-                        string output=breakInput>=0?$"[cameraout{i}]":$"[out{i}]";
-                        graph.Add($"{current}[cam{i}]overlay@camera{i}=enable=0:repeatlast=1:eof_action=repeat{output}");
-                        current=output;
+                        var layer=scene.Layers[j];
+                        if(!layer.Visible||layer.Source is not (LayoutSource.Image or LayoutSource.Gif))continue;
+                        media[j]=nextInput++;
+                        if(layer.Source==LayoutSource.Gif)
+                            args.AddRange(new[]{"-thread_queue_size","8","-stream_loop","-1","-ignore_loop","1","-f","gif","-i",layer.Path!});
+                        else args.AddRange(new[]{"-thread_queue_size","2","-f","image2","-pattern_type","none","-i",layer.Path!});
                     }
-                    if(breakInput>=0)
-                    {
-                        graph.Add($"[b{i}]{fit},format=yuv420p[slide{i}]");
-                        graph.Add($"{current}[slide{i}]overlay@break{i}=enable=0:repeatlast=1:eof_action=repeat[out{i}]");
-                    }
+                    compositions.Add(new LayoutFeed(scene,media));
                 }
-                args.AddRange(new[]{"-filter_complex",string.Join(";",graph)});
+                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null)});
             }
             for(int i=0;i<feeds.Count;i++)
             {
