@@ -15,7 +15,7 @@ internal static class PhoneFanout
     {
         var adapter = route.Adapter ?? throw new InvalidOperationException("Streaming adapter required.");
         var phone = route.Phone ?? throw new InvalidOperationException("Phone address required.");
-        using var client = new TcpClient(AddressFamily.InterNetwork);
+        using var client = new TcpClient(AddressFamily.InterNetwork){NoDelay=true,SendBufferSize=128*1024};
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var close = stop.Token.Register(client.Dispose);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
