@@ -16,9 +16,10 @@ public sealed class PlatformAccount
     public string Server {get;}
     public string Key {get;}
     internal string? ChatToken {get;private set;}
+    internal string ClientId {get;}
     public DateTimeOffset Expires {get;}
-    internal PlatformAccount(string platform,string id,string name,string server,string key,string token,int seconds,string? channelSlug=null)
-    {Platform=platform;Id=id;Name=name;Server=server;Key=key;ChatToken=token;ChannelSlug=channelSlug;Expires=DateTimeOffset.UtcNow.AddSeconds(seconds);}
+    internal PlatformAccount(string platform,string id,string name,string server,string key,string token,int seconds,string? channelSlug=null,string clientId="")
+    {Platform=platform;Id=id;Name=name;Server=server;Key=key;ChatToken=token;ChannelSlug=channelSlug;ClientId=clientId;Expires=DateTimeOffset.UtcNow.AddSeconds(seconds);}
     public void Disconnect()=>ChatToken=null;
     public string RequireChatToken()=>ChatToken!=null&&DateTimeOffset.UtcNow<Expires?ChatToken:throw new InvalidOperationException("Account authorization expired; reconnect before using chat.");
     public override string ToString()=>Platform+" — "+Name;
@@ -51,6 +52,25 @@ public static class PlatformOAuth
         using var response=await Http.SendAsync(request,ct);
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Platform API request failed (HTTP "+(int)response.StatusCode+"). Check permissions and channel eligibility.");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+    }
+    public static async Task<string> ReadLiveStatus(PlatformAccount account,CancellationToken ct)
+    {
+        if(account.Platform=="Twitch")
+        {
+            using var doc=await Get("https://api.twitch.tv/helix/streams?user_id="+Uri.EscapeDataString(account.Id),account.RequireChatToken(),account.ClientId,ct);
+            bool live=doc.RootElement.GetProperty("data").EnumerateArray().Any(x=>String(x,"user_id")==account.Id&&String(x,"type")=="live");
+            return live?"Twitch reports channel live (not ingest confirmation)":"Twitch reports channel not live";
+        }
+        if(account.Platform=="Kick")
+        {
+            using var doc=await Get("https://api.kick.com/public/v1/channels?broadcaster_user_id="+Uri.EscapeDataString(account.Id),account.RequireChatToken(),null,ct);
+            var item=doc.RootElement.GetProperty("data").EnumerateArray().Single();
+            if(item.GetProperty("broadcaster_user_id").ToString()!=account.Id)throw new InvalidOperationException("Account mismatch.");
+            if(!item.TryGetProperty("stream",out var stream)||stream.ValueKind!=JsonValueKind.Object||!stream.TryGetProperty("is_live",out var live)||live.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return "Kick channel status unavailable";
+            return live.GetBoolean()?"Kick reports channel live (not ingest confirmation)":"Kick reports channel not live";
+        }
+        return "Provider status unavailable";
     }
     public static async Task<PlatformAccount> Connect(bool kick,string clientId,string? personalSecret,Action<string> openBrowser,CancellationToken cancellation,Uri? kickBackend=null,bool requestKickEvents=false)
     {
@@ -129,6 +149,6 @@ public static class PlatformOAuth
             throw new InvalidOperationException("No compatible secure ingest credentials were returned. Check creator access or use manual destination setup.");
         // Keep the short-lived user token in memory for live chat; never persist it.
         int seconds=json.RootElement.TryGetProperty("expires_in",out var expiry)&&expiry.TryGetInt32(out int ttl)?Math.Clamp(ttl,1,86400):3600;
-        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key,token,seconds,slug);
+        return new PlatformAccount(kick?"Kick":"Twitch",id,Clean(name),server,key,token,seconds,slug,clientId);
     }
 }
