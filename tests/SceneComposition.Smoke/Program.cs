@@ -102,6 +102,15 @@ try
     await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=red:s=320x180:r=5","-f","lavfi","-i","color=green:s=320x180:r=5","-f","lavfi","-i","color=blue:s=320x180:r=5","-filter_complex_threads","2","-filter_complex",endGraph,"-map","[out0]","-frames:v","1","-pix_fmt","rgb24","-threads","1","-f","rawvideo",endOutput);
     var endPixels=File.ReadAllBytes(endOutput);
     Check(endPixels.Length==1920*1080*3&&endPixels[2]>170&&endPixels[0]<70&&endPixels[1]<70,"Ending screen must cover active break scene.");
+    // Lower-resolution scene composition must produce the actual 720p canvas
+    // with ending screen precedence and correct output dimensions.
+    var lowGraph=SceneComposition.Build(new[]{new LayoutFeed(defaults.Horizontal,new Dictionary<int,int>()),new LayoutFeed(defaults.Vertical,new Dictionary<int,int>())},breakInput:1,defaultFit:true,endingInput:2,breakEnabled:true,endingEnabled:true,outputHeight:720);
+    var lowH=Path.Combine(dir,"low-h.rgb");var lowV=Path.Combine(dir,"low-v.rgb");
+    await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=red:s=320x180:r=5","-f","lavfi","-i","color=green:s=320x180:r=5","-f","lavfi","-i","color=blue:s=320x180:r=5","-filter_complex_threads","2","-filter_complex",lowGraph,"-map","[out0]","-frames:v","1","-pix_fmt","rgb24","-threads","1","-f","rawvideo",lowH,"-map","[out1]","-frames:v","1","-pix_fmt","rgb24","-threads","1","-f","rawvideo",lowV);
+    var lowPixels=File.ReadAllBytes(lowH);var lowPortrait=File.ReadAllBytes(lowV);
+    Check(lowPixels.Length==1280*720*3&&lowPortrait.Length==720*1280*3&&lowPixels[2]>170&&lowPortrait[(640*720+360)*3+2]>170,"720p scenes must retain ending overlay and orientation.");
+    var lowCustom=SceneComposition.Build(new[]{new LayoutFeed(h,new Dictionary<int,int>{{0,2},{3,3}})},1,outputHeight:720);
+    Check(lowCustom.Contains("pad=1280:720:")&&lowCustom.Contains("overlay=x=66:y=66"),"720p custom layout preserves relative coordinates.");
     await LiveMixerCommandTest.RunAsync();
     // Verify the actual input options and gated PCM path through the mixer.
     var pttInput=Path.Combine(dir,"ptt-input.pcm");

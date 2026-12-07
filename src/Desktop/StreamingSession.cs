@@ -433,9 +433,7 @@ internal sealed class StreamingSession
                     }
                     compositions.Add(new LayoutFeed(scene,media));
                 }
-                string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding);
-                if(config.OutputHeight==720)
-                    for(int i=0;i<feeds.Count;i++){var size=GpuVideoPipeline.Size(feeds[i].Vertical,720);videoGraph=videoGraph.Replace($"[out{i}]",$"[fullres{i}]")+";"+$"[fullres{i}]"+CaptureEncoding.Scale(size.W,size.H,config.Encoder)+$"[out{i}]";}
+                string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding,config.OutputHeight);
                 args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(audioMixer?";"+audioGraph:"")});
             }
             else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});

@@ -76,7 +76,7 @@ public static class LayoutFilters
     }
     public static string Background(int width,int height)
     {
-        if((width,height) is not ((1920,1080) or (1080,1920)))throw new ArgumentException("Invalid fixed canvas.");
+        if((width,height) is not ((1920,1080) or (1080,1920) or (1280,720) or (720,1280)))throw new ArgumentException("Invalid fixed canvas.");
         // Derive only timing from the screen input. All pixels are replaced by black.
         return $"scale=2:2,format=yuv420p,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,pad={width}:{height}:0:0:color=black,setsar=1";
     }

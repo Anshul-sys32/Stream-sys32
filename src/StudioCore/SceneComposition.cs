@@ -7,7 +7,7 @@ public sealed record LayoutFeed(SceneLayout Layout,IReadOnlyDictionary<int,int> 
 /// <summary>Only validated numeric transforms and generated labels reach FFmpeg filter syntax.</summary>
 public static class SceneComposition
 {
-    public static string Build(IReadOnlyList<LayoutFeed> feeds,int cameraInput=-1,int breakInput=-1,int controlPort=0,bool defaultFit=false,int endingInput=-1,bool breakEnabled=false,bool cameraEnabled=false,bool endingEnabled=false)
+    public static string Build(IReadOnlyList<LayoutFeed> feeds,int cameraInput=-1,int breakInput=-1,int controlPort=0,bool defaultFit=false,int endingInput=-1,bool breakEnabled=false,bool cameraEnabled=false,bool endingEnabled=false,int outputHeight=1080)
     {
         if(feeds.Count is <1 or >2||feeds.Select(f=>f.Layout.Vertical).Distinct().Count()!=feeds.Count||controlPort is <0 or >65535)
             throw new ArgumentException("Invalid composition feeds.");
@@ -38,7 +38,7 @@ public static class SceneComposition
         string N(int n)=>n.ToString(CultureInfo.InvariantCulture);
         for(int i=0;i<feeds.Count;i++)
         {
-            var f=feeds[i];var scene=f.Layout;int w=scene.Width,h=scene.Height;
+            var f=feeds[i];var scene=f.Layout;var (w,h)=GpuVideoPipeline.Size(scene.Vertical,outputHeight);
             string current=$"base{i}";
             bool showScreen=!defaultFit&&scene.Layers.Any(l=>l.Source==LayoutSource.Screen&&l.Visible);
             if(defaultFit)graph.Add($"[d{i}]"+FullFit(w,h)+$"[{current}]");
@@ -50,6 +50,14 @@ public static class SceneComposition
             for(int j=0;j<scene.Layers.Count;j++)
             {
                 var layer=scene.Layers[j];
+                if(outputHeight==720)
+                {
+                    // Preserve editor coordinates proportionally, aligning to
+                    // even pixels so chroma-subsampled overlays fit the canvas.
+                    int x=(layer.X*2/3)&~1,y=(layer.Y*2/3)&~1;
+                    int right=((layer.X+layer.Width)*2/3)&~1,bottom=((layer.Y+layer.Height)*2/3)&~1;
+                    layer=layer with {X=x,Y=y,Width=right-x,Height=bottom-y};
+                }
                 if(!layer.Visible)continue;
                 string source;
                 if(layer.Source==LayoutSource.Screen){if(defaultFit)continue;source=$"screen{i}";}
