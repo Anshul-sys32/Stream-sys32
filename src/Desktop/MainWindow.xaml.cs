@@ -51,7 +51,7 @@ public partial class MainWindow : Window
             if(session==null) { youtube?.Dispose(); }
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
-            session.Stop();
+            RequestCaptureStop();
             await session.Completion;
             closingAfterStop = true; Close();
         };
@@ -309,7 +309,7 @@ public partial class MainWindow : Window
             if (!game.Up || !GameProtection.IsSampleDefaultRoute(monitoredGame))
             {
                 Log("Gaming default route changed or disconnected; stopping session. No fallback.");
-                session?.Stop(); telemetry.Stop(); return;
+                RequestCaptureStop(); telemetry.Stop(); return;
             }
             if(!stream.Up)
             {
@@ -328,9 +328,12 @@ public partial class MainWindow : Window
         }
         catch { Log("Unable to verify protected adapter; stopping session."); session?.Stop(); telemetry.Stop(); }
     }
+    private bool captureStopRequested;
+    private void RequestCaptureStop(){captureStopRequested=true;session?.Stop();}
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
+        captureStopRequested=false;
         RemoteCameraEffects? pendingPhoneEffects=null;
         try
         {
@@ -458,6 +461,9 @@ public partial class MainWindow : Window
                     throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
             var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display);
+            bool autoAdapt=AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
+            if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
+            capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
             Config.IsEnabled=false; StartButton.IsEnabled=false; StopButton.IsEnabled=true; Events.Clear();
             SessionStatus.Text="Session starting / waiting for media";
@@ -469,7 +475,29 @@ public partial class MainWindow : Window
             StartPhoneControls(route,targets.Count>0);
             RefreshLivePreview();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
-            await active.Completion;
+            while(true)
+            {
+                var started=Environment.TickCount64;
+                int next=0;
+                while(autoAdapt&&!captureStopRequested&&!active.Completion.IsCompleted)
+                {
+                    if(await Task.WhenAny(active.Completion,Task.Delay(1000))==active.Completion)break;
+                    if(Environment.TickCount64-started<60000||!active.AdaptiveChangeReady)continue;
+                    int candidate=active.RecommendedKbps;
+                    if(candidate==capture.Bitrate||candidate<500||candidate>bitrate)continue;
+                    next=candidate;
+                    Log($"Adaptive capture restart: {capture.Bitrate} → {next} kbps. Brief publishing interruption expected.");
+                    active.Stop();break;
+                }
+                await active.Completion;
+                if(next==0||captureStopRequested||closingAfterStop)break;
+                // Same preflighted route, encoder and monitor. Never restart after user stop or route failure.
+                if(game==null||!GameProtection.IsSampleDefaultRoute(game)||display!=null&&!DisplayCapture.Enumerate().Contains(display))break;
+                capture=capture with {Bitrate=next};
+                active=new StreamingSession(capture,route,targets,Log);session=active;
+                SessionStatus.Text="Adaptive capture restarting";
+                RefreshLivePreview();RenderSceneControls();
+            }
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
@@ -524,5 +552,5 @@ public partial class MainWindow : Window
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://support.anshulchauhan405405.workers.dev/") { UseShellExecute = true }); }
         catch { MessageBox.Show(this, "https://support.anshulchauhan405405.workers.dev/", "Support the developer"); }
     }
-    private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; session?.Stop(); }
+    private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; RequestCaptureStop(); }
 }
