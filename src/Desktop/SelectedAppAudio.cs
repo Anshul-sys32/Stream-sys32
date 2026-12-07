@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -18,6 +18,10 @@ internal static class SelectedAppAudio
     internal static bool Supported=>OperatingSystem.IsWindowsVersionAtLeast(10,0,20348);
     private const string VirtualDevice="VAD\\Process_Loopback";
     private const int VtBlob=65;
+    [DllImport("kernel32.dll",SetLastError=true)]private static extern SafeProcessHandle OpenProcess(uint access,bool inherit,uint processId);
+    [DllImport("kernel32.dll",SetLastError=true)]private static extern bool GetProcessTimes(SafeProcessHandle process,out long created,out long exited,out long kernel,out long user);
+    [DllImport("kernel32.dll")]private static extern uint WaitForSingleObject(SafeProcessHandle handle,uint milliseconds);
+    private static bool Alive(SafeProcessHandle handle)=>!handle.IsInvalid&&!handle.IsClosed&&WaitForSingleObject(handle,0)==258;
     [StructLayout(LayoutKind.Sequential)]
     private struct Blob {public int Length;public IntPtr Data;}
     [StructLayout(LayoutKind.Explicit)]
@@ -128,7 +132,7 @@ internal static class SelectedAppAudio
         var stream=peer.GetStream();
         var block=new byte[AppAudioPolicy.BlockBytes];
         AppWindowIdentity? identity=null,pendingIdentity=null;
-        Process? process=null,pendingProcess=null;
+        SafeProcessHandle? process=null,pendingProcess=null;
         Capture? capture=null;
         Task<IAudioClient>? pending=null;
         long retryAt=0,pendingAt=0;
@@ -146,7 +150,7 @@ internal static class SelectedAppAudio
                     try
                     {
                         var client=await pending;
-                        if(foreground.HasValue&&foreground==pendingIdentity&&pendingProcess!=null&&!pendingProcess.HasExited)
+                        if(foreground.HasValue&&foreground==pendingIdentity&&pendingProcess!=null&&Alive(pendingProcess))
                         {
                             capture=new Capture(client);identity=pendingIdentity;process=pendingProcess;pendingProcess=null;
                         }
@@ -159,24 +163,24 @@ internal static class SelectedAppAudio
                 {
                     try
                     {
-                        pendingProcess=Process.GetProcessById(foreground.Value.ProcessId);
-                        // Keep a real process handle during activation and capture.
-                        _=pendingProcess.Handle;
-                        if(pendingProcess.HasExited||pendingProcess.StartTime.ToUniversalTime().Ticks!=foreground.Value.ProcessStartedUtcTicks)
-                            throw new IOException("Process changed.");
+                        // Query-only access plus synchronization; never request
+                        // memory access or PROCESS_ALL_ACCESS from a game.
+                        pendingProcess=OpenProcess(0x00101000,false,(uint)foreground.Value.ProcessId);
+                        if(!Alive(pendingProcess)||!GetProcessTimes(pendingProcess,out long created,out _,out _,out _)||DateTime.FromFileTimeUtc(created).Ticks!=foreground.Value.ProcessStartedUtcTicks)
+                            throw new IOException("Process changed or is inaccessible.");
                         pendingIdentity=foreground;pendingAt=Environment.TickCount64;
                         pending=Activate(foreground.Value.ProcessId);
                     }
                     catch{pendingProcess?.Dispose();pendingProcess=null;retryAt=Environment.TickCount64+2000;}
                 }
                 Array.Clear(block);
-                if(capture!=null&&identity.HasValue&&foreground==identity)
+                if(capture!=null&&identity.HasValue&&foreground==identity&&process!=null&&Alive(process))
                 {
                     try
                     {
                         capture.Read(block);
                         if(AppAudioPolicy.MayForward(identity,foreground,AppWindowCapture.Foreground(approved)))
-                            Report("Selected app audio · active");
+                            Report(block.Any(b=>b!=0)?"Selected app audio · signal detected":"Selected app audio · connected, silent");
                         else {Array.Clear(block);Reset();Report("App audio · privacy silence");}
                     }
                     catch{Array.Clear(block);Reset();retryAt=Environment.TickCount64+2000;Report("App audio unavailable · retrying; silence");}
