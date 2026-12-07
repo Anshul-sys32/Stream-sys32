@@ -54,6 +54,7 @@ public partial class MainWindow
             catch{LivePreviewImage.Source=null;}
         }
         PreviewToggle.Content=desktopPreview?"Hide preview":"Show preview";
+        StudioIcon.SetData(PreviewToggle,desktopPreview?StudioIcon.EyeOff:StudioIcon.Eye);
         PreviewPanel.Visibility=desktopPreview?Visibility.Visible:Visibility.Collapsed;
         PreviewStatus.Text=active==null?"Start capture to see the outgoing feed.":bytes==null?"Waiting for outgoing video…":"Local outgoing video · 2 fps";
     }

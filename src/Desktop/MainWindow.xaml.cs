@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LoadTheme();
         LoadShortcutSettings();
         LoadOfficialPlatformOAuth();
         InitLiveControls();
@@ -257,9 +258,11 @@ public partial class MainWindow : Window
     {
         var panel = new StackPanel();
         var card = new Border { Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
-            Background = (System.Windows.Media.Brush)FindResource("FieldBrush"), BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(1) };
+            BorderThickness = new Thickness(1) };
+        card.SetResourceReference(Border.BackgroundProperty,"FieldBrush");card.SetResourceReference(Border.BorderBrushProperty,"BorderBrush");
         var header = new DockPanel();
         var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(8,0,0,0) };
+        StudioIcon.SetData(remove,System.Windows.Media.Geometry.Parse("M5,5 L19,19 M19,5 L5,19"));
         DockPanel.SetDock(remove,Dock.Right); header.Children.Add(remove);
         var enabled = new CheckBox { Content="Include in stream", IsChecked=false };
         header.Children.Add(enabled); panel.Children.Add(header);
@@ -307,8 +310,9 @@ public partial class MainWindow : Window
             Log(removed ? "Saved stream key removed." : "No saved stream key found.");
         });
         var vaultPanel=new StackPanel(); vaultPanel.Children.Add(vaultActions);
-        vaultPanel.Children.Add(new TextBlock { Text="Windows-only · same account name and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush") });
+        var vaultHint=new TextBlock { Text="Windows-only · same account name and server required · never exported." };vaultHint.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");vaultPanel.Children.Add(vaultHint);
         var vaultButton=new Button { Content="Saved stream key", Style=(Style)FindResource("NavigationCard") };
+        StudioIcon.SetData(vaultButton,System.Windows.Media.Geometry.Parse("M7,3 A5,5 0 1 0 7,13 A5,5 0 1 0 7,3 M11,12 L21,22 M16,17 L19,14 M19,20 L22,17"));
         panel.Children.Add(vaultButton);
 
         var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
@@ -326,6 +330,7 @@ public partial class MainWindow : Window
             details.Children.Add(child);
         }
         var summary=new Button { Content="Manage", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0) };
+        StudioIcon.SetData(summary,System.Windows.Media.Geometry.Parse("M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8 M12,2 L14,5 17,5 20,8 19,11 22,12 19,14 20,17 17,20 14,19 12,22 10,19 7,20 4,17 5,14 2,12 5,10 4,7 7,4 10,5 Z"));
         var title=new TextBlock {FontSize=17,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center};
         title.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
         var titleRow=new DockPanel();DockPanel.SetDock(summary,Dock.Right);titleRow.Children.Add(summary);titleRow.Children.Add(title);
@@ -333,7 +338,7 @@ public partial class MainWindow : Window
         details.Children.Remove(format);
         panel.Children.Add(new TextBlock{Text="Video format",Margin=new Thickness(0,8,0,0)});
         panel.Children.Add(format);
-        var readiness=new TextBlock{Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush")};
+        var readiness=new TextBlock();readiness.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
         void UpdateReadiness(){readiness.Text=key.Password.Length==0?"Not connected · manage this destination":"Ready to select · stream credentials available";}
         key.PasswordChanged+=(_,_)=>UpdateReadiness();UpdateReadiness();panel.Children.Add(readiness);
         // Dynamic destination pages are kept alive to preserve edit state and secrets.
