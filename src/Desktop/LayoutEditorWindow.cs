@@ -25,6 +25,7 @@ internal sealed class LayoutEditorWindow : Window
     private readonly Brush accent,ink,muted,field;
     private readonly string ffmpeg;
     private readonly DisplayCapture? display;
+    private readonly bool appPrivacy;
     private readonly bool cameraEnabled;
     private BitmapSource? screenPreview;
     private int sceneIndex,selected;
@@ -37,13 +38,13 @@ internal sealed class LayoutEditorWindow : Window
     private List<LayoutLayer> Layers=>scenes[sceneIndex];
     private int W=>sceneIndex==0?1920:1080;
     private int H=>sceneIndex==0?1080:1920;
-    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled)
+    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled,bool appPrivacy=false)
     {
         Owner=owner;Title="Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Background=(Brush)owner.FindResource("CanvasBrush");Foreground=ink=(Brush)owner.FindResource("InkBrush");
         accent=(Brush)owner.FindResource("AccentBrush");muted=(Brush)owner.FindResource("MutedBrush");field=(Brush)owner.FindResource("FieldBrush");
-        this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;
+        this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;this.appPrivacy=appPrivacy;
         scenes=new[]{layouts.Horizontal.Layers.ToList(),layouts.Vertical.Layers.ToList()};
         var root=new DockPanel{Margin=new Thickness(16)};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
@@ -54,7 +55,7 @@ internal sealed class LayoutEditorWindow : Window
         orientation.Items.Add("Horizontal · 16:9");orientation.Items.Add("Vertical · 9:16");orientation.Width=190;
         orientation.SelectionChanged+=(_,_)=>{if(updating)return;if(dirty&&!ApplyFields()){updating=true;orientation.SelectedIndex=sceneIndex;updating=false;return;}sceneIndex=Math.Max(0,orientation.SelectedIndex);selected=0;Refresh();};
         toolbar.Children.Add(orientation);
-        toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
+        if(!appPrivacy)toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
         var clean=new CheckBox{Content="Hide guides",Foreground=ink,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
         clean.Checked+=(_,_)=>{if(ApplyFields()){cleanPreview=true;Refresh();}else clean.IsChecked=false;};clean.Unchecked+=(_,_)=>{if(!ApplyFields())return;cleanPreview=false;Refresh();};toolbar.Children.Add(clean);
         toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.ToList();selected=0;Refresh();}}));
@@ -64,7 +65,7 @@ internal sealed class LayoutEditorWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300)});
         var left=new DockPanel{Margin=new Thickness(0,0,16,0)};
         sizeLabel.Foreground=muted;sizeLabel.Margin=new Thickness(0,0,0,8);DockPanel.SetDock(sizeLabel,Dock.Top);left.Children.Add(sizeLabel);
-        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. Screen sample and GIF first-frame preview are local; camera is a placeholder.",muted);
+        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
         note.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
         var view=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=canvas,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         left.Children.Add(view);grid.Children.Add(left);
@@ -226,7 +227,7 @@ internal sealed class LayoutEditorWindow : Window
     }
     private async Task CaptureSample()
     {
-        if(previewStop!=null)return;
+        if(appPrivacy||previewStop!=null)return;
         if(!ApplyFields())return;
         if(MessageBox.Show(this,"Capture one local screenshot from the selected display? It will be used only in this editor and not sent anywhere. Close private content first.","Screen sample",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(10));previewStop=stop;

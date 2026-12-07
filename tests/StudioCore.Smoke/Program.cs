@@ -5,6 +5,19 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+var approvedWindow=new AppWindowIdentity(100,12,123456,7,"GameWindow");
+var otherWindow=approvedWindow with {Handle=101};
+var recycled=approvedWindow with {ProcessStartedUtcTicks=123457};
+var appAllowlist=new[]{approvedWindow};
+Check(AppPrivacyPolicy.MayPublish(approvedWindow,approvedWindow,1000,900,appAllowlist),"Approved fresh foreground window should be visible.");
+Check(!AppPrivacyPolicy.MayPublish(otherWindow,approvedWindow,1000,900,appAllowlist),"Unapproved foreground must hide immediately.");
+Check(!AppPrivacyPolicy.MayPublish(null,approvedWindow,1000,900,appAllowlist),"No foreground must hide.");
+Check(!AppPrivacyPolicy.MayPublish(approvedWindow,approvedWindow,1100,900,appAllowlist),"Stale capture must hide.");
+Check(!AppPrivacyPolicy.MayPublish(recycled,recycled,1000,900,appAllowlist),"Reused handle from a different process lifetime must hide.");
+Check(!AppPrivacyPolicy.MayPublish(approvedWindow,otherWindow,1000,900,appAllowlist),"Never show a previous app after switching.");
+Check(!AppPrivacyPolicy.MayPublish(approvedWindow,null,1000,900,appAllowlist),"Missing capture must hide.");
+Check(AppPrivacyPolicy.MayPublish(otherWindow,otherWindow,1000,900,new[]{approvedWindow,otherWindow}),"Multiple approved windows can switch.");
+Console.WriteLine("App privacy policy smoke tests passed.");
 var source = new Source(Guid.NewGuid(), "Game", SourceKind.Window);
 var scene = new Scene(Guid.NewGuid(), "Gameplay", new[] { new Layer(source.Id, 0, 0, 1920, 1080) });
 var canvas = new Canvas(Guid.NewGuid(), "Landscape", 1920, 1080, scene.Id);

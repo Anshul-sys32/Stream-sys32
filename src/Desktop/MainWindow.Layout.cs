@@ -52,7 +52,7 @@ public partial class MainWindow
     private void EditStreamLayout(object sender,RoutedEventArgs e)
     {
         if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
-        var editor=new LayoutEditorWindow(this,layouts,EnginePath(),CaptureDisplay.SelectedItem as DisplayCapture,EnableCamera.IsChecked==true);
+        var editor=new LayoutEditorWindow(this,layouts,EnginePath(),CaptureDisplay.SelectedItem as DisplayCapture,EnableCamera.IsChecked==true,appCaptureSelected);
         if(editor.ShowDialog()!=true||editor.Result==null)return;
         layouts=editor.Result;UseCustomLayout.IsChecked=true;
         RefreshLayoutStatus();SaveLayoutSettings();

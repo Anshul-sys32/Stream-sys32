@@ -151,7 +151,7 @@ public partial class MainWindow : Window
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -534,9 +534,11 @@ public partial class MainWindow : Window
                     return;
                 }
             }
-            var display=CaptureDisplay.SelectedItem as DisplayCapture;
+            var approvedApps=appCaptureSelected?SelectedAppWindows():null;
+            if(approvedApps!=null&&(approvedApps.Count==0||!approvedApps.Any(AppWindowCapture.StillExists)))throw new ArgumentException("Select at least one available app window in Inputs. Refresh the app list if needed.");
+            var display=approvedApps==null?CaptureDisplay.SelectedItem as DisplayCapture:null;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
-            var consent=display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
+            var consent=approvedApps!=null?$"Only {approvedApps.Count} approved window(s) will be captured while in the foreground. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
             if(targets.Count>0)
             {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
@@ -604,7 +606,7 @@ public partial class MainWindow : Window
                     Log("Layout camera layer omitted: optional camera is not enabled or available.");
             }
             pendingBreakImage=PrepareBreakImage();
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts);
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps);
             bool autoAdapt=AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -25,6 +25,9 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    private string appPrivacyStatus="Privacy screen · waiting for an approved app";
+    public bool AppCaptureEnabled=>config.ApprovedApps!=null;
+    public string AppPrivacyStatus=>Volatile.Read(ref appPrivacyStatus);
     public bool AdaptiveChangeReady
     {
         get {lock(qualityGate)return Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
@@ -137,7 +140,7 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
-        TcpListener? effectListener=null;
+        TcpListener? effectListener=null,appListener=null;
         try
         {
             foreach (bool vertical in new[] { false, true })
@@ -165,9 +168,27 @@ internal sealed class StreamingSession
                 var feed = new Feed(vertical, listener, sinks);
                 feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
             }
-            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString()};
-            if(config.Display!=null)args.AddRange(config.Display.Arguments());
-            args.AddRange(new[]{"-i","desktop"});
+            var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
+            if(config.ApprovedApps is {} approved)
+            {
+                // The approved-window source replaces input zero for every output, recording and preview.
+                var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
+                int rate=Math.Min(30,config.Fps);
+                var port=((IPEndPoint)listener.LocalEndpoint).Port;
+                args.AddRange(new[]{"-thread_queue_size","2","-f","rawvideo","-pixel_format","bgr0","-video_size",$"{AppWindowCapture.Width}x{AppWindowCapture.Height}","-framerate",rate.ToString(),"-i",$"tcp://127.0.0.1:{port}"});
+                jobs.Add(Task.Run(async ()=>
+                {
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct);}
+                    catch when(ct.IsCancellationRequested){}
+                    catch{status("Selected-app capture failed; stopping rather than capturing the desktop.");Stop();}
+                }));
+            }
+            else
+            {
+                args.AddRange(new[]{"-thread_queue_size","128","-f","gdigrab","-framerate",config.Fps.ToString()});
+                if(config.Display!=null)args.AddRange(config.Display.Arguments());
+                args.AddRange(new[]{"-i","desktop"});
+            }
             if (string.IsNullOrWhiteSpace(config.AudioDevice))
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
@@ -261,7 +282,7 @@ internal sealed class StreamingSession
         {
             lifetime.Cancel();
             Preview.Dispose();
-            effectListener?.Stop();
+            effectListener?.Stop();appListener?.Stop();
             config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.

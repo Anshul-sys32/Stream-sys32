@@ -34,6 +34,8 @@ public partial class MainWindow
         var active=session;
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;
         RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
+        AppPrivacyPanel.Visibility=active?.AppCaptureEnabled==true?Visibility.Visible:Visibility.Collapsed;
+        AppPrivacyStatus.Text=active?.AppPrivacyStatus??"Selected-app capture idle";
         RecoveryHealth.Text=active!=null?CombinedRecoveryHealth():(lastSuggestedBitrate>=500?$"Idle · last suggested bitrate {lastSuggestedBitrate} kbps":"Recovery telemetry: idle");
         ApplyRecoveryBitrate.IsEnabled=active==null&&lastSuggestedBitrate>=500;
         active?.Preview.Enable(desktopPreview||phonePreview);
