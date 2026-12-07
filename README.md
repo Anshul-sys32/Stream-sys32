@@ -2,22 +2,66 @@
 
 # Stream-sys32
 
-Game first. Stream everywhere.
+**Game first. Stream everywhere.**
 
-Experimental native Windows and Android streaming toolkit for competitive gamers. Capture the Windows desktop independently (OBS and Meld are offline profile-import sources only), distribute H.264/AAC streams across multiple accounts, and keep stream traffic on a selected Windows interface or a paired Android phone's cellular network.
+Experimental native Windows and Android streaming toolkit for competitive gamers. Capture gameplay independently, encode H.264/AAC, and publish to multiple accounts on YouTube, Twitch and Kick. OBS and Meld are optional offline profile-import sources, not runtime dependencies.
 
-- Android Studio project: [android/](android/)
-- Windows desktop: [src/Desktop/](src/Desktop/)
-- [Build and first-stream guide](docs/GETTING_STARTED.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Implementation progress and remaining work](docs/PROGRESS.md)
-- [Release pipeline and update instructions](docs/RELEASING.md)
-- [Stable downloads](https://github.com/Anshul-sys32/Stream-sys32/releases)
-- [Build artifacts and test results](https://github.com/Anshul-sys32/Stream-sys32/actions)
+[Download releases](https://github.com/Anshul-sys32/Stream-sys32/releases) · [Builds and tests](https://github.com/Anshul-sys32/Stream-sys32/actions) · [License](LICENSE)
 
-The first MVP is experimental. Native publishing, routing and game performance need real-device and platform validation. Full GPU-native studio, advanced account integration, advanced audio, game-performance adaptation and live reconnect validation remain work in progress. Direct and compatibility publishers now attempt bounded keyframe-aligned recovery; bandwidth planning and optional Windows stream-key storage are available.
+## Quick start
 
-See [LICENSE](LICENSE).
+1. Extract the Windows release ZIP. Install the .NET 8 Desktop Runtime and a compatible FFmpeg build if needed. Install the matching Android release only if using Phone relay. See [installation and pairing](docs/GETTING_STARTED.md).
+2. Open **Settings → Accounts & login** and connect the desired channels. YouTube supports preparing or including existing broadcasts; Twitch and Kick support account imports or advanced manual RTMPS destinations.
+3. In **Settings → Video & audio**, choose Automatic or a supported hardware H.264 encoder, enable preferred GPU capture/scaling, and set bitrate and FPS. Test the capture engine.
+4. Return to **Setup** and select a connection mode:
+
+   | Mode | Use when |
+   | --- | --- |
+   | Direct stream | One reliable internet connection, such as a fiber router; gaming and streaming share the system route. |
+   | Phone relay | Phone cellular upload is reliable and a separate gaming connection is available. |
+   | Dedicated network | A separate Windows network adapter and uplink can carry streaming traffic. |
+
+5. In **Display & apps**, choose 720p or 1080p and the display or approved apps. In **Audio & camera**, select a separate microphone and game audio; confirm mute/PTT state. Camera is optional.
+6. In **Destinations**, enable only intended channels and orientations. In **Scenes**, configure layouts, break/ending images and an optional prepared YouTube broadcast thumbnail.
+7. In **Go live**, review the summary and bandwidth estimate. First test a local MKV recording (all publishing destinations disabled), then a private/unlisted or authorized test broadcast.
+8. Start streaming. Confirm provider ingest, actual audio/video and game performance. Use **Monitoring & Controls** for health, microphone, scenes, comments and bitrate. Stop the session and confirm the platform has ended the broadcast.
+
+## Recommended starting quality
+
+| Goal | Resolution | FPS | Video bitrate |
+| --- | --- | ---: | ---: |
+| Competitive gaming / low overhead | 720p | 30 | 3,000–4,500 kbps |
+| Smooth YouTube gameplay | 720p | 60 | 8,000 kbps |
+| High quality YouTube only | 1080p | 60 | 17,000 kbps |
+| YouTube + Twitch + Kick (shared feed) | 720p60 or 1080p60 | 60 | 4,500 or 6,000 kbps respectively |
+
+These are starting targets, not measured performance guarantees. The app currently uses one shared bitrate across destinations (and a separate encode per active orientation). Selected-app capture currently supplies up to 30 source FPS; a 60 FPS output can repeat frames. Prefer 720p30 if gameplay frame times suffer. Check platform requirements and sustained upload capacity before increasing quality.
+
+**Example:** a stable 47 Mbps router can comfortably budget three shared 6 Mbps destinations (about 24 Mbps including the app's 30% headroom). A 1.1 Mbps cellular upload is unsuitable for these gaming profiles, regardless of download speed. Use Direct stream over the router rather than assuming Phone relay uses Wi-Fi internet.
+
+[Full streaming quality, bandwidth calculations and troubleshooting guide](docs/STREAMING_GUIDE.md)
+
+## Documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Getting started](docs/GETTING_STARTED.md) | Installation, route selection, setup, recording, first broadcast |
+| [Streaming guide](docs/STREAMING_GUIDE.md) | Bitrate, multistream bandwidth, performance tuning, troubleshooting |
+| [YouTube workflow](docs/YOUTUBE_STANDALONE.md) / [existing broadcasts](docs/RELAY_INTEROP_BINDING.md) | Prepare, bind and publish after ingest |
+| [Platform accounts](docs/PLATFORM_ACCOUNTS.md) / [multi-account](docs/MULTI_ACCOUNT.md) | OAuth, account setup, custom destinations |
+| [GPU capture](docs/GPU_CAPTURE.md) / [GPU window capture](docs/GPU_WINDOW_CAPTURE.md) / [encoder compatibility](docs/ENCODER_COMPATIBILITY.md) | Hardware capture, scaling and compatibility |
+| [Microphone](docs/MICROPHONE_CONTROLS.md) / [PTT](docs/PUSH_TO_TALK.md) / [audio mixer](docs/LIVE_AUDIO_MIXER.md) / [selected-app audio](docs/SELECTED_APP_AUDIO.md) | Audio routing and controls |
+| [Layout editor](docs/LAYOUT_EDITOR.md) / [live extensions](docs/LIVE_STUDIO_EXTENSIONS.md) / [monitor and comments](docs/LIVE_MONITOR.md) | Scenes, thumbnails, live bitrate, viewer counts |
+| [Relay TLS](docs/RELAY_TLS_HOTFIX.md) / [recovery](docs/STREAM_RECOVERY.md) | Pairing and reconnect behavior |
+| [Architecture](docs/ARCHITECTURE.md) / [progress](docs/PROGRESS.md) / [releasing](docs/RELEASING.md) | Implementation status, development and releases |
+
+## Development
+
+- Windows desktop: [src/Desktop/](src/Desktop/), .NET 8 SDK.
+- Android Studio project: [android/](android/), JDK 17 and Android SDK 35.
+- See [build and testing instructions](docs/GETTING_STARTED.md) and the [release pipeline](docs/RELEASING.md).
+
+Stream-sys32 is experimental. CI validates builds and selected behavior, not real-device GPU performance, platform authorization, physical relay interoperability or guaranteed stream stability. Protected routes stop rather than silently falling back. Never share stream keys, OAuth credentials or relay pairing details.
 
 ## Support the developer
 

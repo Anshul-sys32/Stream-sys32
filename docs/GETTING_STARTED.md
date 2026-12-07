@@ -1,39 +1,84 @@
-# Stream-sys32 — standalone quick start
+# Getting started with Stream-sys32
 
-Stream-sys32 captures the Windows desktop, encodes H.264/AAC and publishes to your configured destinations. OBS and Meld are not required or used in the standalone workflow. Their compatible profile settings can be imported offline.
+Follow the studio's hierarchical setup: **Setup → Display & apps / Audio & camera → Destinations → Scenes → Go live → Monitoring & Controls**. Settings and account login are separate. Use Back to return to the previous page.
 
-## Windows requirements
+## 1. Install and prepare
 
-Extract the Windows release ZIP and install the .NET 8 Desktop Runtime if needed. Install a trusted FFmpeg Windows build (for example, `winget install --id Gyan.FFmpeg --exact`), then reopen Stream-sys32. The executable can also be selected by exact path in Capture → Capture engine and diagnostics, or placed beside Desktop.exe or in ffmpeg/bin. FFmpeg is not currently bundled in releases.
+1. Download matching Windows and Android packages from [Releases](https://github.com/Anshul-sys32/Stream-sys32/releases). Android is optional for direct or dedicated streaming.
+2. Extract the Windows ZIP completely. Install the .NET 8 Desktop Runtime if prompted.
+3. Install a trusted Windows FFmpeg build, for example `winget install --id Gyan.FFmpeg --exact`, then reopen the app. FFmpeg is not bundled. You may select an exact executable under Settings → Video & audio → Capture engine and diagnostics, or place it beside Desktop.exe or in ffmpeg/bin.
+4. Choose Automatic or a supported H.264 hardware encoder and run Test capture engine. Automatic probes compatibility; explicit CPU fallback requires confirmation. See [encoder compatibility](ENCODER_COMPATIBILITY.md).
+5. Connect accounts under Settings → Accounts & login. See [platform accounts](PLATFORM_ACCOUNTS.md) for Twitch/Kick and the YouTube section below.
 
-## 1. Network and pairing
+## 2. Choose your network
 
-Choose one of three routes: Phone relay (Android cellular publishing, one encoded feed per layout), Dedicated network (explicit separate Windows IPv4 interface and destination IPv4 addresses), or Direct stream (system default route, unprotected). Compatibility tunnel remains an advanced phone option. Protected modes require distinct gaming and streaming adapters and check sample IPv4/IPv6 default routes. They stop instead of falling back; verify actual game routes and performance independently.
+Measure sustained upload and loaded latency on the actual intended uplink. See [streaming guide](STREAMING_GUIDE.md) for quality and bandwidth.
 
-For Phone relay, enable mobile data and hotspot on Android, connect Windows Wi-Fi to the hotspot and keep Ethernet for gaming. Select the phone hotspot IPv4 address in Android (not another Wi-Fi address) and start relay. On Windows select the PC Wi-Fi streaming adapter and Ethernet gaming adapter. Click Pair with phone QR, scan in Android and approve the PC address. The one-time request uses TCP 9444, certificate-pinned TLS and a random challenge; no phone secrets are encoded in the QR. Allow Windows Firewall access only for the trusted private network and only as needed. If the QR return connection fails, manual pairing needs only outbound TCP 9443 from the PC to the phone: copy or enter the three-line payload privately, then click Pair / verify phone. A successful connection test authenticates the phone's certificate and relay token; cellular readiness is reported separately. Restarting the relay changes the token. Do not share credentials. Update both applications together for the new check protocol.
+### Direct stream
 
-## 2. Capture
+Connect the PC to a reliable router (Ethernet preferred). Select Direct stream and proceed to inputs. Media uses the system default route, shared with games. Confirm actual routing and game latency; this is not a protected mode.
 
-Select an H.264 encoder (NVIDIA NVENC, AMD AMF, Intel QSV or explicit CPU x264), FPS and bitrate. Test capture engine runs a synthetic one-frame encode; Go Live repeats this preflight. No silent CPU fallback. Detect devices lists compatible DirectShow audio inputs; select a microphone or other available capture input, or manually enter its exact name. No input means silence. System audio requires an exposed capture device such as Stereo Mix; per-app audio/mixing is not implemented. GDI captures the desktop, not a game-only GPU source. Close private windows; protected content or exclusive fullscreen games may not capture. Test local recording first.
+### Phone relay
 
-## 3. Destinations and broadcast
+Use this only if the phone has adequate cellular upload and you want a separate gaming route.
 
-Create an unlisted test stream in the platform dashboard (YouTube Studio, Twitch, etc.). Configure title, thumbnail, visibility and event there. Enter the RTMP(S) application server and key in Destinations; choose horizontal or vertical. YouTube automatic dual uses one horizontal row, custom dual requires two distinct linked keys from Live Control Room. Each format needs its own encoding. Exact ingest hosts must be allowed on Android. Prefer RTMPS; plain RTMP requires explicit consent. The optional Windows Credential Manager saves keys only on explicit request and never exports them.
+1. Enable mobile data and hotspot on Android; connect Windows Wi-Fi to the hotspot. Keep gaming on Ethernet or another distinct adapter.
+2. In Android choose the phone's hotspot IPv4 address, configure exact allowed publishing hosts, and start relay.
+3. On Windows select Phone relay, the PC's hotspot-connected Wi-Fi streaming adapter and the gaming adapter.
+4. Click Pair with phone QR, scan from Android and approve the PC address. QR return connection uses TCP 9444 with certificate-pinned TLS and a random challenge. Allow firewall access only as needed on the trusted private network.
+5. If QR fails, manually transfer the three-line pairing payload privately, then click Pair / verify phone. Manual pairing needs outbound TCP 9443 from PC to phone. The connection test authenticates the certificate and token; cellular readiness is reported separately.
+6. Continue only when the relay and route preflight pass. Stop/restart invalidates the token and certificate fingerprint; pair again. Update both apps together.
 
-Click Go Live / Record; check Session activity and confirm actual video/audio in the platform preview, then publish there if required. A local capture session is not proof that the platform is live. To test without publishing, disable all destinations and choose Recording with a new absolute MKV path. The app has a First stream guide in the footer. Native BRB scenes, thumbnail uploading, scene/layer editor, GPU compositor, camera overlays and native audio mixer are not implemented. Never rely on a break screen to hide sensitive information until a tested native privacy-safe implementation exists.
+The standard Phone relay publishes over cellular, not the router's Wi-Fi internet. Compatibility tunnel is an advanced phone option. See [TLS troubleshooting](RELAY_TLS_HOTFIX.md) and [interop](RELAY_INTEROP_BINDING.md).
+
+### Dedicated network
+
+Select Dedicated network, then distinct Windows gaming and streaming adapters with the intended separate uplinks. Destination IPv4 addresses are resolved through the selected streaming adapter; manual public IPv4 override is advanced only. Check the selected routes before starting. Two adapters on the same shared internet connection do not create independent internet capacity. Protected modes check sample IPv4/IPv6 default routes and stop rather than falling back. Verify actual game routing separately; full protected IPv6 is not promised.
+
+## 3. Set video and audio inputs
+
+1. Under Settings → Video & audio set 720p or 1080p, 30 or 60 FPS, video bitrate in kbps (500–25,000), and encoder. The competitive gaming profile selects 720p30, Automatic encoder and preferred GPU capture; it leaves bitrate, scenes and routes unchanged.
+2. In Display & apps choose a single gaming display or approved executable(s). Prefer GPU capture/scaling and GPU selected-app capture where supported. Approved-app capture uses a privacy slate for unavailable/unapproved windows; exclusive fullscreen may require borderless mode. Selected-app source capture is limited to up to 30 FPS. See [GPU window capture](GPU_WINDOW_CAPTURE.md).
+3. In Audio & camera click Detect devices and select the exact microphone. Game/system audio requires a separate suitable input in display mode; selected-app audio uses Windows process loopback on build 20348 or later. No input means silence. Avoid a mixed audio device containing your microphone if independent mute is needed.
+4. Start with microphone muted is unchecked by default in current source; verify the actual checkbox and summary in your build. Enable PTT only if wanted (F8 default, configurable in Settings → Shortcuts). PTT starts silent and needs a new hold after readiness. Camera is optional; leave it off for the first performance test.
+5. Test a local recording and review picture, game sound, microphone and privacy behavior before publishing.
+
+## 4. Configure destinations
+
+- **YouTube:** Destinations → Prepare a YouTube broadcast; enter title, description, visibility, audience and orientation, then Prepare & include broadcast. Use unlisted/private for initial testing. Or choose Use existing broadcast, refresh, select an event and Include broadcast. Active competing ingest is rejected; completed events are read-only. See [standalone workflow](YOUTUBE_STANDALONE.md).
+- **Twitch / Kick:** authorize accounts in Settings → Accounts & login → Twitch / Kick, then enable the desired imported rows in Destinations. Use a provider-approved test method when available; do not assume these platforms have YouTube-style unlisted broadcasts.
+- **Manual:** Settings → Advanced & developer tools → Custom RTMP destinations. Enter the provider's RTMP(S) application URL and key separately. Prefer RTMPS; plain RTMP requires explicit consent. Keep keys private. Optional Windows Credential Manager storage is explicit and keys are never exported.
+- Choose horizontal or vertical for each destination. Current managed YouTube integration supports independent events, not linked dual-format single events. Use the official dashboard for unsupported linked-format workflows; see [dual format](YOUTUBE_DUAL_FORMAT.md).
+- All destinations use the same configured video bitrate; each orientation needs its own encode. Phone relay requires the exact ingest hostname in its allowlist. Estimate bandwidth before starting.
+
+## 5. Configure scenes and thumbnails
+
+In Scenes, use the default layout initially. Optional custom horizontal/vertical layouts, camera, images/GIFs and break/ending screens add composition work. Layout changes apply on the next session. For a prepared, enabled YouTube broadcast, choose a valid JPEG/PNG up to 2 MB under Stream thumbnail, choose the broadcast, then Upload thumbnail. Check the result in YouTube Studio. Other platforms can use their dashboards.
+
+Break and ending screens leave audio live; neither ends the broadcast. Mute separately if needed. Verify actual outgoing video before relying on any scene for privacy.
+
+## 6. Test, publish and monitor
+
+1. For a local test, disable all publishing destinations and select Recording with a new absolute .mkv path. Start capture, play a representative game, stop and inspect the recording.
+2. Enable the intended test destinations and review Go live summary, microphone state, orientation and bandwidth estimate. Start streaming.
+3. For managed YouTube events, local capture starts first; the app requests publication only after the exact bound ingest is active. Verify provider live status. Manual RTMPS destinations may require publishing from the platform dashboard.
+4. Open Monitoring & Controls. Check recovery/ingest health, audio and gameplay FPS/frame times. Preview is opt-in and adds decode work; keep it off when not needed. Confirm actual playback at the provider.
+5. Use microphone toggle (Ctrl+Alt+M by default), PTT, live mixer and scene controls as needed. Comments and viewer counts require supported authorized accounts; counts may be unavailable.
+6. Adjust bitrate only when available, with confirmation: capture and publishers briefly reconnect; recording and phone camera processing block this control. It is not a seamless quality switch.
+7. Show the ending screen if desired, mute as needed and press Stop stream. Managed YouTube stop attempts to complete the selected managed broadcasts; verify provider status. Do not assume local stop ends every manual broadcast.
 
 ## Portable profiles
 
-Profiles → Import OBS profile reads basic.ini and optional sibling service.json/streamEncoder.json. Profiles → Import Meld session supports an experimental explicit JSON subset (actual exported files still need testing). Both map supported H.264 encoders, bitrate, 30/60 fps, layout and safe RTMP(S) application URLs into native desktop capture settings. Imported outputs are disabled until reviewed; keys, tokens, device paths, plugins, scenes, layers and unsupported effects are not imported. No external studio is launched or required. Native profile import normalizes older companion capture mode to desktop capture. Original files remain unchanged.
+Profiles → Import OBS profile reads basic.ini and optional sibling service.json/streamEncoder.json. Meld import supports an experimental JSON subset; actual exports still need testing. Both map supported H.264 encoders, bitrate, 30/60 FPS, layout and safe RTMP(S) application URLs into native capture settings. Imported outputs stay disabled until reviewed. Keys, tokens, device paths, plugins, scenes, layers and unsupported effects are not imported. No external studio is launched or required. Original files remain unchanged.
+
+## YouTube account sign-in and source builds
+
+Official Windows releases can contain a registered OAuth client. Settings → Accounts & login → YouTube → Sign in with Google opens the default browser. If a source build needs custom credentials, enable YouTube Data API v3 in Google Cloud, configure Auth Platform branding/audience and test users as needed, create a Desktop app OAuth client and download its JSON locally. Use custom OAuth client under account setup; never commit the JSON or share credentials. Browser OAuth uses loopback redirect, state and PKCE. Managed broadcast actions require suitable Google authorization; review consent. Tokens remain session-only. Disconnect does not revoke Google consent or delete separately saved vault keys; manage access at https://myaccount.google.com/connections. Channel eligibility and OAuth verification remain provider-dependent.
 
 ## Build and testing
 
-Android: open android/ in Android Studio with JDK 17, SDK 35, Gradle 8.9; run `./gradlew :app:assembleDebug` or `gradlew.bat :app:assembleDebug`. Windows: `dotnet run --project src/Desktop/Desktop.csproj` with .NET 8 SDK and FFmpeg. Use the existing GitHub Actions builds for Windows and Android.
+- Android: open android/ in Android Studio with JDK 17, SDK 35 and Gradle 8.9; run `./gradlew :app:assembleDebug` (Windows: `gradlew.bat :app:assembleDebug`).
+- Windows: install .NET 8 SDK and FFmpeg; run `dotnet run --project src/Desktop/Desktop.csproj` from repository root. Native GPU window capture may need `tools/Build-WindowCapture.ps1` and MSVC/Windows SDK C++/WinRT headers; see [GPU window capture](GPU_WINDOW_CAPTURE.md).
+- See [Releasing](RELEASING.md) and GitHub Actions for official build steps.
 
-No zero-latency or zero-FPS-impact guarantee. Test actual Windows capture, microphone, local recording, platform ingest, hotspot pairing, relay restart, route loss, cellular upload and frame times on real devices. Native fanout uses bounded independent retries; inspect status after loss. Protected IPv6, native scene editing, replay, adaptive bitrate, platform API integrations and installer/engine bundling remain separate work. See PROGRESS.md.
-
-Relay identity is now generated in memory for each start. Stop/restart invalidates both the previous token and fingerprint. Scan or paste fresh details; do not trust/install a relay certificate globally. If startup fails, the dashboard reports identity-creation or local-handshake stage and exception types.
-
-## YouTube account sign-in (desktop)
-
-Enable YouTube Data API v3 in a Google Cloud project, configure Google Auth Platform branding/audience, add your Google account as a test user if the app is in testing, and create a Desktop app OAuth client. Download the client JSON locally; never commit it or send it to support. Official Windows releases contain the registered desktop OAuth client: Destinations → YouTube account → Sign in with Google opens the default browser directly. Source builds without the embedded config ask for the JSON; Use custom OAuth client is also available under setup and privacy. The app uses loopback redirect, random state and PKCE S256, requesting only youtube.readonly. The connected channel and up to 200 existing compatible RTMPS streams are listed. Select a stream and Add selected stream; the row is disabled until you review its intended event, layout and enable it. Phone relay requires the exact ingest hostname in its allowlist. The app uses session-only access tokens (sign in again when expired); Disconnect clears retrieved keys in tracked destination rows and local authorization state, but does not revoke Google consent or erase explicitly saved Windows vault keys. Manage access at https://myaccount.google.com/connections. No token, client credential or stream key is exported. For now create/configure broadcasts, thumbnail and dual-format settings in YouTube Studio. No automatic start, stop, broadcast creation, metadata upload, chat or undocumented dual-format API calls. Google consent audience, test users, privacy policy and production verification remain managed by the project owner; real account authorization has not been tested.
+Test on physical devices: capture, audio, recording, ingest, hotspot pairing, relay restart, route loss, sustained upload, frame times, recovery and privacy. CI does not prove hardware performance or real platform compatibility. See [progress](PROGRESS.md) and [streaming guide](STREAMING_GUIDE.md).
