@@ -25,6 +25,8 @@ public partial class MainWindow : Window
         public required CheckBox Enabled { get; init; }
         public required TabItem DetailPage { get; init; }
         public required TabItem KeyPage { get; init; }
+        public required Button Manage {get;init;}
+        public required Button Remove {get;init;}
     }
     private readonly List<DestinationRow> rows = new();
     private StreamingSession? session;
@@ -144,6 +146,7 @@ public partial class MainWindow : Window
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy;
+        WorkflowNext.Content=page switch {13=>"Choose inputs  ›",1=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
@@ -341,11 +344,16 @@ public partial class MainWindow : Window
         Config.Items.Add(detailPage); Config.Items.Add(keyPage);
         summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
         vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
-        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage };
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage, Manage=summary, Remove=remove };
         remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); RefreshDestinationEmpty(); };
         rows.Add(row); RefreshDestinationEmpty();
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void MarkAccountDestination(DestinationRow row)
+    {
+        // Browser-authorized feeds are selected in setup, not edited as raw credentials.
+        row.Manage.Visibility=Visibility.Collapsed;
     }
     private void ExportProfile(object sender, RoutedEventArgs e)
     {
@@ -374,7 +382,7 @@ public partial class MainWindow : Window
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
             foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; Config.Items.Remove(old.DetailPage); Config.Items.Remove(old.KeyPage); }
-            rows.Clear(); Destinations.Children.Clear();
+            rows.Clear(); Destinations.Children.Clear(); RefreshDestinationEmpty(); RefreshPlatformAccounts();
             foreach(var output in profile.Outputs)
             {
                 AddRow(output.Label,output.Server); var row=rows[^1]; row.Format.SelectedIndex=output.Vertical?1:0; row.Enabled.IsChecked=output.Enabled;
@@ -521,14 +529,16 @@ public partial class MainWindow : Window
                     return;
                 }
             }
-            if (mode == RouteMode.Default && targets.Count>0 && MessageBox.Show(this,"This may use the gaming network. Continue?","Unprotected route",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
-            if (targets.Count>0 && MessageBox.Show(this,mode == RouteMode.AndroidFanout
-                ? "Start the selected outputs? Stream keys are sent only over the pinned encrypted connection to your paired phone. Verify account eligibility and network isolation."
-                : "Start the selected outputs? Experimental build: verify the stream network and platform eligibility. FFmpeg receives keys in local process arguments.",
-                "Confirm session",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             var display=CaptureDisplay.SelectedItem as DisplayCapture;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
-            if (MessageBox.Show(this,display==null?"Stream-sys32 captures the entire desktop, including all displays and visible private windows. Continue?":"Stream-sys32 captures "+display+". Close sensitive windows and verify the outgoing preview before going live. Continue?","Start desktop capture",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+            var consent=display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
+            if(targets.Count>0)
+            {
+                consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
+                if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
+                consent+=" Verify the selected channels and their streaming eligibility.";
+            }
+            if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
             if (!await CheckEncoderAsync()) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }

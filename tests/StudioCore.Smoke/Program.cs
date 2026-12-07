@@ -4,6 +4,7 @@ void Check(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
 }
+DnsParserTests.Run();
 var source = new Source(Guid.NewGuid(), "Game", SourceKind.Window);
 var scene = new Scene(Guid.NewGuid(), "Gameplay", new[] { new Layer(source.Id, 0, 0, 1920, 1080) });
 var canvas = new Canvas(Guid.NewGuid(), "Landscape", 1920, 1080, scene.Id);

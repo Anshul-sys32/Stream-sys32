@@ -5,5 +5,5 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/StudioCore/StudioCore.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/StudioCore/StudioCore.csproj" /><Compile Include="../../src/Desktop/DedicatedDns.cs" Link="DedicatedDns.cs" /></ItemGroup>
 </Project>
