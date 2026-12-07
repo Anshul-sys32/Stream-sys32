@@ -24,7 +24,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 5. In **Display & apps**, choose 720p or 1080p and the display or approved apps. In **Audio & camera**, select a separate microphone and game audio; confirm mute/PTT state. Camera is optional.
 6. In **Destinations**, enable only intended channels and orientations. In **Scenes**, configure layouts, break/ending images and an optional prepared YouTube broadcast thumbnail.
 7. In **Go live**, review the summary and bandwidth estimate. First test a local MKV recording (all publishing destinations disabled), then a private/unlisted or authorized test broadcast.
-8. Start streaming. Confirm provider ingest, actual audio/video and game performance. Use **Monitoring & Controls** for health, microphone, scenes, comments and bitrate. Stop the session and confirm the platform has ended the broadcast.
+8. Start streaming. Confirm provider ingest, actual audio/video and game performance. Use **Monitoring & Controls** for health, microphone, scenes, comments and bitrate. The YouTube control room includes an **Enable vertical stream in YouTube Studio** browser shortcut for manual [Vertical Canvas configuration](docs/YOUTUBE_DUAL_FORMAT.md). Stop the session and confirm the platform has ended the broadcast.
 
 ## Recommended starting quality
 

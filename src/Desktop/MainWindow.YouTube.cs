@@ -235,6 +235,18 @@ public partial class MainWindow
         });
     }
     private void CancelYouTube(object sender,RoutedEventArgs e)=>youtubeOperation?.Cancel();
+    private void OpenYouTubeVerticalStream(object sender,RoutedEventArgs e)
+    {
+        // Only open a trusted Studio URL. No credentials, cookies, API mutation or capture restart.
+        // An explicitly selected broadcast takes precedence; otherwise use a unique session event.
+        var selected=YouTubeBroadcastList.SelectedItem as YouTubeBroadcast;
+        var activeIds=currentYouTube.Select(m=>m.Broadcast.Id).Distinct(StringComparer.Ordinal).ToArray();
+        // A previous selection may be stale; do not silently open an unrelated event during a managed session.
+        string? id=selected?.Id;
+        if(activeIds.Length>0 && (id==null || !activeIds.Contains(id,StringComparer.Ordinal)))
+            id=activeIds.Length==1?activeIds[0]:null;
+        OpenFixedUrl(YouTubeStudioLinks.LiveControlRoom(id));
+    }
     private void OpenGoogleCloud(object sender,RoutedEventArgs e)=>OpenFixedUrl("https://console.cloud.google.com/apis/credentials");
     private void OpenGoogleAccess(object sender,RoutedEventArgs e)=>OpenFixedUrl("https://myaccount.google.com/connections");
     private void OpenFixedUrl(string url)

@@ -5,6 +5,10 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+Check(YouTubeStudioLinks.LiveControlRoom("aBcd_12-xyz")=="https://studio.youtube.com/video/aBcd_12-xyz/livestreaming","Open exact YouTube broadcast control room.");
+foreach (var invalidId in new string?[]{null,"","short","../evil.com","aBcd?12-xyz","https://example.com"})
+    Check(YouTubeStudioLinks.LiveControlRoom(invalidId)=="https://www.youtube.com/livestreaming","Invalid or absent broadcast ID must use trusted fallback.");
+Console.WriteLine("YouTube Studio link validation passed.");
 var approvedWindow=new AppWindowIdentity(100,12,123456,7,"GameWindow");
 var otherWindow=approvedWindow with {Handle=101};
 var recycled=approvedWindow with {ProcessStartedUtcTicks=123457};

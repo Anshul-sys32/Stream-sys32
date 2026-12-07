@@ -7,6 +7,10 @@
 - YouTube requires a connected account and selected broadcast with an accessible live chat. Twitch requires reconnecting with chat:read and chat:edit. Kick requires reconnecting with chat:write; events:subscribe is requested only when official webhooks are enabled. Account tokens stay in PC memory and are not sent to Android. Chat is control-plane traffic from the PC, separate from the protected media routing; it can use the default internet route.
 - YouTube polling respects the API interval; Twitch uses authenticated TLS IRC. Twitch submission is not a guaranteed delivery acknowledgement. The UI enforces a per-room two-second send interval and 200-character limit.
 
+## YouTube vertical stream
+
+Monitoring & Controls → YouTube control room → Enable vertical stream in YouTube Studio opens the appropriate Live Control Room in the system browser, with a general Studio fallback for manual streams or ambiguous selection. Choose Vertical canvas manually when available. No capture restart, API mutation, second encode or mode verification occurs. See [dual format](YOUTUBE_DUAL_FORMAT.md).
+
 ## Android
 Start relay and pair with the desktop. During an Android publishing session, open Overview → Live studio → Preview and scene controls or Show comments. The preview is opt-in independently of the desktop preview. Break and full-screen camera commands are explicit desired states, executed by the PC; the next snapshot reflects the authoritative state. Select an account on the comments page and send using that account's desktop authorization. Leaving the page or backgrounding the activity disables phone preview/chat demand. Android does not need independent platform login. Direct PC publishing does not connect the phone controls.
 
