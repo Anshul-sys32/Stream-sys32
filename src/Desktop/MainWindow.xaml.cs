@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         LoadOfficialPlatformOAuth();
         InitLiveControls();
         LoadCaptureDisplays();
+        LoadLayoutSettings();layoutReady=true;RefreshLayoutStatus();
         CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
@@ -335,6 +336,8 @@ public partial class MainWindow : Window
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
         captureStopRequested=false;
         RemoteCameraEffects? pendingPhoneEffects=null;
+        PreparedLayouts? preparedLayouts=null;
+        string? pendingBreakImage=null;
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
@@ -460,7 +463,16 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"))
                     throw new ArgumentException("Live scene switching needs an FFmpeg build with the zmq video filter. Use a compatible full build or disable optional scenes.");
             }
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,PrepareBreakImage(),cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display);
+            if(UseCustomLayout.IsChecked==true)
+            {
+                bool horizontal=record!=null||targets.Any(t=>!t.Vertical),vertical=targets.Any(t=>t.Vertical);
+                SessionStatus.Text="Validating and preparing layout media…";
+                preparedLayouts=LayoutMedia.Stage(layouts,horizontal,vertical);
+                if(cameraDevice==null&&(horizontal&&layouts.Horizontal.Layers.Any(l=>l.Source==LayoutSource.Camera&&l.Visible)||vertical&&layouts.Vertical.Layers.Any(l=>l.Source==LayoutSource.Camera&&l.Visible)))
+                    Log("Layout camera layer omitted: optional camera is not enabled or available.");
+            }
+            pendingBreakImage=PrepareBreakImage();
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts);
             bool autoAdapt=AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
@@ -469,6 +481,7 @@ public partial class MainWindow : Window
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            pendingBreakImage=null;
             pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false; RenderSceneControls();
             RegisterSessionHotkey();
@@ -502,7 +515,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; breakActive=false; cameraActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
