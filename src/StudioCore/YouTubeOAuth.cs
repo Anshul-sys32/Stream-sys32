@@ -300,6 +300,30 @@ public sealed class YouTubeOAuth : IDisposable
             uri.Port is -1 or 443&&uri.AbsolutePath.Trim('/')=="live2"&&
             uri.UserInfo.Length==0&&uri.Query.Length==0&&uri.Fragment.Length==0;
     }
+    public async Task<IReadOnlyDictionary<string,string>> ReadIngestHealth(IEnumerable<string> ids,CancellationToken ct)
+    {
+        var requested=ids.Distinct(StringComparer.Ordinal).ToArray();
+        if(requested.Length is <1 or >16||requested.Any(id=>id.Length is <1 or >128||!id.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-'||c=='_')))throw new ArgumentException("Invalid stream IDs.");
+        using var doc=await Get("liveStreams?part=status&id="+Uri.EscapeDataString(string.Join(",",requested)),ct);
+        var result=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach(var item in doc.RootElement.GetProperty("items").EnumerateArray())
+        {
+            string id=item.GetProperty("id").GetString()??"";
+            if(!requested.Contains(id))continue;
+            var state=item.GetProperty("status");
+            string status=state.GetProperty("streamStatus").GetString()??"";
+            string quality=state.TryGetProperty("healthStatus",out var health)&&health.TryGetProperty("status",out var code)?code.GetString()??"":"";
+            if(quality is not ("good" or "ok" or "bad" or "noData"))quality="unknown";
+            result[id]=status switch
+            {
+                "active"=>"YouTube ingest receiving data · health "+quality,
+                "inactive"=>"YouTube ingest inactive (not receiving data)",
+                "ready"=>"YouTube ingest ready; receiving data not confirmed",
+                _=>"YouTube ingest status unavailable"
+            };
+        }
+        return result;
+    }
     public async Task<IReadOnlyList<YouTubeStream>> Streams(CancellationToken ct)
     {
         var streams=new List<YouTubeStream>();
