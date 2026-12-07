@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 
 internal sealed record PhoneChatAccount(string Id,string Label,string Platform);
 internal sealed record PhoneChatSnapshot(string Id,string Label,string Platform,string Status,bool CanSend,string[] Lines);
-internal sealed record PhoneLiveSnapshot(bool Active,bool BreakActive,bool CameraActive,bool CanBreak,bool CanCamera,bool Preview,byte[]? Image,PhoneChatAccount[] Accounts,PhoneChatSnapshot[] Chats,string Result);
+internal sealed record PhoneLiveSnapshot(bool Active,bool BreakActive,bool CameraActive,bool CanBreak,bool CanCamera,bool Preview,byte[]? Image,PhoneChatAccount[] Accounts,PhoneChatSnapshot[] Chats,string Result,string RecoveryHealth);
 internal sealed record PhoneLiveCommand(string Action,bool Enabled=false,string? Account=null,string? Text=null);
 
 internal static class PhoneLiveControl

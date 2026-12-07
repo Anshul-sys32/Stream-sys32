@@ -28,7 +28,10 @@ class RelayService : Service() {
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val workers = Executors.newCachedThreadPool()
+    private val tunnelWatchdog=Executors.newSingleThreadScheduledExecutor()
+    private val publisherPermits=Semaphore(16)
     private val active = ConcurrentHashMap.newKeySet<Socket>()
+    private val cellularSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val permits = Semaphore(16)
     private val aiPermit = Semaphore(1)
     private val livePermit = Semaphore(1)
@@ -44,14 +47,14 @@ class RelayService : Service() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (running && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
                 synchronized(lifecycleLock) {
-                    if (cell != network) { closeActive(); cell = network }
+                    if (cell != network) { closeCellular(); cell = network }
                 }
                 if (pair.isNotBlank()) state = "Ready • cellular validated"
             } else if (cell == network) onLost(network)
         }
         override fun onLost(network: Network) {
             synchronized(lifecycleLock) {
-                if (cell == network) { cell = null; closeActive(); if (running) state = "Waiting for cellular data" }
+                if (cell == network) { cell = null; closeCellular(); if (running) state = "Waiting for cellular data" }
             }
         }
     }
@@ -170,6 +173,7 @@ class RelayService : Service() {
     private fun handle(client: SSLSocket, token: String, allowed: Set<String>) {
         var upstream: Socket? = null
         var counted = false
+        var publisherPermit=false
         try {
             client.soTimeout = 10000
             try {
@@ -181,7 +185,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -223,59 +227,80 @@ class RelayService : Service() {
                 }
                 return
             }
-            if (protocol == "SS32/FANOUT/1") {
-                handleFanout(client, input, allowed)
+            if (protocol == "SS32/FANOUT/1" || protocol == "SS32/FANOUT/2") {
+                handleFanout(client, input, allowed, protocol.endsWith("/2"))
                 return
             }
             val host = line(input).lowercase(Locale.ROOT)
             val port = line(input).toIntOrNull() ?: return
             if (host !in allowed || port !in setOf(1935, 443)) return
+            if(!publisherPermits.tryAcquire())return
+            publisherPermit=true
             val network = cell ?: throw IOException("No cellular network")
-            val candidates = network.getAllByName(host).filter(::publicAddress)
+            val candidates = network.getAllByName(host).filter(::publicAddress).take(4)
             var connected: Socket? = null
             for (ip in candidates) {
                 val candidate = network.socketFactory.createSocket()
                 try {
                     synchronized(lifecycleLock) {
                         if (!running || cell != network) throw IOException("Cellular lost")
-                        active.add(candidate)
+                        active.add(candidate); cellularSockets.add(candidate)
                     }
                     candidate.connect(InetSocketAddress(ip, port), 5000)
                     if (cell != network) throw IOException("Cellular changed")
                     connected = candidate
                     break
-                } catch (_: IOException) { active.remove(candidate); candidate.close() }
+                } catch (_: IOException) { active.remove(candidate); cellularSockets.remove(candidate); candidate.close() }
             }
             upstream = connected ?: throw IOException("Cellular connection failed")
             client.outputStream.write("OK\n".toByteArray(Charsets.US_ASCII)); client.outputStream.flush()
-            client.soTimeout = 0; upstream.soTimeout = 0
+            client.soTimeout = 15000; upstream.soTimeout = 0
+            upstream.sendBufferSize=256*1024
             count.incrementAndGet(); counted = true
             val remote = upstream
+            val writingUp=AtomicLong()
+            val writingDown=AtomicLong()
+            fun now()=System.nanoTime()/1_000_000
+            fun closeTunnel(){runCatching { remote.close() };runCatching { client.close() }}
+            val guard=tunnelWatchdog.scheduleAtFixedRate({
+                val time=now();val up=writingUp.get();val down=writingDown.get()
+                if((up!=0L&&time-up>=3500)||(down!=0L&&time-down>=3500))closeTunnel()
+            },250,250,TimeUnit.MILLISECONDS)
             val reply = workers.submit {
-                try { remote.inputStream.copyTo(client.outputStream, 32768) }
-                catch (_: IOException) {} finally { runCatching { client.close() }; runCatching { remote.close() } }
+                try {
+                    val buffer=ByteArray(32768)
+                    val remoteInput=remote.inputStream;val output=client.outputStream
+                    while(running&&cell==network){
+                        val n=remoteInput.read(buffer);if(n<0)break
+                        writingDown.set(now())
+                        try{output.write(buffer,0,n);output.flush()}finally{writingDown.set(0)}
+                    }
+                } catch (_: IOException) {} finally { closeTunnel() }
             }
             try {
                 val buffer = ByteArray(32768)
+                val output=remote.outputStream
                 while (running && cell == network) {
                     val n = input.read(buffer)
                     if (n < 0) break
-                    remote.outputStream.write(buffer, 0, n); uploaded.addAndGet(n.toLong())
+                    writingUp.set(now())
+                    try { output.write(buffer, 0, n); uploaded.addAndGet(n.toLong()) }
+                    finally { writingUp.set(0) }
                 }
-            } finally { runCatching { remote.close() }; reply.cancel(true) }
+            } finally { guard.cancel(false);closeTunnel();reply.cancel(true) }
         } catch (_: Exception) {
             // Never log pairing secrets, URLs or stream keys.
         } finally {
-            upstream?.let { active.remove(it); runCatching { it.close() } }
+            upstream?.let { active.remove(it); cellularSockets.remove(it); runCatching { it.close() } }
             active.remove(client); runCatching { client.close() }
             if (counted) count.decrementAndGet()
+            if(publisherPermit)publisherPermits.release()
             permits.release()
         }
     }
-    private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>) {
+    private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {
         val n = line(input).toIntOrNull() ?: throw IOException("Invalid output count")
         require(n in 1..16)
-        val network = cell ?: throw IOException("No cellular network")
         val targets = (0 until n).map {
             val scheme = line(input)
             val host = line(input).lowercase(Locale.ROOT)
@@ -291,30 +316,36 @@ class RelayService : Service() {
         fun send(message: String) = synchronized(lock) {
             runCatching { client.outputStream.write((message+"\n").toByteArray(Charsets.US_ASCII)); client.outputStream.flush() }
         }
-        send("OK")
-        client.soTimeout = 0
+        if(!publisherPermits.tryAcquire(n))throw IOException("Publisher limit")
         count.incrementAndGet()
         try {
-            FlvFanout(targets, { target -> openCellular(network,target.host,target.port) },
-                { socket -> active.remove(socket); runCatching { socket.close() } },
-                { i,status -> send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) }).run(input)
-        } finally { count.decrementAndGet() }
+            send("OK")
+            client.soTimeout = 15000
+            FlvFanout(targets, { target ->
+                val network = cell ?: throw IOException("No cellular network")
+                openCellular(network,target.host,target.port)
+            }, { socket -> active.remove(socket); cellularSockets.remove(socket); runCatching { socket.close() } },
+                { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
+                { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
+                { runCatching { client.close() } }).run(input)
+        } finally { count.decrementAndGet();publisherPermits.release(n) }
     }
     private fun openCellular(network: Network, host: String, port: Int): Socket {
-        for (ip in network.getAllByName(host).filter(::publicAddress)) {
+        for (ip in network.getAllByName(host).filter(::publicAddress).take(4)) {
             val socket = network.socketFactory.createSocket()
             try {
                 synchronized(lifecycleLock) {
                     if (!running || cell != network) throw IOException("Cellular lost")
-                    active.add(socket)
+                    active.add(socket); cellularSockets.add(socket)
                 }
                 socket.connect(InetSocketAddress(ip,port),5000)
                 if (cell != network) throw IOException("Cellular changed")
                 return socket
-            } catch (_: IOException) { active.remove(socket); socket.close() }
+            } catch (_: IOException) { active.remove(socket); cellularSockets.remove(socket); socket.close() }
         }
         throw IOException("Cellular connection failed")
     }
+    private fun closeCellular() { cellularSockets.forEach { runCatching { it.close() } } }
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
         synchronized(lifecycleLock) {
@@ -324,6 +355,7 @@ class RelayService : Service() {
         if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {
             getSystemService(PowerManager::class.java).removeThermalStatusListener(it)
         }
+        tunnelWatchdog.shutdownNow()
         workers.shutdownNow()
         wake?.let { if (it.isHeld) it.release() }
         aiStatus = "Camera AI: idle"
