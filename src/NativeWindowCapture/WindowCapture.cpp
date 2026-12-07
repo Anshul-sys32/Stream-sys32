@@ -17,9 +17,9 @@
 #include <cstring>
 #include <memory>
 using namespace winrt;
-using namespace Windows::Graphics::Capture;
-using namespace Windows::Graphics::DirectX;
-using namespace Windows::Graphics::DirectX::Direct3D11;
+using namespace winrt::Windows::Graphics::Capture;
+using namespace winrt::Windows::Graphics::DirectX;
+using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 
 namespace {
 struct Apartment {
@@ -32,7 +32,7 @@ void HardwareDevice(com_ptr<ID3D11Device>& device, com_ptr<ID3D11DeviceContext>&
 }
 bool ValidSize(int w,int h) {return (w==1280&&h==720)||(w==1920&&h==1080);}
 bool SourceSize(int w,int h) {return w>=16&&h>=16&&w<=4096&&h<=4096;}
-int Age(Windows::Foundation::TimeSpan timestamp) {
+int Age(winrt::Windows::Foundation::TimeSpan timestamp) {
     LARGE_INTEGER now{},freq{};
     if(!QueryPerformanceCounter(&now)||!QueryPerformanceFrequency(&freq)||freq.QuadPart<=0)return 1000;
     auto delta=static_cast<long double>(now.QuadPart)*10000000.0L/freq.QuadPart-timestamp.count();
@@ -54,7 +54,7 @@ struct Capture {
     GraphicsCaptureItem item{nullptr};
     Direct3D11CaptureFramePool pool{nullptr};
     GraphicsCaptureSession session{nullptr};
-    Windows::Graphics::SizeInt32 sourceSize{};
+    winrt::Windows::Graphics::SizeInt32 sourceSize{};
     Capture(HWND window,int width,int height):hwnd(window),w(width),h(height) {
         if(!ValidSize(w,h)||!IsWindow(hwnd)||!GraphicsCaptureSession::IsSupported())throw hresult_error(E_INVALIDARG);
         HardwareDevice(device,context);

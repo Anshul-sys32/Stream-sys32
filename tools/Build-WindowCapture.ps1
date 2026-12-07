@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $src = Join-Path $root 'src\NativeWindowCapture\WindowCapture.cpp'
 Push-Location $out
 try {
-    $command = 'call "' + $dev + '" -arch=x64 -host_arch=x64 && cl /nologo /std:c++17 /EHsc /O2 /MT /LD /I"' + $cppwinrt + '" "' + $src + '" /link /OUT:StreamSys32.WindowCapture.dll d3d11.lib d2d1.lib dxgi.lib windowsapp.lib'
+    $command = 'call "' + $dev + '" -arch=x64 -host_arch=x64 && cl /nologo /std:c++20 /Zc:__cplusplus /EHsc /O2 /MT /LD /I"' + $cppwinrt + '" "' + $src + '" /link /OUT:StreamSys32.WindowCapture.dll d3d11.lib d2d1.lib dxgi.lib windowsapp.lib'
     & $env:ComSpec /d /c $command
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'StreamSys32.WindowCapture.dll')) { throw 'Native GPU capture build failed.' }
     $dll = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $out 'StreamSys32.WindowCapture.dll'))
