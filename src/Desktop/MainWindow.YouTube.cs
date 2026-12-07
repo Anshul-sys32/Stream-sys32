@@ -23,6 +23,7 @@ public partial class MainWindow
         YouTubeCancel.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         YouTubeConnectedPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         YouTubeBroadcastControls.IsEnabled=connected&&!busy;
+        YouTubeExistingPanel.IsEnabled=connected&&!busy&&session==null;
         YouTubeLivePanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         YouTubeLivePanel.IsEnabled=connected&&!busy;
         YouTubeRefresh.IsEnabled=connected&&!busy;
@@ -96,6 +97,7 @@ public partial class MainWindow
         YouTubeStreams.ItemsSource=null;
         var streams=await youtube.Streams(ct);
         YouTubeStreams.ItemsSource=streams;
+        YouTubeBindingStreams.ItemsSource=streams;
         YouTubeStreams.SelectedIndex=-1;
         YouTubeStreamStatus.Text=streams.Count==0?"No existing streams. Prepare a new broadcast; we create its secure ingest automatically.":"Existing streams are optional for advanced workflows.";
     }
@@ -138,7 +140,7 @@ public partial class MainWindow
     {
         CloseYouTubeChatRooms(); youtube?.Dispose();youtube=null;youtubeChannel="";
         foreach(var row in youtubeRows){row.Key.Clear();row.Enabled.IsChecked=false;}
-        youtubeRows.Clear();managedYouTube.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;
+        youtubeRows.Clear();managedYouTube.Clear();YouTubeStreams.ItemsSource=null;YouTubeBroadcastList.ItemsSource=null;YouTubeExistingBroadcast.ItemsSource=null;YouTubeBindingStreams.ItemsSource=null;
     }
     private void DisconnectYouTube(object sender,RoutedEventArgs e)
     {
@@ -150,8 +152,12 @@ public partial class MainWindow
         if(youtube==null)return;
         var selected=(YouTubeBroadcastList.SelectedItem as YouTubeBroadcast)?.Id;
         var broadcasts=await youtube.Broadcasts(ct);
-        YouTubeBroadcastList.ItemsSource=broadcasts;
-        YouTubeBroadcastList.SelectedItem=broadcasts.FirstOrDefault(b=>b.Id==selected);
+        YouTubeBroadcastList.ItemsSource=broadcasts.Where(b=>b.Status!="complete"&&b.Status!="revoked").ToArray();
+        YouTubeBroadcastList.SelectedItem=broadcasts.FirstOrDefault(b=>b.Id==selected&&b.Status!="complete"&&b.Status!="revoked");
+        var existing=(YouTubeExistingBroadcast.SelectedItem as YouTubeBroadcast)?.Id;
+        YouTubeExistingBroadcast.ItemsSource=broadcasts;
+        YouTubeExistingBroadcast.SelectedItem=broadcasts.FirstOrDefault(b=>b.Id==existing);
+        YouTubeExistingStatus.Text=broadcasts.Count==0?"No broadcasts returned for "+youtubeChannel+". Check the connected channel.":$"{broadcasts.Count} broadcasts found on {youtubeChannel}, including completed history.";
     }
     private async Task BroadcastOperation(Func<YouTubeOAuth,CancellationToken,Task> action)
     {
@@ -159,10 +165,10 @@ public partial class MainWindow
         using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(90));
         youtubeOperation=cancel;RenderYouTube();StartButton.IsEnabled=false;
         try {await action(youtube,cancel.Token);}
-        catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";if(preparingYouTube)YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
-        catch(ArgumentException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubePrepareStatus.Text=ex.Message;}
-        catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubePrepareStatus.Text=ex.Message;}
-        catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";if(preparingYouTube)YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
+        catch(OperationCanceledException){YouTubeBroadcastStatus.Text="Operation canceled or timed out. Refresh before retrying.";if(preparingYouTube)YouTubeExistingStatus.Text=YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
+        catch(ArgumentException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubeExistingStatus.Text=YouTubePrepareStatus.Text=ex.Message;}
+        catch(InvalidOperationException ex){YouTubeBroadcastStatus.Text=ex.Message;if(preparingYouTube)YouTubeExistingStatus.Text=YouTubePrepareStatus.Text=ex.Message;}
+        catch(Exception){YouTubeBroadcastStatus.Text="YouTube request failed. Refresh before retrying.";if(preparingYouTube)YouTubeExistingStatus.Text=YouTubePrepareStatus.Text=YouTubeBroadcastStatus.Text;}
         finally {youtubeOperation=null;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy;RenderYouTube();}
     }
     private async void RefreshBroadcasts(object sender,RoutedEventArgs e)
@@ -226,6 +232,11 @@ public partial class MainWindow
                 }
                 if(!ready)throw new InvalidOperationException("YouTube is not receiving this stream yet. Check relay connection, destination status and stream key; retry without restarting capture.");
                 if(session!=active||active.Completion.IsCompleted)throw new InvalidOperationException("Local streaming stopped before publication.");
+            }
+            if(state=="live")
+            {
+                var fresh=await api.ReadBroadcast(b.Id,ct);
+                if(fresh.Status=="ready"&&fresh.MonitorStream){await api.Transition(b.Id,"testing",ct);YouTubeBroadcastStatus.Text="YouTube monitor started. Wait until testing is ready, then press Go live again.";return;}
             }
             if(state=="live"&&currentYouTube.Any(m=>m.Broadcast.Id==b.Id))attemptedYouTubeLive.Add(b.Id);
             var result=await api.Transition(b.Id,state,ct);

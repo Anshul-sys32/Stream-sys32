@@ -56,6 +56,7 @@ public partial class MainWindow
     }
     private async Task PublishManagedYouTube(YouTubeOAuth client,ManagedYouTube[] selected,StreamingSession active,CancellationToken ct)
     {
+        var testingRequested=new HashSet<string>(StringComparer.Ordinal);
         var pending=selected.ToList();var states=selected.ToDictionary(m=>m.Broadcast.Id,_=>"Waiting for ingest");
         void Show()=>YouTubeBroadcastStatus.Text=string.Join("\n",selected.Select(m=>m.Broadcast.Title+": "+states[m.Broadcast.Id]));
         Show();
@@ -78,6 +79,11 @@ public partial class MainWindow
                         if(actual.StreamId!=item.Stream.Id){states[item.Broadcast.Id]="Binding changed; not published";pending.Remove(item);continue;}
                         if(actual.Status=="live"){attemptedYouTubeLive.Add(actual.Id);states[actual.Id]="Live";pending.Remove(item);continue;}
                         if(actual.Status=="liveStarting"){attemptedYouTubeLive.Add(actual.Id);states[actual.Id]="Starting on YouTube";continue;}
+                        if(actual.Status=="ready"&&actual.MonitorStream)
+                        {
+                            if(testingRequested.Add(actual.Id))await client.Transition(actual.Id,"testing",deadline.Token);
+                            states[actual.Id]="Waiting for YouTube test monitor";continue;
+                        }
                         if(actual.Status!="ready"&&actual.Status!="testing"){states[actual.Id]="Not ready ("+actual.Status+")";continue;}
                         if(attemptedYouTubeLive.Contains(actual.Id)){states[actual.Id]="Transition requested; check status";continue;}
                         ct.ThrowIfCancellationRequested();
