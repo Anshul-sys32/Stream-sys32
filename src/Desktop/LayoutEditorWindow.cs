@@ -198,7 +198,7 @@ internal sealed class LayoutEditorWindow : Window
             if(cleanPreview&&(!l.Visible||l.Source==LayoutSource.Camera&&!cameraEnabled))continue;
             var content=new Grid{ClipToBounds=true,Background=l.Source==LayoutSource.Screen?new SolidColorBrush(Color.FromRgb(31,48,65)):l.Source==LayoutSource.Camera?new SolidColorBrush(Color.FromRgb(63,52,91)):Brushes.Transparent};
             var img=Thumbnail(l);
-            if(img!=null&&l.Source==LayoutSource.Screen)content.Background=Brushes.Black;
+            if(img!=null&&l.Source==LayoutSource.Screen)content.Background=Brushes.Transparent;
             if(img!=null)content.Children.Add(new Image{Source=img,Stretch=Stretch.Uniform,IsHitTestVisible=false});
             var tag=new TextBlock{Text=l.Name+(l.Visible?"":" · hidden")+(l.Source==LayoutSource.Camera&&!cameraEnabled?" · enable camera in Scenes":""),Foreground=Brushes.White,Background=new SolidColorBrush(Color.FromArgb(190,12,18,28)),FontSize=Math.Max(18,Math.Min(32,l.Height/5)),TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false};
             if(!cleanPreview)content.Children.Add(tag);
@@ -247,6 +247,7 @@ internal sealed class LayoutEditorWindow : Window
             var error=process.StandardError.ReadToEndAsync(stop.Token);
             await process.WaitForExitAsync(stop.Token);await error;
             if(process.ExitCode!=0)throw new IOException();
+            if(stop.IsCancellationRequested)return;
             screenPreview=LayoutMedia.Preview(path,LayoutSource.Image);
             message.Text="Local screen sample captured. Refresh it when content changes.";
             if(IsLoaded)Refresh();
