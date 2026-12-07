@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 
 internal static class PhoneFanout
 {
-    public static async Task PublishAsync(RouteConfig route, Target[] targets, ChannelReader<byte[]> reader, Action<string> status, CancellationToken ct)
+    public static async Task PublishAsync(RouteConfig route, Target[] targets, RecoveryMediaQueue reader, Action<string> status, Action<int,RelayMetrics> metrics, CancellationToken ct)
     {
         var adapter = route.Adapter ?? throw new InvalidOperationException("Streaming adapter required.");
         var phone = route.Phone ?? throw new InvalidOperationException("Phone address required.");
@@ -26,7 +26,7 @@ internal static class PhoneFanout
         byte[] expected = Convert.FromHexString(route.Fingerprint);
         using var tls = new SslStream(client.GetStream(),false,(_,cert,_,_)=>PairingCertificate.Matches(cert,expected));
         await tls.AuthenticateAsClientAsync(RelayTls.Options(phone.Address),timeout.Token);
-        var lines = new List<string> { "SS32/FANOUT/1",route.Token,targets.Length.ToString() };
+        var lines = new List<string> { "SS32/FANOUT/2",route.Token,targets.Length.ToString() };
         foreach (var target in targets)
         {
             lines.Add(target.Server.Scheme); lines.Add(target.Server.IdnHost);
@@ -40,13 +40,18 @@ internal static class PhoneFanout
         if (!response.AsSpan().SequenceEqual("OK\n"u8)) throw new IOException("Relay rejected the configuration.");
         timeout.CancelAfter(Timeout.InfiniteTimeSpan);
         status("Paired phone accepted media feed.");
+        reader.Ready();
         async Task Monitor()
         {
             using var lineReader = new StreamReader(tls,Encoding.ASCII,false,1024,true);
             while (!stop.IsCancellationRequested)
             {
-                var line = await lineReader.ReadLineAsync(stop.Token);
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(7));
+                var line = await lineReader.ReadLineAsync(deadline.Token);
                 if (line == null) throw new IOException("Phone relay disconnected.");
+                if(line.Length>512)throw new IOException("Invalid relay telemetry.");
+                if(RelayMetrics.TryParse(line,targets.Length,out int index,out var report)) {metrics(index,report!);continue;}
                 var parts = line.Split(' ',3);
                 if (parts.Length == 3 && parts[0]=="S" && int.TryParse(parts[1],out int i) && i>=0 && i<targets.Length &&
                     parts[2] is "connecting" or "publishing" or "ended" or "failed" or "buffer-full" or "reconnecting")
@@ -55,12 +60,17 @@ internal static class PhoneFanout
         }
         async Task Send()
         {
-            await foreach (var bytes in reader.ReadAllAsync(stop.Token))
-                await tls.WriteAsync(bytes,stop.Token);
+            await foreach (var bytes in reader.ReadAll(stop.Token))
+            {
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                using var abort=deadline.Token.Register(client.Dispose);
+                await tls.WriteAsync(bytes,deadline.Token);
+            }
             await tls.FlushAsync(stop.Token);
         }
         var monitor = Monitor(); var sending = Send();
         try { await await Task.WhenAny(monitor,sending); }
-        finally { stop.Cancel(); try { await Task.WhenAll(monitor,sending); } catch when (stop.IsCancellationRequested) {} }
+        finally { stop.Cancel(); client.Dispose(); try { await Task.WhenAll(monitor,sending); } catch when (stop.IsCancellationRequested) {} }
     }
 }
