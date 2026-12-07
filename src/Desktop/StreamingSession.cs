@@ -29,10 +29,16 @@ internal sealed class StreamingSession
     {
         get {lock(qualityGate)return Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
     }
+    public string RecoveryHeadline()
+    {
+        if(route.Mode!=RouteMode.AndroidFanout)return "Recovery enabled · detailed destination telemetry requires phone fanout.";
+        int sending=health.Values.Count(x=>Environment.TickCount64-x.Seen<4000&&x.Report.State=="publishing"&&x.Report.UploadKbps>0);
+        return sending==0?"No destination reporting upload progress · recovery active; capture remains running.":$"{sending}/{targets.Count} destinations reporting socket upload progress (not platform playback).";
+    }
     public string HealthSummary()
     {
         var now=Environment.TickCount64;
-        var lines=new List<string>();
+        var lines=new List<string>{RecoveryHeadline()};
         foreach(var link in linkHealth.OrderBy(x=>x.Key))lines.Add(link.Key+": "+link.Value);
         for(int i=0;i<targets.Count;i++)
         {
@@ -41,7 +47,7 @@ internal sealed class StreamingSession
             string state=now-item.Seen>4000?"telemetry stale":m.State;
             lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries · "+(m.PeerAckAgeMilliseconds<0?"peer ACK unavailable":$"peer ACK {m.PeerAckAgeMilliseconds/1000.0:F1}s ago"));
         }
-        if(lines.Count==0)return "Recovery telemetry: waiting for phone relay.";
+
         lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; changes require an eligible capture restart).");
         lines.Add("Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
