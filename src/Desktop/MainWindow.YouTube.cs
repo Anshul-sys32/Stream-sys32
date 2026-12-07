@@ -51,7 +51,7 @@ public partial class MainWindow
             }
             catch
             {
-                YouTubeAccountStatus.Text="The packaged Google client configuration is invalid. Use a custom client or reinstall an official release.";
+                YouTubeAccountStatus.Text="Google sign-in is unavailable in this build. Install a configured official release or contact the maintainer.";
                 return;
             }
         }

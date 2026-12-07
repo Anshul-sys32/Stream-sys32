@@ -32,7 +32,7 @@ internal sealed class StreamingSession
     public string RecoveryHeadline()
     {
         if(targets.Count==0)return "Recording only · no publishing destinations.";
-        if(route.Mode!=RouteMode.AndroidFanout)return "Recovery enabled · detailed destination telemetry requires phone fanout.";
+        if(route.Mode!=RouteMode.AndroidFanout)return "PC publishing · each destination recovers independently on its selected route.";
         int sending=health.Values.Count(x=>Environment.TickCount64-x.Seen<4000&&x.Report.State=="publishing"&&x.Report.UploadKbps>0);
         return sending==0?"No destination reporting upload progress · recovery active; capture remains running.":$"{sending}/{targets.Count} destinations reporting socket upload progress (not platform playback).";
     }
@@ -367,7 +367,6 @@ internal sealed class StreamingSession
     {
         var ct=sink.Cancel.Token;
         int retries=0;
-        bool persistent=route.Mode==RouteMode.Android;
         try
         {
             while(!ct.IsCancellationRequested&&!sink.InputEnded)
@@ -382,16 +381,20 @@ internal sealed class StreamingSession
                     string tcUrl=target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/');
                     var args=new[]{"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0:v:0","-map","0:a:0?","-c","copy",
                         "-f","flv","-rtmp_app",app,"-rtmp_tcurl",tcUrl,"-rtmp_playpath",target.Key,$"rtmp://127.0.0.1:{tunnel.Port}/local/stream"};
+                    linkHealth[target.Label]="connecting · waiting for fresh keyframe";
                     status(target.Label+": waiting for fresh keyframe.");
-                    await PumpRecoveryAsync(args,recovery,tunnel.Completion);
+                    using var reportStop=CancellationTokenSource.CreateLinkedTokenSource(recovery.Token);
+                    var reportTask=ReportPcHealth(target,tunnel,recovery,reportStop.Token);
+                    try{await PumpRecoveryAsync(args,recovery,tunnel.Completion);}
+                    finally{reportStop.Cancel();try{await reportTask;}catch(OperationCanceledException){}}
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Publisher ended.");
                 }
                 catch when(ct.IsCancellationRequested||sink.InputEnded){break;}
                 catch
                 {
                     if(Environment.TickCount64-began>=30000)retries=0;
-                    if(!persistent&&retries>=PublisherRetry.MaxRetries){status(target.Label+": publisher stopped; verify network and ingest.");break;}
                     retries=Math.Min(retries+1,6);
+                    linkHealth[target.Label]=$"reconnecting · retry in {Math.Min(30,1<<Math.Max(0,retries-1))}s";
                     status(target.Label+": reconnecting on the configured route.");
                 }
                 finally
@@ -404,7 +407,20 @@ internal sealed class StreamingSession
             }
         }
         catch when(ct.IsCancellationRequested){}
-        finally{sink.Cancel.Cancel();sink.Queue.Writer.TryComplete();}
+        finally{linkHealth[target.Label]="ended";sink.Cancel.Cancel();sink.Queue.Writer.TryComplete();}
+    }
+    private async Task ReportPcHealth(Target target,NetworkTunnel tunnel,RecoveryMediaQueue recovery,CancellationToken ct)
+    {
+        long previous=0,at=Environment.TickCount64;
+        while(!ct.IsCancellationRequested)
+        {
+            await Task.Delay(1000,ct);
+            long now=Environment.TickCount64,bytes=tunnel.UploadBytes;
+            long kbps=(bytes-previous)*8/Math.Max(1,now-at);
+            var q=recovery.Stats;
+            linkHealth[target.Label]=$"{(kbps>0?"sending":"waiting for upload progress")} · {kbps} kbps transport writes · {q.Bytes/1024} KiB / {q.AgeMilliseconds} ms queued · {q.DroppedTags} tags discarded";
+            previous=bytes;at=now;
+        }
     }
     private async Task PumpRecoveryAsync(IEnumerable<string> args,RecoveryMediaQueue recovery,Task tunnel)
     {
