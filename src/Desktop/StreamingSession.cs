@@ -228,7 +228,7 @@ internal sealed class StreamingSession
                 {
                     var scene=layouts.For(feed.Vertical);scene.Validate();
                     var media=new Dictionary<int,int>();
-                    for(int j=1;j<scene.Layers.Count;j++)
+                    for(int j=0;j<scene.Layers.Count;j++)
                     {
                         var layer=scene.Layers[j];
                         if(!layer.Visible||layer.Source is not (LayoutSource.Image or LayoutSource.Gif))continue;
