@@ -7,7 +7,7 @@ public sealed record LayoutFeed(SceneLayout Layout,IReadOnlyDictionary<int,int> 
 /// <summary>Only validated numeric transforms and generated labels reach FFmpeg filter syntax.</summary>
 public static class SceneComposition
 {
-    public static string Build(IReadOnlyList<LayoutFeed> feeds,int cameraInput=-1,int breakInput=-1,int controlPort=0)
+    public static string Build(IReadOnlyList<LayoutFeed> feeds,int cameraInput=-1,int breakInput=-1,int controlPort=0,bool defaultFit=false)
     {
         if(feeds.Count is <1 or >2||feeds.Select(f=>f.Layout.Vertical).Distinct().Count()!=feeds.Count||controlPort is <0 or >65535)
             throw new ArgumentException("Invalid composition feeds.");
@@ -40,15 +40,19 @@ public static class SceneComposition
         {
             var f=feeds[i];var scene=f.Layout;int w=scene.Width,h=scene.Height;
             string current=$"base{i}";
-            bool showScreen=scene.Layers.Any(l=>l.Source==LayoutSource.Screen&&l.Visible);
-            if(showScreen)graph.Add($"[d{i}]split=2[clock{i}][screen{i}]");
-            graph.Add($"[{(showScreen?$"clock{i}":$"d{i}")}]"+LayoutFilters.Background(w,h)+$"[{current}]");
+            bool showScreen=!defaultFit&&scene.Layers.Any(l=>l.Source==LayoutSource.Screen&&l.Visible);
+            if(defaultFit)graph.Add($"[d{i}]"+FullFit(w,h)+$"[{current}]");
+            else
+            {
+                if(showScreen)graph.Add($"[d{i}]split=2[clock{i}][screen{i}]");
+                graph.Add($"[{(showScreen?$"clock{i}":$"d{i}")}]"+LayoutFilters.Background(w,h)+$"[{current}]");
+            }
             for(int j=0;j<scene.Layers.Count;j++)
             {
                 var layer=scene.Layers[j];
                 if(!layer.Visible)continue;
                 string source;
-                if(layer.Source==LayoutSource.Screen)source=$"screen{i}";
+                if(layer.Source==LayoutSource.Screen){if(defaultFit)continue;source=$"screen{i}";}
                 else if(layer.Source==LayoutSource.Camera)
                 {
                     if(cameraInput<0)continue;
