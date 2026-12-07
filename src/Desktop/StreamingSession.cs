@@ -239,7 +239,7 @@ internal sealed class StreamingSession
                     }
                     compositions.Add(new LayoutFeed(scene,media));
                 }
-                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",SceneComposition.Build(compositions,cameraInput,breakInput,breakPort)});
+                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null)});
             }
             for(int i=0;i<feeds.Count;i++)
             {
