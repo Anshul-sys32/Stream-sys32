@@ -300,7 +300,7 @@ class RelayService : Service() {
                 openCellular(network,target.host,target.port)
             }, { socket -> active.remove(socket); cellularSockets.remove(socket); runCatching { socket.close() } },
                 { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
-                { i,status,m,rate,reconnects -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects") },
+                { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
                 { runCatching { client.close() } }).run(input)
         } finally { count.decrementAndGet() }
     }
