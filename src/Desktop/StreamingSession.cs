@@ -35,7 +35,7 @@ internal sealed class StreamingSession
             if(!health.TryGetValue(i,out var item))continue;
             var m=item.Report;
             string state=now-item.Seen>4000?"telemetry stale":m.State;
-            lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries");
+            lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries · "+(m.PeerAckAgeMilliseconds<0?"peer ACK unavailable":$"peer ACK {m.PeerAckAgeMilliseconds/1000.0:F1}s ago"));
         }
         if(lines.Count==0)return "Recovery telemetry: waiting for phone relay.";
         lines.Add($"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (shared encoder; not changed live).");
@@ -57,8 +57,8 @@ internal sealed class StreamingSession
             Volatile.Write(ref recommended,quality.Observe(health.Values.Where(x=>now-x.Seen<=4000).Select(x=>x.Report).ToArray()));
         }
     }
-    private int breakPort;
-    private int breakFeeds;
+    private volatile int breakPort;
+    private volatile int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
     public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&!Completion.IsCompleted;
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&!Completion.IsCompleted;
@@ -96,7 +96,7 @@ internal sealed class StreamingSession
         this.config = config; this.route = route; this.targets = targets; this.status = status;
         quality=new RecoveryQualityAdvisor(config.Bitrate);recommended=config.Bitrate;
         Preview=new StreamPreview(config.Ffmpeg);
-        Completion = RunAsync();
+        Completion = Task.Run(RunAsync);
     }
     public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
     private sealed class Sink
