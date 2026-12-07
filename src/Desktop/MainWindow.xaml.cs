@@ -160,7 +160,7 @@ public partial class MainWindow : Window
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nGame / system audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -545,9 +545,12 @@ public partial class MainWindow : Window
             }
             var approvedApps=appCaptureSelected?SelectedAppWindows():null;
             if(approvedApps!=null&&approvedApps.Count==0)throw new ArgumentException("Select at least one application in Display & apps.");
+            bool appAudio=approvedApps!=null&&UseSelectedAppAudio;
+            if(appAudio&&!SelectedAppAudio.Supported)throw new ArgumentException("Selected-app audio requires Windows build 20348 or newer. Disable app audio in Audio & camera to stream silently.");
             var display=approvedApps==null?CaptureDisplay.SelectedItem as DisplayCapture:null;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
             var consent=approvedApps!=null?$"Only the {approvedApps.Count} approved sources will be captured in the foreground. Executable approvals include new windows from that exact executable during this session. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
+            if(approvedApps!=null)consent+="\n\nApp audio: "+(appAudio?"Only the approved foreground process and its children; other apps are silent.":"Disabled; no system audio will be captured.")+" Microphone remains independent.";
             if(targets.Count>0)
             {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
@@ -563,10 +566,10 @@ public partial class MainWindow : Window
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
-            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||AudioDevice.Text.Trim().Length>0)) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            if (!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             if(ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Log(EngineStatus.Text);
-            var audio=AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
+            var audio=approvedApps!=null?"":AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
             if(audio.Length>256||audio.Any(char.IsControl)||mic.Length>256||mic.Any(char.IsControl))throw new ArgumentException("Invalid audio device.");
             if(mic.Length>0&&string.Equals(mic,audio,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Choose distinct game/system audio and microphone inputs. The same device cannot be captured twice.");
             SessionStatus.Text="Testing selected capture inputs…";
@@ -631,14 +634,14 @@ public partial class MainWindow : Window
             }
             pendingBreakImage=PrepareBreakImage();
 
-            if(mic.Length>0||audio.Length>0)
+            if(mic.Length>0||audio.Length>0||appAudio)
             {
                 using var micTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0);
-            bool autoAdapt=mic.Length==0&&audio.Length==0&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio);
+            bool autoAdapt=mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;

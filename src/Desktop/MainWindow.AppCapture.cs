@@ -19,8 +19,19 @@ public partial class MainWindow
         ScreenModeSelected.Visibility=apps?Visibility.Collapsed:Visibility.Visible;
         AppsModeSelected.Visibility=apps?Visibility.Visible:Visibility.Collapsed;
         if(apps)LoadAppWindows();
+        RefreshAppAudioSetup();
         RefreshWorkflow();
     }
+    private bool UseSelectedAppAudio=>appCaptureSelected&&AppAudioEnabled?.IsChecked==true;
+    private void RefreshAppAudioSetup()
+    {
+        if(AppAudioOptions==null||SystemAudioOptions==null)return;
+        AppAudioOptions.Visibility=appCaptureSelected?Visibility.Visible:Visibility.Collapsed;
+        SystemAudioOptions.Visibility=appCaptureSelected?Visibility.Collapsed:Visibility.Visible;
+        AppAudioHint.Text=SelectedAppAudio.Supported?"Captures the foreground approved app and its child processes. Other apps are silent. No Stereo Mix or virtual cable needed.":"This Windows version does not support process loopback. Turn off app audio to stream silently or use full-screen capture.";
+        RefreshWorkflow();
+    }
+    private void AppAudioChanged(object sender,RoutedEventArgs e){if(AppAudioOptions!=null)RefreshAppAudioSetup();}
     private void RefreshAppList(object sender,RoutedEventArgs e){if(session==null&&Config.IsEnabled&&appCaptureSelected)LoadAppWindows();}
     private IReadOnlyList<AppWindowChoice> SelectedAppWindows()=>appRows.Where(r=>r.Check.IsChecked==true).Select(r=>r.Window).ToArray();
     private string CaptureSourceSummary()=>appCaptureSelected?$"Selected apps · {SelectedAppWindows().Count} approved sources":CaptureDisplay.SelectedItem?.ToString()??"Default display";

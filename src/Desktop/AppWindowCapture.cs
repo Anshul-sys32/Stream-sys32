@@ -109,8 +109,9 @@ internal static class AppWindowCapture
         if(!EnumWindows(callback,IntPtr.Zero))throw new IOException("App enumeration failed.");
         return list.OrderBy(a=>a.Application,StringComparer.OrdinalIgnoreCase).ThenBy(a=>a.Title,StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private sealed record Approval(HashSet<AppWindowIdentity> Windows,HashSet<string> Executables);
-    private static AppWindowIdentity? Foreground(Approval approved)
+    internal sealed record Approval(HashSet<AppWindowIdentity> Windows,HashSet<string> Executables);
+    internal static Approval CreateApproval(IReadOnlyList<AppWindowChoice> choices)=>new(choices.Where(a=>a.Identity.HasValue).Select(a=>a.Identity!.Value).ToHashSet(),choices.Where(a=>a.Executable!=null).Select(a=>a.Executable!).ToHashSet(StringComparer.OrdinalIgnoreCase));
+    internal static AppWindowIdentity? Foreground(Approval approved)
     {
         var hwnd=GetForegroundWindow();
         if(!Available(hwnd))return null;
@@ -222,7 +223,7 @@ internal static class AppWindowCapture
     internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
-        var approved=new Approval(choices.Where(a=>a.Identity.HasValue).Select(a=>a.Identity!.Value).ToHashSet(),choices.Where(a=>a.Executable!=null).Select(a=>a.Executable!).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var approved=CreateApproval(choices);
         var mailbox=new Mailbox();var slate=Slate();var send=new byte[slate.Length];
         using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();

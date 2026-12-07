@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -56,6 +56,8 @@ internal sealed class StreamingSession
     private string appPrivacyStatus="Privacy screen · waiting for an approved app";
     public bool AppCaptureEnabled=>config.ApprovedApps!=null;
     public string AppPrivacyStatus=>Volatile.Read(ref appPrivacyStatus);
+    private string appAudioStatus="Selected app audio · waiting for approved app";
+    public string AppAudioStatus=>config.SelectedAppAudioEnabled?Volatile.Read(ref appAudioStatus):"App audio disabled";
     public bool AdaptiveChangeReady
     {
         get {lock(qualityGate)return Environment.TickCount64-qualityTick<3000&&quality.ReadyToApply&&health.Count==targets.Count&&health.Values.All(x=>Environment.TickCount64-x.Seen<3000);}
@@ -117,7 +119,7 @@ internal sealed class StreamingSession
     private readonly SemaphoreSlim microphoneGate=new(1,1);
     private bool CanControlAudio=>audioControlReady&&microphonePort!=0&&!Completion.IsCompleted&&!lifetime.IsCancellationRequested;
     public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&CanControlAudio;
-    public bool CanAdjustGameGain=>!string.IsNullOrWhiteSpace(config.AudioDevice)&&CanControlAudio;
+    public bool CanAdjustGameGain=>(config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice))&&CanControlAudio;
     public bool CanAdjustMicGain=>CanToggleMicrophone;
     public bool MicrophoneMuted=>pushToTalkGate!=null?!pushToTalkGate.IsOpen:Volatile.Read(ref microphoneMuted)!=0;
     public int GameGainDb=>Volatile.Read(ref gameGainDb);
@@ -246,7 +248,7 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
-        TcpListener? effectListener=null,appListener=null,pttListener=null;
+        TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null;
         try
         {
             foreach (bool vertical in new[] { false, true })
@@ -296,7 +298,18 @@ internal sealed class StreamingSession
                 if(config.Display!=null)args.AddRange(config.Display.Arguments());
                 args.AddRange(new[]{"-i","desktop"});
             }
-            if (string.IsNullOrWhiteSpace(config.AudioDevice))
+            if(config.SelectedAppAudioEnabled&&config.ApprovedApps is {} audioApps)
+            {
+                var listener=new TcpListener(IPAddress.Loopback,0);appAudioListener=listener;listener.Start(1);
+                int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                args.AddRange(AppAudioPolicy.InputArguments(config.InputQueueSupported,$"tcp://127.0.0.1:{port}"));
+                jobs.Add(Task.Run(async ()=>{
+                    try{await SelectedAppAudio.PublishAsync(audioApps,listener,state=>Volatile.Write(ref appAudioStatus,state),ct);}
+                    catch when(ct.IsCancellationRequested){}
+                    catch{status("Selected-app audio source failed; stopping capture rather than using system audio.");Stop();}
+                }));
+            }
+            else if (string.IsNullOrWhiteSpace(config.AudioDevice))
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
             {
@@ -304,7 +317,7 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","dshow","-i","audio="+config.AudioDevice});
             }
             bool microphoneGraph=config.MicrophoneDevice!=null;
-            bool gameAudio=!string.IsNullOrWhiteSpace(config.AudioDevice);
+            bool gameAudio=config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice);
             bool audioMixer=microphoneGraph||gameAudio;
             int nextInput=2,micInput=-1;
             string audioGraph="";
@@ -432,7 +445,7 @@ internal sealed class StreamingSession
             audioControlReady=false;
             lifetime.Cancel();
             Preview.Dispose();
-            pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();
+            pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();appAudioListener?.Stop();
             config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
