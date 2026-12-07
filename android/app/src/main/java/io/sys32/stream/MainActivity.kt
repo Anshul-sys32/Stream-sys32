@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var aboutSettings: ScrollView
     private lateinit var connectionPage: ScrollView
     private lateinit var pairingPage: ScrollView
+    private lateinit var manualPairingPage: ScrollView
     private lateinit var previewPage: ScrollView
     private lateinit var commentsPage: LinearLayout
     private lateinit var liveImage: ImageView
@@ -292,13 +293,9 @@ class MainActivity : Activity() {
             block(pairActions, 8)
             visibility = View.GONE
         }
-        manualPairingButton = button("Manual pairing  ▾") {
-            manualPairingExpanded = !manualPairingExpanded
-            if (!manualPairingExpanded) revealPairing = false
-            updateDashboard()
-        }
+        manualPairingButton = button("Manual pairing  ›") { showPage(9) }
         pairing.block(manualPairingButton, 8)
-        pairing.block(manualPairingPanel)
+        manualPairingPage=scroll(page().apply { block(button("‹ Back") { showPage(8) }); block(heading("Manual pairing"),12); block(manualPairingPanel,12) })
         val setupMenu=card()
         setupMenu.block(heading("Setup"))
         setupMenu.block(button("Phone connection  ›") { showPage(7) },8)
@@ -420,7 +417,7 @@ class MainActivity : Activity() {
         pages.addView(settings, FrameLayout.LayoutParams(-1, -1))
         pages.addView(previewPage,FrameLayout.LayoutParams(-1,-1))
         pages.addView(commentsPage,FrameLayout.LayoutParams(-1,-1))
-        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage).forEach { pages.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage).forEach { pages.addView(it,FrameLayout.LayoutParams(-1,-1)) }
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = vertical().apply {
             setPadding(dp(20), dp(12), dp(20), dp(12))
@@ -453,16 +450,16 @@ class MainActivity : Activity() {
     private fun showPage(index: Int) {
         if(selectedPage==2&&index!=2)LiveControl.send("preview",false)
         if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
-        selectedPage=index.coerceIn(0,8)
+        selectedPage=index.coerceIn(0,9)
         revealPairing = false
         manualPairingExpanded = false
         overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
         settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
         previewPage.visibility=if(selectedPage==2)View.VISIBLE else View.GONE
         commentsPage.visibility=if(selectedPage==3)View.VISIBLE else View.GONE
-        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage).forEachIndexed { i, view -> view.visibility=if(selectedPage==i+4) View.VISIBLE else View.GONE }
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage).forEachIndexed { i, view -> view.visibility=if(selectedPage==i+4) View.VISIBLE else View.GONE }
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
-            val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..8
+            val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..9
             view.isSelected = selected
             view.background = ripple(if (selected) accent else surface, 10)
             view.setTextColor(if (selected) bg else muted)
@@ -540,7 +537,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity result API")
     override fun onBackPressed() {
-        when(selectedPage) { in 4..6 -> showPage(1); 8 -> showPage(7); 0 -> super.onBackPressed(); else -> showPage(0) }
+        when(selectedPage) { in 4..6 -> showPage(1); 9 -> showPage(8); 8 -> showPage(7); 0 -> super.onBackPressed(); else -> showPage(0) }
     }
 
     private fun reloadAddresses(preferred: String? = addresses.selectedItem?.toString()) {
@@ -634,8 +631,8 @@ class MainActivity : Activity() {
         addresses.isEnabled = !active && !starting && localIps.isNotEmpty()
         val pair = RelayService.pairing()
         if (pair.isBlank()) { revealPairing = false; manualPairingExpanded = false }
-        manualPairingPanel.visibility = if (manualPairingExpanded) View.VISIBLE else View.GONE
-        updateText(manualPairingButton, if (manualPairingExpanded) "Manual pairing  ▴" else "Manual pairing  ▾")
+        manualPairingPanel.visibility = if (selectedPage==9) View.VISIBLE else View.GONE
+        updateText(manualPairingButton, "Manual pairing  ›")
         manualPairingButton.isEnabled = pair.isNotBlank()
         // Allow normal dashboard screenshots, but protect revealed pairing secrets.
         if (revealPairing) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

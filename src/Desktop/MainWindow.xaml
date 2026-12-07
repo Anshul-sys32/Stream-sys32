@@ -39,7 +39,7 @@
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
     <Border x:Name="ModeShell" Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1.5" CornerRadius="12" Padding="{TemplateBinding Padding}">
      <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <Border x:Name="Ring" Width="16" Height="16" CornerRadius="8" BorderThickness="1.5" BorderBrush="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,0,0,9"><Ellipse x:Name="Dot" Width="8" Height="8" Fill="{StaticResource AccentBrush}" Visibility="Collapsed"/></Border>
+      <Border x:Name="Ring" Width="16" Height="16" CornerRadius="8" BorderThickness="1.5" BorderBrush="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,0,0,9" Visibility="Collapsed"><Ellipse x:Name="Dot" Width="8" Height="8" Fill="{StaticResource AccentBrush}" Visibility="Collapsed"/></Border>
       <ContentPresenter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
      </Grid>
     </Border>
@@ -157,6 +157,7 @@
     <Grid><StackPanel IsItemsHost="True" Visibility="Collapsed"/><ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/></Grid>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+<Style x:Key="NavigationCard" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="18,16"/><Setter Property="Margin" Value="0,0,0,10"/><Setter Property="FontSize" Value="15"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="NavShell" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ContentPresenter VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="›" FontSize="22" Foreground="{StaticResource MutedBrush}" Margin="16,0,0,0" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavShell" Property="Background" Value="{StaticResource HoverBrush}"/><Setter TargetName="NavShell" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavShell" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="NavShell" Property="Opacity" Value=".45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
  </Window.Resources>
  <Grid Margin="18">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -198,35 +199,6 @@
         <StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="25" Foreground="{StaticResource AccentBrush}" Text="&#xE968;" Margin="0,0,0,10"/><TextBlock FontSize="16" FontWeight="SemiBold" Text="Dedicated network"/><TextBlock Foreground="{StaticResource AccentBrush}" FontSize="11" Text="PROTECTED" Margin="0,4,0,8"/><TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="PC → separate Wi-Fi or USB network → platforms."/></StackPanel>
        </RadioButton>
       </UniformGrid>
-      <Border Style="{StaticResource Card}" Margin="0,0,0,14">
-       <StackPanel>
-        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Connection setup" Margin="0,0,0,8"/>
-        <TextBlock x:Name="RouteHelp" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12"/>
-        <StackPanel x:Name="AdapterPanel">
-         <TextBlock Text="Streaming adapter"/>
-         <DockPanel><Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshAdapters" Margin="8,6,0,14"/><ComboBox x:Name="Adapter" SelectionChanged="PairingFieldsChanged"/></DockPanel>
-        </StackPanel>
-        <StackPanel x:Name="GamePanel"><TextBlock Text="Gaming adapter"/><ComboBox x:Name="GameAdapter"/><TextBlock Text="Protected routes use a separate adapter. Preflight checks sample routes, not actual game latency." Foreground="{StaticResource MutedBrush}" FontSize="12"/></StackPanel>
-        <StackPanel x:Name="PhonePanel" Margin="0,12,0,0">
-         <Border Background="#16333A" BorderBrush="#285357" BorderThickness="1" CornerRadius="12" Padding="14">
-          <StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Pair your phone"/><TextBlock x:Name="PairingSummary" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,8" Text="Start the relay on Android and scan your PC's QR."/>
-           <WrapPanel><Button Content="Pair with phone QR" Click="ShowPairingQr" Background="{StaticResource AccentBrush}" Foreground="{StaticResource CanvasBrush}" BorderBrush="{StaticResource AccentBrush}"/><Button Content="Test connection" Click="PairPhoneClick"/></WrapPanel>
-          </StackPanel>
-         </Border>
-         <Expander Header="Manual pairing and compatibility">
-          <StackPanel>
-           <Button Content="Paste pairing details" Click="PastePairing" HorizontalAlignment="Left"/>
-           <TextBlock Text="Phone address and port"/><TextBox x:Name="PhoneAddress" TextChanged="PairingFieldsChanged"/>
-           <TextBlock Text="Certificate SHA-256 fingerprint"/><TextBox x:Name="Fingerprint" TextChanged="PairingFieldsChanged"/>
-           <TextBlock Text="Pairing token"/><PasswordBox x:Name="Token" PasswordChanged="PairingFieldsChanged"/><Button Content="Pair / verify phone" Click="PairPhoneClick" HorizontalAlignment="Left"/><TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="Manual pairing uses an outbound connection to phone port 9443."/>
-           <CheckBox x:Name="CompatibilityMode" Content="Compatibility tunnel (publish on PC)" Click="CompatibilityChanged"/>
-           <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="Only enable if needed. Each destination uses its own PC-to-phone connection."/>
-          </StackPanel>
-         </Expander>
-        </StackPanel>
-       </StackPanel>
-      </Border>
-      <Expander Header="Bandwidth estimate"><StackPanel><Button HorizontalAlignment="Left" Content="Estimate bandwidth" Click="EstimateBandwidth"/><TextBlock x:Name="BandwidthSummary" Foreground="{StaticResource MutedBrush}" Text="Estimate the configured destinations before going live." Margin="0,4,0,8"/></StackPanel></Expander>
      </StackPanel>
     </ScrollViewer></TabItem>
     <TabItem Header="Inputs"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
@@ -243,7 +215,7 @@
        <TextBlock Text="Audio input (optional)"/>
        <DockPanel><Button DockPanel.Dock="Right" Content="Detect devices" Click="DetectAudioDevices" Margin="8,6,0,14"/><ComboBox x:Name="AudioChoices" SelectionChanged="AudioChoiceChanged"/></DockPanel>
        <TextBlock x:Name="AudioDetectionStatus" Text="No audio selected · silence" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10"/>
-       <Expander Header="Manual audio device"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Exact DirectShow audio input name. Desktop/system audio is available only if Windows exposes a compatible capture device."/><TextBox x:Name="AudioDevice" TextChanged="AudioDeviceChanged"/></StackPanel></Expander>
+       <Button Style="{StaticResource NavigationCard}" Content="Manual audio device" Tag="14" Click="OpenWorkflowPage" />
       </StackPanel></Border>
      <Border Style="{StaticResource Card}" Margin="0,12,0,0"><StackPanel>
       <TextBlock FontSize="18" FontWeight="SemiBold" Text="Camera (optional)"/>
@@ -252,7 +224,7 @@
       <StackPanel x:Name="CameraOptions" Visibility="Collapsed">
       <DockPanel><Button DockPanel.Dock="Right" Content="Detect cameras" Click="DetectCameraDevices" Margin="8,6,0,14"/><ComboBox x:Name="CameraChoices" SelectionChanged="CameraChoiceChanged" AutomationProperties.Name="Camera device"/></DockPanel>
       <TextBlock x:Name="CameraStatus" Foreground="{StaticResource MutedBrush}" Text="Select a DirectShow camera before starting."/>
-      <Expander Header="Manual camera device"><StackPanel><TextBlock Text="Exact DirectShow video input name"/><TextBox x:Name="CameraDevice"/></StackPanel></Expander>
+      <Button Style="{StaticResource NavigationCard}" Content="Manual camera device" Tag="15" Click="OpenWorkflowPage" />
       <TextBlock Text="Background effect" Margin="0,12,0,0"/>
       <ComboBox x:Name="CameraBackground" SelectedIndex="0" SelectionChanged="CameraOptionsChanged"><ComboBoxItem Content="None · lowest overhead"/><ComboBoxItem Content="Blur background"/><ComboBoxItem Content="Remove background · solid color"/></ComboBox>
       <StackPanel x:Name="BlurOptions" Visibility="Collapsed">
@@ -267,26 +239,9 @@
       </StackPanel>
      </StackPanel></Border>
      </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Choose the feeds to publish. Connect accounts in Settings."/><Expander Header="YouTube horizontal + vertical setup"><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></Expander>
+    <TabItem Header="Destinations"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts and feeds"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Choose the feeds to publish. Connect accounts in Settings."/><Button Style="{StaticResource NavigationCard}" Content="YouTube horizontal + vertical setup" Tag="16" Click="OpenWorkflowPage" />
     <StackPanel x:Name="Destinations"/>
-<Expander Header="YouTube broadcast" Visibility="{Binding Visibility, ElementName=YouTubeConnectedPanel}">       <StackPanel x:Name="YouTubeConnectedPanel" Visibility="Collapsed">
-        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
-        <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
-        <TextBlock x:Name="YouTubeStreamStatus" Foreground="{StaticResource MutedBrush}"/>
-        <WrapPanel><Button x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
-        <StackPanel x:Name="YouTubeBroadcastControls" Margin="0,14,0,0">
-         <TextBlock FontSize="17" FontWeight="SemiBold" Text="Broadcast controls"/>
-         <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="Create a broadcast using the selected ingest stream, start the local stream, then go live here. Ending a broadcast is permanent."/>
-         <TextBlock Text="Broadcast title" Margin="0,8,0,0"/>
-         <TextBox x:Name="YouTubeBroadcastTitle" MaxLength="100"/>
-         <TextBlock Text="Visibility"/>
-         <ComboBox x:Name="YouTubePrivacy" SelectedIndex="0"><ComboBoxItem Content="unlisted"/><ComboBoxItem Content="private"/><ComboBoxItem Content="public"/></ComboBox>
-         <TextBlock Text="Audience"/>
-         <ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
-         <Button Content="Create and bind broadcast" Click="CreateYouTubeBroadcast" HorizontalAlignment="Left"/>
-        </StackPanel>
-       </StackPanel>
-</Expander><Expander Header="Manual feed"><Button HorizontalAlignment="Left" Content="+ Add manual feed" Click="AddDestination"/></Expander>
+<Button Style="{StaticResource NavigationCard}" Content="YouTube broadcast" Tag="17" Click="OpenWorkflowPage" Visibility="{Binding Visibility, ElementName=YouTubeConnectedPanel}"/><Button Style="{StaticResource NavigationCard}" Content="Manual feed" Tag="18" Click="OpenWorkflowPage" />
 </StackPanel></Border></ScrollViewer></TabItem>
     <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
      <TextBlock Style="{StaticResource SectionTitle}" Text="Scenes"/>
@@ -304,8 +259,8 @@
      </StackPanel></Border>
     </StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Go Live"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Ready to go live"/><Border Style="{StaticResource Card}"><StackPanel><TextBlock x:Name="WorkflowSummary" TextWrapping="Wrap" FontSize="16"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Check your sources and destinations before starting. Existing capture and network preflight checks still apply." Margin="0,12,0,0"/></StackPanel></Border></StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Settings"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Settings"/><Button Content="Accounts &amp; login  ›" Tag="6" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/><Button Content="Video &amp; audio  ›" Tag="8" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/><Button Content="Recording  ›" Tag="9" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/><Button Content="Workspace &amp; shortcuts  ›" Tag="10" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/><Button Content="Advanced destination security  ›" Tag="11" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/></StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Accounts &amp; login"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts &amp; login"/><Button Content="YouTube  ›" Tag="7" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/><Button Content="Twitch / Kick  ›" Tag="12" Click="OpenWorkflowPage" HorizontalContentAlignment="Left" Padding="18,16" Margin="0,0,0,10"/></StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Settings"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Settings"/><Button Style="{StaticResource NavigationCard}" Content="Accounts &amp; login" Tag="6" Click="OpenWorkflowPage"/><Button Style="{StaticResource NavigationCard}" Content="Video &amp; audio" Tag="8" Click="OpenWorkflowPage"/><Button Style="{StaticResource NavigationCard}" Content="Recording" Tag="9" Click="OpenWorkflowPage"/><Button Style="{StaticResource NavigationCard}" Content="Workspace &amp; shortcuts" Tag="10" Click="OpenWorkflowPage"/><Button Style="{StaticResource NavigationCard}" Content="Advanced destination security" Tag="11" Click="OpenWorkflowPage"/></StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Accounts &amp; login"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Accounts &amp; login"/><Button Style="{StaticResource NavigationCard}" Content="YouTube" Tag="7" Click="OpenWorkflowPage"/><Button Style="{StaticResource NavigationCard}" Content="Twitch / Kick" Tag="12" Click="OpenWorkflowPage"/></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="YouTube"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
      <TextBlock Style="{StaticResource SectionTitle}" Text="YouTube"/>
      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Connect or disconnect your channel. Choose streams and prepare broadcasts under Destinations."/>
@@ -318,11 +273,7 @@
         <Button x:Name="YouTubeDisconnect" Content="Disconnect" Click="DisconnectYouTube" IsEnabled="False"/>
         <Button x:Name="YouTubeCancel" Content="Cancel sign-in" Click="CancelYouTube" Visibility="Collapsed"/>
        </WrapPanel>
-       <Expander Header="Google OAuth setup and privacy"><StackPanel>
-        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Official releases use the registered Stream-sys32 desktop client. Source builds can use a custom Google Cloud Desktop OAuth client. Broadcast management access; tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault."/>
-        <Button Content="Use custom OAuth client" Click="ConnectCustomYouTube" HorizontalAlignment="Left"/><Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
-        <Button Content="Manage Google account access" Click="OpenGoogleAccess" HorizontalAlignment="Left"/>
-       </StackPanel></Expander>
+       <Button Style="{StaticResource NavigationCard}" Content="Google OAuth setup and privacy" Tag="19" Click="OpenWorkflowPage" />
       </StackPanel>
      </Border>
 
@@ -337,10 +288,10 @@
         <StackPanel Grid.Column="2"><TextBlock Text="Frames per second"/><ComboBox x:Name="Fps" SelectedIndex="1"><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/></ComboBox></StackPanel>
        </Grid>
        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Output layout is set per destination. Current capture uses 1080p horizontal or 1080 × 1920 vertical."/>
-       <CheckBox x:Name="ProviderHealthEnabled" Content="Check authorized platform health (metadata only)" IsChecked="False"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional read-only API checks use the PC default network approximately once per minute; no media is sent over it by this feature." TextWrapping="Wrap"/><Expander Header="Experimental adaptive bitrate"><StackPanel><CheckBox x:Name="AdaptiveRestartEnabled" Content="Allow controlled bitrate restarts" IsChecked="False"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Phone fanout only. Sustained congestion across all destinations may briefly restart capture at a lower bitrate; quality can rise slowly after recovery. Disabled for recording, break screens and camera sessions. No silent encoder or network fallback." TextWrapping="Wrap"/></StackPanel></Expander>
+       <CheckBox x:Name="ProviderHealthEnabled" Content="Check authorized platform health (metadata only)" IsChecked="False"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional read-only API checks use the PC default network approximately once per minute; no media is sent over it by this feature." TextWrapping="Wrap"/><Button Style="{StaticResource NavigationCard}" Content="Experimental adaptive bitrate" Tag="20" Click="OpenWorkflowPage" />
       </StackPanel></Border>
       
-<Expander Header="Capture engine and diagnostics"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander></StackPanel></ScrollViewer></TabItem>
+<Button Style="{StaticResource NavigationCard}" Content="Capture engine and diagnostics" Tag="21" Click="OpenWorkflowPage" /></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Recording"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Local recording"/><TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,0,0,16" Text="Save the horizontal feed to a new Matroska file."/><CheckBox x:Name="Record" Content="Record horizontal feed to MKV"/>
     <DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="BrowseRecording"/><TextBox x:Name="RecordPath"/></DockPanel></StackPanel></Border></ScrollViewer></TabItem>
     <TabItem Header="Workspace"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="WORKSPACE"/>
@@ -356,7 +307,82 @@
      <Button Content="Export profile" Click="ExportProfile"/>
      <Button Content="Check for updates" Click="CheckForUpdates"/><Button Content="First stream guide" Click="ShowFirstStreamGuide"/>
     </WrapPanel>
-    <Expander Header="Keyboard shortcuts" IsExpanded="False"><StackPanel>
+    <Button Style="{StaticResource NavigationCard}" Content="Keyboard shortcuts" Tag="22" Click="OpenWorkflowPage" />
+    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
+    <Button Style="{StaticResource NavigationCard}" Content="Experimental" Tag="23" Click="OpenWorkflowPage" />
+    <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/><TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}"> <Hyperlink Foreground="#A3B5C6" Click="OpenDeveloperProfile">GitHub</Hyperlink> · <Hyperlink Foreground="#5EEAD4" Click="OpenSupportPage">Buy me a coffee</Hyperlink></TextBlock></StackPanel></Border></ScrollViewer></TabItem>
+    <TabItem Header="Advanced"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Destination security"/>    <Button Style="{StaticResource NavigationCard}" Content="Advanced destination settings" Tag="24" Click="OpenWorkflowPage" /></StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Twitch / Kick"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+     <TextBlock Style="{StaticResource SectionTitle}" Text="Connected accounts"/>
+     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Authorize a channel in your browser, import its secure stream key, then enable its destination. Repeat for additional accounts." Margin="0,0,0,12"/>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Twitch"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Register a Public application once. No client secret required."/>
+      <Button Style="{StaticResource NavigationCard}" Content="Custom developer application" Tag="25" Click="OpenWorkflowPage" />
+      <WrapPanel><Button Content="Connect Twitch" Click="ConnectTwitch"/></WrapPanel>
+      <Button Style="{StaticResource NavigationCard}" Content="Redirect URI" Tag="26" Click="OpenWorkflowPage" />
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick"/>
+      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use official login if configured, or your own developer app. Custom secrets are cleared after authorization and never saved."/>
+      <TextBlock x:Name="KickOfficialStatus" Foreground="{StaticResource MutedBrush}" Text="Custom developer app login."/><Button Style="{StaticResource NavigationCard}" Content="Custom developer application" Tag="27" Click="OpenWorkflowPage" />
+      <WrapPanel><Button Content="Connect Kick" Click="ConnectKick"/></WrapPanel>
+      <Button Style="{StaticResource NavigationCard}" Content="Redirect URI" Tag="28" Click="OpenWorkflowPage" />
+      <Button Style="{StaticResource NavigationCard}" Content="Incoming Kick comments" Tag="29" Click="OpenWorkflowPage" />
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Imported accounts"/><ComboBox x:Name="PlatformAccounts"/><Button Content="Disconnect selected account" Click="DisconnectPlatform" HorizontalAlignment="Left"/><TextBlock x:Name="PlatformStatus" Foreground="{StaticResource MutedBrush}" Text="No accounts imported."/></StackPanel></Border>
+    </StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Connection setup"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Connection setup"/>      <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+       <StackPanel>
+        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Connection setup" Margin="0,0,0,8"/>
+        <TextBlock x:Name="RouteHelp" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12"/>
+        <StackPanel x:Name="AdapterPanel">
+         <TextBlock Text="Streaming adapter"/>
+         <DockPanel><Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshAdapters" Margin="8,6,0,14"/><ComboBox x:Name="Adapter" SelectionChanged="PairingFieldsChanged"/></DockPanel>
+        </StackPanel>
+        <StackPanel x:Name="GamePanel"><TextBlock Text="Gaming adapter"/><ComboBox x:Name="GameAdapter"/><TextBlock Text="Protected routes use a separate adapter. Preflight checks sample routes, not actual game latency." Foreground="{StaticResource MutedBrush}" FontSize="12"/></StackPanel>
+        <StackPanel x:Name="PhonePanel" Margin="0,12,0,0">
+         <Border Background="#16333A" BorderBrush="#285357" BorderThickness="1" CornerRadius="12" Padding="14">
+          <StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Pair your phone"/><TextBlock x:Name="PairingSummary" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,8" Text="Start the relay on Android and scan your PC's QR."/>
+           <WrapPanel><Button Content="Pair with phone QR" Click="ShowPairingQr" Background="{StaticResource AccentBrush}" Foreground="{StaticResource CanvasBrush}" BorderBrush="{StaticResource AccentBrush}"/><Button Content="Test connection" Click="PairPhoneClick"/></WrapPanel>
+          </StackPanel>
+         </Border>
+         <Button Style="{StaticResource NavigationCard}" Content="Manual pairing and compatibility" Tag="30" Click="OpenWorkflowPage" />
+        </StackPanel>
+       </StackPanel>
+      </Border>
+      <Button Style="{StaticResource NavigationCard}" Content="Bandwidth estimate" Tag="31" Click="OpenWorkflowPage" />
+</StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Manual audio device"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual audio device"/><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Exact DirectShow audio input name. Desktop/system audio is available only if Windows exposes a compatible capture device."/><TextBox x:Name="AudioDevice" TextChanged="AudioDeviceChanged"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Manual camera device"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual camera device"/><StackPanel><TextBlock Text="Exact DirectShow video input name"/><TextBox x:Name="CameraDevice"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="YouTube horizontal + vertical setup"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="YouTube horizontal + vertical setup"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="For custom dual, add two rows for the same channel and configure linked keys in YouTube Live Control Room. Automatic dual uses one horizontal row."/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="YouTube broadcast"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="YouTube broadcast"/>       <StackPanel x:Name="YouTubeConnectedPanel" Visibility="Collapsed">
+        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
+        <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
+        <TextBlock x:Name="YouTubeStreamStatus" Foreground="{StaticResource MutedBrush}"/>
+        <WrapPanel><Button x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
+        <StackPanel x:Name="YouTubeBroadcastControls" Margin="0,14,0,0">
+         <TextBlock FontSize="17" FontWeight="SemiBold" Text="Broadcast controls"/>
+         <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="Create a broadcast using the selected ingest stream, start the local stream, then go live here. Ending a broadcast is permanent."/>
+         <TextBlock Text="Broadcast title" Margin="0,8,0,0"/>
+         <TextBox x:Name="YouTubeBroadcastTitle" MaxLength="100"/>
+         <TextBlock Text="Visibility"/>
+         <ComboBox x:Name="YouTubePrivacy" SelectedIndex="0"><ComboBoxItem Content="unlisted"/><ComboBoxItem Content="private"/><ComboBoxItem Content="public"/></ComboBox>
+         <TextBlock Text="Audience"/>
+         <ComboBox x:Name="YouTubeAudience"><ComboBoxItem Content="Not made for kids"/><ComboBoxItem Content="Made for kids"/></ComboBox>
+         <Button Content="Create and bind broadcast" Click="CreateYouTubeBroadcast" HorizontalAlignment="Left"/>
+        </StackPanel>
+       </StackPanel>
+</StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Manual feed"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual feed"/><Button HorizontalAlignment="Left" Content="+ Add manual feed" Click="AddDestination"/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Google OAuth setup and privacy"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Google OAuth setup and privacy"/><StackPanel>
+        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Official releases use the registered Stream-sys32 desktop client. Source builds can use a custom Google Cloud Desktop OAuth client. Broadcast management access; tokens and retrieved keys stay in session memory unless you explicitly save a key in the Windows vault."/>
+        <Button Content="Use custom OAuth client" Click="ConnectCustomYouTube" HorizontalAlignment="Left"/><Button Content="Open Google Cloud credentials" Click="OpenGoogleCloud" HorizontalAlignment="Left"/>
+        <Button Content="Manage Google account access" Click="OpenGoogleAccess" HorizontalAlignment="Left"/>
+       </StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Experimental adaptive bitrate"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Experimental adaptive bitrate"/><StackPanel><CheckBox x:Name="AdaptiveRestartEnabled" Content="Allow controlled bitrate restarts" IsChecked="False"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Phone fanout only. Sustained congestion across all destinations may briefly restart capture at a lower bitrate; quality can rise slowly after recovery. Disabled for recording, break screens and camera sessions. No silent encoder or network fallback." TextWrapping="Wrap"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Capture engine and diagnostics"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Capture engine and diagnostics"/><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Keyboard shortcuts"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Keyboard shortcuts"/><StackPanel>
       <TextBlock Foreground="{StaticResource MutedBrush}" Text="Click a binding field and press your preferred key combination. Shortcuts work globally during an active session." Margin="0,0,0,8"/>
       <TextBlock Text="Break screen toggle"/>
       <DockPanel><Button DockPanel.Dock="Right" Content="Clear" Tag="break" Click="ClearSceneShortcut" Margin="8,6,0,14"/><TextBox x:Name="BreakBinding" IsReadOnly="True" PreviewKeyDown="CaptureSceneShortcut" AutomationProperties.Name="Break screen shortcut"/></DockPanel>
@@ -365,32 +391,18 @@
       <Button Content="Restore defaults" Click="ResetSceneShortcuts" HorizontalAlignment="Left"/>
       <TextBlock x:Name="ShortcutStatus" Foreground="{StaticResource MutedBrush}" Text="Changes apply to the next streaming session."/>
       <CheckBox x:Name="StopHotkeyEnabled" Content="Enable emergency stop shortcut (Ctrl+Alt+Shift+F11)"/>
-     </StackPanel></Expander>
-    <TextBlock Foreground="{StaticResource MutedBrush}" Text="Optional global shortcut registered only while streaming. No game injection or keyboard polling." Margin="0,0,0,12"/>
-    <Expander Header="Experimental" IsExpanded="False"><StackPanel>
+     </StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Experimental"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Experimental"/><StackPanel>
      <CheckBox x:Name="ExperimentalCameraOffload" IsChecked="False" Content="PC offloading for camera processing" Checked="CameraOffloadChanged" Unchecked="CameraOffloadChanged"/>
      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use the paired Android phone for AI background blur and removal during phone-relay streaming. Direct streaming and recording-only sessions keep PC processing. Requires matching app versions and a stable local link." Margin="0,8,0,0"/>
      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Experimental: may increase phone temperature, local-network traffic and camera latency. Applies to the next session; defaults to off each time the studio opens." Margin="0,6,0,0"/>
-    </StackPanel></Expander>
-    <TextBlock Foreground="#9FB1C4" Text="Profiles exclude stream keys, pairing details, adapter addresses and executable paths." Margin="0,0,0,12"/><TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}"> <Hyperlink Foreground="#A3B5C6" Click="OpenDeveloperProfile">GitHub</Hyperlink> · <Hyperlink Foreground="#5EEAD4" Click="OpenSupportPage">Buy me a coffee</Hyperlink></TextBlock></StackPanel></Border></ScrollViewer></TabItem>
-    <TabItem Header="Advanced"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" Text="Destination security"/>    <Expander Header="Advanced destination settings"><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></Expander></StackPanel></ScrollViewer></TabItem>
-    <TabItem Header="Twitch / Kick"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
-     <TextBlock Style="{StaticResource SectionTitle}" Text="Connected accounts"/>
-     <TextBlock Foreground="{StaticResource MutedBrush}" Text="Authorize a channel in your browser, import its secure stream key, then enable its destination. Repeat for additional accounts." Margin="0,0,0,12"/>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
-      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Twitch"/>
-      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Register a Public application once. No client secret required."/>
-      <Expander Header="Custom developer application"><StackPanel><TextBlock Text="Client ID"/><TextBox x:Name="TwitchClientId"/><Button Content="Developer console" Click="OpenTwitchDeveloper"/></StackPanel></Expander>
-      <WrapPanel><Button Content="Connect Twitch" Click="ConnectTwitch"/></WrapPanel>
-      <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53681/"/></Expander>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
-      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick"/>
-      <TextBlock Foreground="{StaticResource MutedBrush}" Text="Use official login if configured, or your own developer app. Custom secrets are cleared after authorization and never saved."/>
-      <TextBlock x:Name="KickOfficialStatus" Foreground="{StaticResource MutedBrush}" Text="Custom developer app login."/><Expander Header="Custom developer application"><StackPanel><TextBlock Text="Client ID"/><TextBox x:Name="KickClientId" TextChanged="KickClientIdChanged"/><TextBlock Text="Client secret"/><PasswordBox x:Name="KickClientSecret"/><Button Content="Developer settings" Click="OpenKickDeveloper"/></StackPanel></Expander>
-      <WrapPanel><Button Content="Connect Kick" Click="ConnectKick"/></WrapPanel>
-      <Expander Header="Redirect URI"><TextBox IsReadOnly="True" Text="http://localhost:53682/"/></Expander>
-      <Expander Header="Incoming Kick comments" IsExpanded="False"><StackPanel>
+    </StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Advanced destination settings"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Advanced destination settings"/><CheckBox x:Name="AllowPlain" Content="Allow unencrypted RTMP (not recommended)"/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Custom developer application"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Custom developer application"/><StackPanel><TextBlock Text="Client ID"/><TextBox x:Name="TwitchClientId"/><Button Content="Developer console" Click="OpenTwitchDeveloper"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Redirect URI"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Redirect URI"/><TextBox IsReadOnly="True" Text="http://localhost:53681/"/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Custom developer application"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Custom developer application"/><StackPanel><TextBlock Text="Client ID"/><TextBox x:Name="KickClientId" TextChanged="KickClientIdChanged"/><TextBlock Text="Client secret"/><PasswordBox x:Name="KickClientSecret"/><Button Content="Developer settings" Click="OpenKickDeveloper"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Redirect URI"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Redirect URI"/><TextBox IsReadOnly="True" Text="http://localhost:53682/"/></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Incoming Kick comments"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Incoming Kick comments"/><StackPanel>
        <CheckBox x:Name="KickWebhooksEnabled" Content="Enable official webhooks" IsChecked="False" Checked="KickChatTransportChanged" Unchecked="KickChatTransportChanged"/>
        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Webhooks are disabled by default. Enable only after configuring your Cloudflare Worker and Kick developer app." TextWrapping="Wrap"/>
        <StackPanel x:Name="KickDirectOptions">
@@ -408,12 +420,19 @@
         <Button Content="Subscribe selected Kick account" Click="SubscribeKickChat"/>
        </StackPanel>
        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Settings stay in memory. Reopen comments after changing the transport. Sending uses the official Kick API in either mode." TextWrapping="Wrap"/>
-      </StackPanel></Expander>
-     </StackPanel></Border>
-     <Border Style="{StaticResource Card}"><StackPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="Imported accounts"/><ComboBox x:Name="PlatformAccounts"/><Button Content="Disconnect selected account" Click="DisconnectPlatform" HorizontalAlignment="Left"/><TextBlock x:Name="PlatformStatus" Foreground="{StaticResource MutedBrush}" Text="No accounts imported."/></StackPanel></Border>
-    </StackPanel></ScrollViewer></TabItem>
-   </TabControl>
-   <ScrollViewer x:Name="WorkflowMonitor" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+      </StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Manual pairing and compatibility"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Manual pairing and compatibility"/>
+          <StackPanel>
+           <Button Content="Paste pairing details" Click="PastePairing" HorizontalAlignment="Left"/>
+           <TextBlock Text="Phone address and port"/><TextBox x:Name="PhoneAddress" TextChanged="PairingFieldsChanged"/>
+           <TextBlock Text="Certificate SHA-256 fingerprint"/><TextBox x:Name="Fingerprint" TextChanged="PairingFieldsChanged"/>
+           <TextBlock Text="Pairing token"/><PasswordBox x:Name="Token" PasswordChanged="PairingFieldsChanged"/><Button Content="Pair / verify phone" Click="PairPhoneClick" HorizontalAlignment="Left"/><TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="Manual pairing uses an outbound connection to phone port 9443."/>
+           <CheckBox x:Name="CompatibilityMode" Content="Compatibility tunnel (publish on PC)" Click="CompatibilityChanged"/>
+           <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="Only enable if needed. Each destination uses its own PC-to-phone connection."/>
+          </StackPanel>
+         </StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Bandwidth estimate"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Bandwidth estimate"/><StackPanel><Button HorizontalAlignment="Left" Content="Estimate bandwidth" Click="EstimateBandwidth"/><TextBlock x:Name="BandwidthSummary" Foreground="{StaticResource MutedBrush}" Text="Estimate the configured destinations before going live." Margin="0,4,0,8"/></StackPanel></StackPanel></ScrollViewer></TabItem>   </TabControl>
+   <TabControl x:Name="WorkflowMonitor" Visibility="Collapsed" SelectedIndex="0"><TabItem Header="Monitoring"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel>
      
      <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
@@ -421,10 +440,10 @@
      <Button x:Name="PreviewToggle" Content="Show preview" Click="TogglePreview"/>
      <StackPanel x:Name="PreviewPanel" Visibility="Collapsed"><Border Background="#080D12" CornerRadius="6" Height="160"><Image x:Name="LivePreviewImage" Stretch="Uniform"/></Border><TextBlock x:Name="PreviewStatus" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"/></StackPanel>
      <Button Content="Show comments" Click="ShowComments"/>
-     <TextBlock x:Name="RecoveryBanner" Text="Recovery: idle" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/><Expander Header="Stream recovery and health"><StackPanel><TextBlock x:Name="RecoveryHealth" Text="Recovery telemetry: idle" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/><Button x:Name="ApplyRecoveryBitrate" Content="Apply suggested bitrate for next session" IsEnabled="False" Click="ApplySuggestedBitrate"/></StackPanel></Expander>
+     <TextBlock x:Name="RecoveryBanner" Text="Recovery: idle" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/><Button Style="{StaticResource NavigationCard}" Content="Stream recovery and health" Tag="1" Click="OpenMonitorPage"/>
     </StackPanel></Border>
     <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock FontWeight="SemiBold" FontSize="18" Text="Scene controls"/><Button x:Name="SceneToggle" Visibility="{Binding IsChecked, ElementName=EnableBreak, Converter={StaticResource WorkflowBoolVisibility}}" Content="Show break screen" IsEnabled="False" Click="ToggleBreakScene"/><Button x:Name="CameraToggle" Visibility="{Binding IsChecked, ElementName=EnableCamera, Converter={StaticResource WorkflowBoolVisibility}}" Content="Full-screen camera" IsEnabled="False" Click="ToggleCameraScene"/><TextBlock x:Name="SceneStatus" Foreground="{StaticResource MutedBrush}" Text="Enable break screen in Scenes before starting."/></StackPanel></Border>
-     <Expander Header="Network telemetry"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
+     <Button Style="{StaticResource NavigationCard}" Content="Network telemetry" Tag="2" Click="OpenMonitorPage"/>
      <Border x:Name="YouTubeLivePanel" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
         <TextBlock Style="{StaticResource Eyebrow}" Text="YOUTUBE"/>
         <TextBlock FontWeight="SemiBold" FontSize="18" Text="Live control room"/>
@@ -433,9 +452,11 @@
          <Button Content="Go live on YouTube" Click="GoLiveYouTube" Background="{StaticResource AccentBrush}" Foreground="{StaticResource CanvasBrush}"/><WrapPanel><Button Content="End broadcast" Click="EndYouTubeBroadcast"/><Button Content="Refresh" Click="RefreshBroadcasts"/></WrapPanel><Button Content="Upload thumbnail" Click="UploadYouTubeThumbnail"/>
          <TextBlock x:Name="YouTubeBroadcastStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
      </StackPanel></Border>
-     <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><TextBlock x:Name="LatestActivity" Foreground="{StaticResource MutedBrush}" Text="No active session." Margin="0,4,0,8"/><Expander Header="Event log"><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></Expander></StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="SESSION ACTIVITY"/><TextBlock x:Name="LatestActivity" Foreground="{StaticResource MutedBrush}" Text="No active session." Margin="0,4,0,8"/><Button Style="{StaticResource NavigationCard}" Content="Event log" Tag="3" Click="OpenMonitorPage"/></StackPanel></Border>
     </StackPanel>
-   </ScrollViewer>
+   </ScrollViewer></TabItem><TabItem Header="Stream recovery and health"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Stream recovery and health"/><StackPanel><TextBlock x:Name="RecoveryHealth" Text="Recovery telemetry: idle" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/><Button x:Name="ApplyRecoveryBitrate" Content="Apply suggested bitrate for next session" IsEnabled="False" Click="ApplySuggestedBitrate"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Network telemetry"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Network telemetry"/><StackPanel><TextBlock Style="{StaticResource Eyebrow}" Text="NETWORK MONITOR"/><TextBlock FontWeight="SemiBold" FontSize="18" Text="Route telemetry" Margin="0,0,0,8"/><TextBlock x:Name="NetworkHealth" Text="Network telemetry: idle" Foreground="{StaticResource MutedBrush}"/></StackPanel></StackPanel></ScrollViewer></TabItem>
+<TabItem Header="Event log"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Event log"/><TextBox x:Name="Events" IsReadOnly="True" Height="176" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Margin="0"/></StackPanel></ScrollViewer></TabItem></TabControl>
   </Grid>
   <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16,12">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

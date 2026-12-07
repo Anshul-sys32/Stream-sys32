@@ -23,6 +23,8 @@ public partial class MainWindow : Window
         public required TextBox RemoteIp { get; init; }
         public required FrameworkElement RemoteIpPanel { get; init; }
         public required CheckBox Enabled { get; init; }
+        public required TabItem DetailPage { get; init; }
+        public required TabItem KeyPage { get; init; }
     }
     private readonly List<DestinationRow> rows = new();
     private StreamingSession? session;
@@ -61,57 +63,79 @@ public partial class MainWindow : Window
             closingAfterStop = true; Close();
         };
     }
-    private int returnStage;
-    private int settingsParent = 5;
+    private readonly Stack<int> workflowParents = new();
     private bool monitoring;
+    private int returnStage;
+    private int routeBack = 0;
+    private bool IsRouteSetup => NetworkMode.SelectedIndex is 0 or 1 or 3;
+    private void NavigateCard(int page)
+    {
+        workflowParents.Push(Config.SelectedIndex);
+        Config.SelectedIndex=page;
+    }
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
-        if (!Config.IsEnabled || session != null) return;
-        if (monitoring) { monitoring=false; Config.Visibility=Visibility.Visible; WorkflowMonitor.Visibility=Visibility.Collapsed; }
-        if (Config.SelectedIndex < 5) returnStage=Config.SelectedIndex;
-        Config.SelectedIndex=5;
-        RefreshWorkflow();
+        if (!Config.IsEnabled || monitoring || session != null) return;
+        returnStage=Config.SelectedIndex;
+        NavigateCard(5);
     }
     private void OpenWorkflowPage(object sender, RoutedEventArgs e)
     {
         if (!Config.IsEnabled || sender is not Button b || !int.TryParse(b.Tag?.ToString(),out int index)) return;
-        if (Config.SelectedIndex < 5) returnStage=Config.SelectedIndex;
-        settingsParent=Config.SelectedIndex==6?6:5;
-        Config.SelectedIndex=index;
+        NavigateCard(index);
+    }
+    private void OpenMonitorPage(object sender,RoutedEventArgs e)
+    {
+        if(monitoring && sender is Button b && int.TryParse(b.Tag?.ToString(),out int index))
+        {
+            WorkflowMonitor.SelectedIndex=index;
+            RefreshWorkflow();
+        }
     }
     private void WorkflowBackClick(object sender, RoutedEventArgs e)
     {
-        if (monitoring) { if (session!=null || !Config.IsEnabled) return; monitoring=false; WorkflowMonitor.Visibility=Visibility.Collapsed; Config.Visibility=Visibility.Visible; Config.SelectedIndex=4; RefreshWorkflow(); return; }
+        if (monitoring)
+        {
+            if(WorkflowMonitor.SelectedIndex!=0) { WorkflowMonitor.SelectedIndex=0; RefreshWorkflow(); return; }
+            if(session!=null || !Config.IsEnabled) return;
+            monitoring=false; WorkflowMonitor.Visibility=Visibility.Collapsed; Config.Visibility=Visibility.Visible; Config.SelectedIndex=4; RefreshWorkflow(); return;
+        }
         if (!Config.IsEnabled) return;
         int page=Config.SelectedIndex;
-        Config.SelectedIndex=page switch { 5=>returnStage, 7 or 12=>6, >5=>settingsParent, >0=>page-1, _=>0 };
-        if(Config.SelectedIndex==6) settingsParent=5;
+        if(workflowParents.Count>0) { Config.SelectedIndex=workflowParents.Pop(); RefreshWorkflow(); return; }
+        Config.SelectedIndex=page switch { 13=>0, 1=>routeBack, >1 and <5=>page-1, _=>0 };
     }
     private void WorkflowNextClick(object sender, RoutedEventArgs e)
     {
-        if (Config.IsEnabled && Config.SelectedIndex is >=0 and <4) Config.SelectedIndex++;
+        if (!Config.IsEnabled || workflowParents.Count>0) return;
+        int page=Config.SelectedIndex;
+        if(page==13) Config.SelectedIndex=1;
+        else if(page is >=1 and <4) Config.SelectedIndex++;
     }
     private void ShowWorkflowMonitor()
     {
         monitoring=true;
+        workflowParents.Clear();
         Config.Visibility=Visibility.Collapsed;
+        WorkflowMonitor.SelectedIndex=0;
         WorkflowMonitor.Visibility=Visibility.Visible;
         RefreshWorkflow();
     }
     private void RefreshWorkflow()
     {
-        if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null) return;
+        if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
         string[] stages={"Setup","Inputs","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
-        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page>=5?"SETTINGS":page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
-        WorkflowSettings.Visibility=monitoring||page>=5?Visibility.Collapsed:Visibility.Visible;
+        bool root=workflowParents.Count==0;
+        WorkflowStage.Text=monitoring?"6 / 6 · MONITORING & CONTROLS":page==13?"1 / 6 · CONNECTION SETUP":page>=5?((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant():page>=0?$"{page+1} / 6 · {stages[page].ToUpperInvariant()}":"";
+        WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
-        WorkflowBack.Visibility=(monitoring||page>0)?Visibility.Visible:Visibility.Collapsed;
-        WorkflowBack.IsEnabled=!busy && session==null;
-        WorkflowNext.Visibility=!monitoring&&page>=0&&page<4?Visibility.Visible:Visibility.Collapsed;
+        WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
+        WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
+        WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy;
-        StartButton.Visibility=!monitoring&&page==4?Visibility.Visible:Visibility.Collapsed;
+        StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
             WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nDisplay: {CaptureDisplay.SelectedItem ?? "Default"}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
@@ -138,9 +162,12 @@ public partial class MainWindow : Window
     private void SelectRouteCard(object sender, RoutedEventArgs e)
     {
         if (session is not null || sender is not RadioButton button || !int.TryParse(button.Tag?.ToString(),out int mode)) return;
-        if (mode==0 && NetworkMode.SelectedIndex==3) return;
-        NetworkMode.SelectedIndex=mode;
+        if(!Config.IsEnabled) return;
+        if (mode!=0 || NetworkMode.SelectedIndex!=3) NetworkMode.SelectedIndex=mode;
         NetworkChanged(this,null);
+        workflowParents.Clear();
+        routeBack=mode==2?0:13;
+        Config.SelectedIndex=mode==2?1:13;
     }
     private void CompatibilityChanged(object sender, RoutedEventArgs e)
     {
@@ -268,7 +295,8 @@ public partial class MainWindow : Window
         });
         var vaultPanel=new StackPanel(); vaultPanel.Children.Add(vaultActions);
         vaultPanel.Children.Add(new TextBlock { Text="Windows-only · same account name and server required · never exported.", Foreground=(System.Windows.Media.Brush)FindResource("MutedBrush") });
-        panel.Children.Add(new Expander { Header="Saved stream key", Content=vaultPanel });
+        var vaultButton=new Button { Content="Saved stream key", Style=(Style)FindResource("NavigationCard") };
+        panel.Children.Add(vaultButton);
         panel.Children.Add(new TextBlock { Text="Feed layout", Margin=new Thickness(0,10,0,0) });
         var format = new ComboBox { ItemsSource=new[] {"Horizontal · 16:9","Vertical · 9:16"}, SelectedIndex=0 };
         panel.Children.Add(format);
@@ -284,11 +312,19 @@ public partial class MainWindow : Window
             panel.Children.RemoveAt(1);
             details.Children.Add(child);
         }
-        var summary=new TextBlock {FontWeight=FontWeights.SemiBold};
-        summary.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
-        panel.Children.Add(new Expander {Header=summary,Content=details,IsExpanded=server.Length==0});
-        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); RefreshPlatformAccounts(); };
+        var summary=new Button { Style=(Style)FindResource("NavigationCard") };
+        summary.SetBinding(ContentControl.ContentProperty,new System.Windows.Data.Binding("Text"){Source=label});
+        panel.Children.Add(summary);
+        // Dynamic destination pages are kept alive to preserve edit state and secrets.
+        var detailPage=new TabItem { Header="Destination details" };
+        var detailScroll=new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Auto, Content=details };
+        detailPage.Content=detailScroll;
+        var keyPage=new TabItem { Header="Saved stream key", Content=new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Auto, Content=vaultPanel } };
+        Config.Items.Add(detailPage); Config.Items.Add(keyPage);
+        summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
+        vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
+        var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage };
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; RefreshPlatformAccounts(); };
         rows.Add(row);
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -319,6 +355,7 @@ public partial class MainWindow : Window
             for(int i=0;i<Encoder.Items.Count;i++) if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
             Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
+            foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; }
             rows.Clear(); Destinations.Children.Clear();
             foreach(var output in profile.Outputs)
             {
@@ -459,7 +496,9 @@ public partial class MainWindow : Window
                 if (!await VerifyPhonePairingAsync(requireCellular:true))
                 {
                     MessageBox.Show(this,PairingSummary.Text,"Phone relay preflight",MessageBoxButton.OK,MessageBoxImage.Warning);
-                    Config.SelectedIndex=0;
+                    workflowParents.Clear();
+                    routeBack=13;
+                    Config.SelectedIndex=13;
                     return;
                 }
             }
