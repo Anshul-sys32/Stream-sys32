@@ -256,6 +256,7 @@
         <StackPanel Grid.Column="2"><TextBlock Text="Frames per second"/><ComboBox x:Name="Fps" SelectedIndex="1"><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/></ComboBox></StackPanel>
        </Grid>
        <TextBlock Foreground="{StaticResource MutedBrush}" Text="Output layout is set per destination. Current capture uses 1080p horizontal or 1080 × 1920 vertical."/>
+       <Expander Header="Experimental adaptive bitrate"><StackPanel><CheckBox x:Name="AdaptiveRestartEnabled" Content="Allow controlled bitrate restarts" IsChecked="False"/><TextBlock Foreground="{StaticResource MutedBrush}" Text="Phone fanout only. Sustained congestion across all destinations may briefly restart capture at a lower bitrate; quality can rise slowly after recovery. Disabled for recording, break screens and camera sessions. No silent encoder or network fallback." TextWrapping="Wrap"/></StackPanel></Expander>
       </StackPanel></Border>
       <Expander Header="Capture engine and diagnostics"><StackPanel><TextBlock Foreground="{StaticResource MutedBrush}" Text="Stream-sys32 uses the FFmpeg engine. Choose a trusted executable or use the installed engine on PATH."/><TextBox x:Name="Ffmpeg" Text="ffmpeg"/><Button Content="Test capture engine" Click="TestCaptureEngine" HorizontalAlignment="Left"/><TextBlock x:Name="EngineStatus" Foreground="{StaticResource MutedBrush}"/></StackPanel></Expander>
      </StackPanel></ScrollViewer></TabItem>
