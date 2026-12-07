@@ -26,7 +26,7 @@ public static class ProfileCodec
     {
         ArgumentNullException.ThrowIfNull(profile);
         if(profile.Version!=1 || profile.Capture is not ("obs" or "desktop") ||
-            profile.Encoder is not ("h264_nvenc" or "h264_amf" or "h264_qsv" or "libx264") ||
+            profile.Encoder is not ("auto" or "h264_nvenc" or "h264_amf" or "h264_qsv" or "libx264") ||
             profile.BitrateKbps is <500 or >25000 || profile.Fps is not (30 or 60) ||
             profile.AudioDevice is null || profile.AudioDevice.Length>256 || profile.Outputs is null || profile.Outputs.Count>16)
             throw new ArgumentException("Unsupported profile configuration.");

@@ -27,19 +27,7 @@ public partial class MainWindow
         if(session==null&&!captureProbeBusy&&!pairingBusy&&youtubeOperation==null)LoadCaptureDisplays();
     }
 
-    private string EnginePath()
-    {
-        var configured=Ffmpeg.Text.Trim();
-        if(configured.Length==0) configured="ffmpeg";
-        if(configured=="ffmpeg" || configured=="ffmpeg.exe")
-        {
-            var bundled=Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe");
-            if(File.Exists(bundled)) return bundled;
-            var nested=Path.Combine(AppContext.BaseDirectory,"ffmpeg","bin","ffmpeg.exe");
-            if(File.Exists(nested)) return nested;
-        }
-        return configured;
-    }
+    private string EnginePath()=>resolvedEngine??EngineCandidates().FirstOrDefault()??"ffmpeg";
 
     private static async Task<(int Code,string Output)> ProbeEngine(string executable,IEnumerable<string> args,CancellationToken ct)
     {
@@ -53,30 +41,56 @@ public partial class MainWindow
         return (process.ExitCode,(await stdout)+(await stderr));
     }
 
-    private async Task<bool> CheckEncoderAsync()
+    private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false)
     {
-        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        try
+        ResetEngineSelection();
+        var binaries=EngineCandidates();
+        if(binaries.Length==0){EngineStatus.Text="No trusted FFmpeg found. Install FFmpeg or a compatibility engine in this page.";return false;}
+        var engines=new List<(string Path,string Version,bool VideoControl,bool AudioControl)>();
+        var failures=new List<string>();
+        foreach(var binary in binaries)
         {
-            var version=await ProbeEngine(EnginePath(),new[]{"-version"},timeout.Token);
-            if(version.Code!=0 || !version.Output.Contains("ffmpeg version",StringComparison.OrdinalIgnoreCase)) throw new IOException();
-            var encoder=ComboText(Encoder);
-            // Actually encode one synthetic frame, not merely enumerate compiled encoders.
-            var test=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i","color=c=black:s=320x240:r=30","-frames:v","1","-c:v",encoder,"-pix_fmt",CaptureEncoding.PixelFormat(encoder),"-f","null","-"},timeout.Token);
-            if(test.Code!=0)
+            try
             {
-                var reason=test.Output.Split('\n').Select(line=>CaptureDiagnostics.RedactDetail(line,new[]{EnginePath()})).Where(line=>line.Length>0).Distinct().Take(4);
-                EngineStatus.Text="Engine found, but "+encoder+" could not encode. "+string.Join(" ",reason)+" Choose a supported encoder or explicit CPU x264.";
-                return false;
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var version=await ProbeEngine(binary,new[]{"-version"},timeout.Token);
+                var banner=version.Output.Split('\n').FirstOrDefault(line=>line.StartsWith("ffmpeg version ",StringComparison.Ordinal));
+                if(version.Code!=0||banner==null)continue;
+                var name=string.Join(" ",banner.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(3));
+                var filters=await ProbeEngine(binary,new[]{"-hide_banner","-filters"},timeout.Token);
+                if(filters.Code!=0)continue;
+                bool video=Regex.IsMatch(filters.Output,@"\bzmq\s+V->V"),audio=Regex.IsMatch(filters.Output,@"\bazmq\s+A->A");
+                if(videoControl&&!video||audioControl&&!audio){failures.Add(name+": required live control filter missing.");continue;}
+                engines.Add((binary,name,video,audio));
             }
-            EngineStatus.Text="Engine available · "+encoder+" test encode passed.";
-            return true;
+            catch{}
         }
-        catch
+        string preference=ComboText(Encoder);
+        foreach(var encoder in EncoderCompatibility.Candidates(preference))
+        foreach(var engine in engines)
         {
-            EngineStatus.Text="FFmpeg engine not available or timed out. Install a trusted Windows FFmpeg build or set its executable path.";
-            return false;
+            try
+            {
+                SessionStatus.Text="Checking "+encoder+" compatibility…";
+                EngineStatus.Text="Testing "+encoder+" with "+engine.Version+"…";
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var test=await ProbeEngine(engine.Path,new[]{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i","color=c=black:s=320x240:r=30","-frames:v","1","-c:v",encoder,"-pix_fmt",CaptureEncoding.PixelFormat(encoder),"-f","null","-"},timeout.Token);
+                if(test.Code!=0)
+                {
+                    var reason=test.Output.Split('\n').Select(line=>CaptureDiagnostics.RedactDetail(line,new[]{engine.Path})).FirstOrDefault(line=>line.Length>0)??"encode test failed";
+                    failures.Add(encoder+" / "+engine.Version+": "+(EncoderCompatibility.RequiresOlderNvenc(test.Output)?"driver NVENC API incompatible":reason));continue;
+                }
+                resolvedEngine=engine.Path;resolvedEncoder=encoder;
+                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate);
+                if(error!=null){failures.Add(encoder+" / "+engine.Version+": "+error.Split('\n')[0]);ResetEngineSelection();continue;}
+                EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed.";
+                return true;
+            }
+            catch{failures.Add(encoder+" / "+engine.Version+": test failed or timed out.");ResetEngineSelection();}
         }
+        ResetEngineSelection();
+        EngineStatus.Text="No compatible engine for the selected encoder and output. Install a compatibility build or choose Automatic.\n"+string.Join("\n",failures.Take(8));
+        return false;
     }
 
     private async Task<string?> VerifyCaptureInputs(string audio,string mic,DisplayCapture? display,bool selectedApps,int fps)
@@ -123,8 +137,8 @@ public partial class MainWindow
             if(vertical)formats.Add((1080,1920));
             for(int i=0;i<formats.Count;i++)
             {
-                args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ComboText(Encoder)),"-t","0.5"});
-                args.AddRange(CaptureEncoding.Output(ComboText(Encoder),fps,bitrate));
+                args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ActualEncoder()),"-t","0.5"});
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,bitrate));
                 args.Add(Path.Combine(directory,$"probe{i}.flv"));
             }
             var result=await ProbeEngine(EnginePath(),args,timeout.Token);
@@ -140,8 +154,8 @@ public partial class MainWindow
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         EngineStatus.Text="Testing capture engine…";
-        try { await CheckEncoderAsync(); }
-        finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }
+        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0); }
+        finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; SessionStatus.Text="Idle"; }
     }
 
     private async void DetectAudioDevices(object sender,RoutedEventArgs e)
