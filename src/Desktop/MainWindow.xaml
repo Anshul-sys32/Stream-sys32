@@ -261,11 +261,11 @@
          <Button local:StudioIcon.Data="M12,4 V20 M4,12 H20" Content="Prepare &amp; include broadcast" Click="PrepareYouTubeBroadcast" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Left"/>
          <TextBlock x:Name="YouTubePrepareStatus" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
        </StackPanel></Border>
-       <Expander Header="Existing streams and manual broadcast setup" IsExpanded="False">        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
+       <Expander Header="Existing streams and manual broadcast setup" IsExpanded="False"><StackPanel>        <TextBlock Text="Existing YouTube stream" Margin="0,8,0,0"/>
         <ComboBox x:Name="YouTubeStreams" DisplayMemberPath="Title" SelectionChanged="YouTubeSelectionChanged"/>
         <TextBlock x:Name="YouTubeStreamStatus" Foreground="{DynamicResource MutedBrush}"/>
         <WrapPanel><Button local:StudioIcon.Data="M12,4 V20 M4,12 H20" x:Name="YouTubeUseStream" Content="Add selected stream" Click="UseYouTubeStream" IsEnabled="False"/><Button local:StudioIcon.Data="M20,10 A8,8 0 0 0 5,7 L3,10 M3,4 V10 H9 M4,14 A8,8 0 0 0 19,17 L21,14 M21,20 V14 H15" x:Name="YouTubeRefresh" Content="Refresh streams" Click="RefreshYouTubeStreams"/></WrapPanel>
-<Button Content="Create broadcast using selected existing stream" Click="CreateYouTubeBroadcast"/></Expander>
+<Button Content="Create broadcast using selected existing stream" Click="CreateYouTubeBroadcast"/></StackPanel></Expander>
        <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0" Text="Prepare separate horizontal or vertical broadcasts as needed. Linked dual-format broadcasting on a single event is not configured by this app."/>
        </StackPanel></StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Make the stream yours"/><TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,18" Text="Use the default layout or customise your scene. Changes apply to the next stream."/><Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Path Data="M3,3 H21 V21 H3 Z M3,9 H21 M10,9 V21" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False"/><TextBlock FontSize="17" FontWeight="SemiBold" Text="Stream layout"/></StackPanel>
