@@ -29,9 +29,25 @@ public partial class MainWindow
         liveTimer.Tick+=(_,_)=>RefreshLivePreview();
         liveTimer.Start();
     }
+    private bool microphoneBusy;
+    private async void ToggleMicrophone(object sender,RoutedEventArgs e)=>await ToggleMicrophoneAsync();
+    private async Task ToggleMicrophoneAsync()
+    {
+        var active=session;if(active?.CanToggleMicrophone!=true||microphoneBusy)return;
+        microphoneBusy=true;RefreshLivePreview();
+        try{await active.SetMicrophoneMutedAsync(!active.MicrophoneMuted);}
+        finally{microphoneBusy=false;RefreshLivePreview();}
+    }
     private void RefreshLivePreview()
     {
         var active=session;
+        bool micAvailable=active?.CanToggleMicrophone==true;
+        MicrophoneToggle.IsEnabled=micAvailable&&!microphoneBusy;
+        bool muted=active?.MicrophoneMuted==true;
+        MicrophoneToggle.Content=micAvailable?(microphoneBusy?"Changing microphone…":muted?"Unmute microphone":"Mute microphone"):"Microphone unavailable";
+        StudioIcon.SetData(MicrophoneToggle,Geometry.Parse(muted?"M3,3 L21,21 M9,9 V12 A3,3 0 0 0 15,12 M9,4 A3,3 0 0 1 15,4 V8 M5,10 V12 A7,7 0 0 0 19,12 M12,19 V22 M8,22 H16":"M9,4 A3,3 0 0 1 15,4 V12 A3,3 0 0 1 9,12 Z M5,10 V12 A7,7 0 0 0 19,12 V10 M12,19 V22 M8,22 H16"));
+        MicrophoneLiveStatus.Text=micAvailable?(microphoneBusy?"Waiting for audio engine confirmation…":(muted?"MIC MUTED":"MIC LIVE")+" · "+ShortcutText(microphoneShortcut)):"Select a separate microphone in Inputs to enable live mute.";
+        MicrophoneLiveStatus.SetResourceReference(TextBlock.ForegroundProperty,micAvailable?(muted?"WarningBrush":"SuccessBrush"):"MutedBrush");
         YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.RecommendedKbps;

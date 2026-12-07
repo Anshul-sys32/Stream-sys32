@@ -1,0 +1,3 @@
+# Microphone controls
+
+Select an independent microphone in Inputs. Existing audio selection remains game/system audio; a mixed hardware/virtual device containing mic audio cannot be independently muted. Default starts muted. Live monitor and Ctrl+Alt+M toggle the microphone filter before mixing and encoding, for both layouts and recordings. Settings → Keyboard shortcuts can change or clear the binding. A confirmed FFmpeg response is required; failure stops capture. Already encoded/queued audio is unaffected. Requires FFmpeg azmq. Adaptive restarts are disabled with the independent microphone to avoid resetting its state. Selected-app audio isolation remains unimplemented.

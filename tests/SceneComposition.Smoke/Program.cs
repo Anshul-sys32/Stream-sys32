@@ -71,6 +71,20 @@ try
     for(int y=704;y<966;y+=13)for(int x=1204;x<1676;x+=13)
         Check(Pixel(masked,1920,x,y)==Pixel(normal,1920,x,y),"Privacy mask altered independent camera layer.");
     Console.WriteLine("App privacy and camera layer independence passed.");
+    // Real FFmpeg graph: mute the mic tone while preserving the separate input.
+    async Task<double> MicRms(bool muted,bool other,int feeds)
+    {
+        var file=Path.Combine(dir,$"mic-{muted}-{other}-{feeds}.pcm");
+        var graph=MicrophoneMix.Build(2,0,muted,other,feeds);
+        var args=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","color=black:s=16x16:r=5","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-f","lavfi","-i","sine=frequency=880:sample_rate=48000","-filter_complex",graph,"-map","[aout0]","-t","0.25","-f","s16le",file};
+        if(feeds==2)args.AddRange(new[]{"-map","[aout1]","-t","0.25","-f","null","-"});
+        await Run(args.ToArray());
+        var pcm=File.ReadAllBytes(file);double sum=0;for(int n=0;n<pcm.Length;n+=2){double sample=BitConverter.ToInt16(pcm,n);sum+=sample*sample;}
+        return Math.Sqrt(sum/(pcm.Length/2));
+    }
+    Check(await MicRms(true,false,1)==0,"Muted microphone leaked audio.");
+    Check(await MicRms(false,false,1)>100,"Enabled microphone is silent.");
+    Check(await MicRms(true,true,2)>100,"Muting microphone removed independent audio.");
     var hidden=h with {Layers=h.Layers.Select((l,i)=>l with {Visible=false}).ToArray()};
     string hiddenGraph=SceneComposition.Build(new[]{new LayoutFeed(hidden,new Dictionary<int,int>())});
     string hiddenOutput=Path.Combine(dir,"hidden.rgb");

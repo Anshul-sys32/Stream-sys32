@@ -10,16 +10,17 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private const int StopHotkeyId=0x5353, BreakHotkeyId=0x5354, CameraHotkeyId=0x5355;
+    private const int StopHotkeyId=0x5353, BreakHotkeyId=0x5354, CameraHotkeyId=0x5355, MicrophoneHotkeyId=0x5356;
     private const uint NoRepeat=0x4000;
     private HwndSource? hotkeySource;
     private readonly HashSet<int> registeredHotkeys=new();
     public sealed record Shortcut(uint Modifiers,int VirtualKey);
-    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera);
+    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera,Shortcut? Microphone=null,bool HasMicrophoneSetting=false);
     private static readonly Shortcut Emergency=new(7,0x7A);
     private static readonly Shortcut DefaultBreak=new(3,0x78);
     private static readonly Shortcut DefaultCamera=new(3,0x79);
-    private Shortcut? breakShortcut=DefaultBreak,cameraShortcut=DefaultCamera;
+    private static readonly Shortcut DefaultMicrophone=new(3,0x4D);
+    private Shortcut? breakShortcut=DefaultBreak,cameraShortcut=DefaultCamera,microphoneShortcut=DefaultMicrophone;
     private static string ShortcutPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","shortcuts.json");
 
     [DllImport("user32.dll", SetLastError=true)]
@@ -51,7 +52,9 @@ public partial class MainWindow
                 var saved=JsonSerializer.Deserialize<ShortcutSettings>(File.ReadAllText(ShortcutPath));
                 if(saved!=null&&ValidShortcut(saved.Break)&&ValidShortcut(saved.Camera)&&
                     saved.Break!=Emergency&&saved.Camera!=Emergency&&(saved.Break==null||saved.Break!=saved.Camera))
-                {breakShortcut=saved.Break;cameraShortcut=saved.Camera;}
+                {breakShortcut=saved.Break;cameraShortcut=saved.Camera;
+                 var mic=saved.HasMicrophoneSetting?saved.Microphone:DefaultMicrophone;
+                 microphoneShortcut=ValidShortcut(mic)&&mic!=Emergency&&(mic==null||mic!=breakShortcut&&mic!=cameraShortcut)?mic:null;}
             }
         }
         catch {ShortcutStatus.Text="Could not load shortcuts; defaults are available.";}
@@ -61,13 +64,14 @@ public partial class MainWindow
     {
         BreakBinding.Text=ShortcutText(breakShortcut);
         CameraBinding.Text=ShortcutText(cameraShortcut);
+        MicrophoneBinding.Text=ShortcutText(microphoneShortcut);
     }
     private void SaveShortcutSettings()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(ShortcutPath)!);
-            File.WriteAllText(ShortcutPath,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut)));
+            File.WriteAllText(ShortcutPath,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut,microphoneShortcut,true)));
             ShortcutStatus.Text="Saved. Shortcuts register when a session starts.";
         }
         catch {ShortcutStatus.Text="Shortcuts applied for this run, but could not be saved.";}
@@ -85,22 +89,22 @@ public partial class MainWindow
         var candidate=new Shortcut(flags,KeyInterop.VirtualKeyFromKey(key));
         if(mods.HasFlag(ModifierKeys.Windows)||!ValidShortcut(candidate))
         {ShortcutStatus.Text="Use Ctrl or Alt plus a letter, number or F1–F12 (Shift optional).";return;}
-        bool isBreak=box==BreakBinding;
-        if(candidate==Emergency||candidate==(isBreak?cameraShortcut:breakShortcut))
+        bool isBreak=box==BreakBinding,isMic=box==MicrophoneBinding;
+        if(candidate==Emergency||(!isBreak&&candidate==breakShortcut)||(box!=CameraBinding&&candidate==cameraShortcut)||(!isMic&&candidate==microphoneShortcut))
         {ShortcutStatus.Text="That shortcut is already assigned. Choose another combination.";return;}
-        if(isBreak)breakShortcut=candidate;else cameraShortcut=candidate;
+        if(isBreak)breakShortcut=candidate;else if(isMic)microphoneShortcut=candidate;else cameraShortcut=candidate;
         SaveShortcutSettings();
     }
     private void ClearSceneShortcut(object sender,RoutedEventArgs e)
     {
         if(session!=null||sender is not Button button)return;
-        if(button.Tag?.ToString()=="break")breakShortcut=null;else cameraShortcut=null;
+        if(button.Tag?.ToString()=="break")breakShortcut=null;else if(button.Tag?.ToString()=="mic")microphoneShortcut=null;else cameraShortcut=null;
         SaveShortcutSettings();
     }
     private void ResetSceneShortcuts(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;SaveShortcutSettings();
+        breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;SaveShortcutSettings();
     }
     private void RegisterSessionHotkey()
     {
@@ -118,6 +122,7 @@ public partial class MainWindow
         if(StopHotkeyEnabled.IsChecked==true)Register(StopHotkeyId,Emergency,"Emergency stop");
         if(session?.CanSwitchScene==true)Register(BreakHotkeyId,breakShortcut,"Break screen toggle");
         if(session?.CanSwitchCamera==true)Register(CameraHotkeyId,cameraShortcut,"Full-screen camera toggle");
+        if(MicrophoneDevice.Text.Trim().Length>0)Register(MicrophoneHotkeyId,microphoneShortcut,"Microphone mute toggle");
     }
     private void ReleaseSessionHotkey()
     {
@@ -138,6 +143,7 @@ public partial class MainWindow
             case StopHotkeyId:SessionStatus.Text="Stopping…";RequestCaptureStop();break;
             case BreakHotkeyId:_=SwitchSceneAsync(false);break;
             case CameraHotkeyId:_=SwitchSceneAsync(true);break;
+            case MicrophoneHotkeyId:_=ToggleMicrophoneAsync();break;
         }
         return IntPtr.Zero;
     }

@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
+        MicrophoneChoices.ItemsSource=new[]{"No microphone"};MicrophoneChoices.SelectedIndex=0;
         LoadAdapters();
         RefreshDestinationEmpty();
         NetworkChanged(this, null);
@@ -151,7 +152,7 @@ public partial class MainWindow : Window
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nMicrophone / audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()}\nGame / system audio: {(AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -609,8 +610,17 @@ public partial class MainWindow : Window
                     Log("Layout camera layer omitted: optional camera is not enabled or available.");
             }
             pendingBreakImage=PrepareBreakImage();
-            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps);
-            bool autoAdapt=managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
+            var mic=MicrophoneDevice.Text.Trim();
+            if(mic.Length>256||mic.Any(char.IsControl))throw new ArgumentException("Invalid microphone device.");
+            if(mic.Length>0&&string.Equals(mic,AudioDevice.Text.Trim(),StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Choose distinct game/system audio and microphone inputs. The same device cannot be captured twice.");
+            if(mic.Length>0)
+            {
+                using var micTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
+                if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Microphone toggling requires an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
+            }
+            var capture = new CaptureConfig(EnginePath(),ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:StartMicMuted.IsChecked==true);
+            bool autoAdapt=mic.Length==0&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;

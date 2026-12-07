@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -73,6 +73,32 @@ internal sealed class StreamingSession
             Volatile.Write(ref recommended,quality.Observe(reports.Length==targets.Count?reports:Array.Empty<RelayMetrics>()));
         }
     }
+    private volatile int microphonePort;
+    private int microphoneMuted;
+    private readonly SemaphoreSlim microphoneGate=new(1,1);
+    public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&microphonePort!=0&&!Completion.IsCompleted;
+    public bool MicrophoneMuted=>Volatile.Read(ref microphoneMuted)!=0;
+    public async Task<bool> SetMicrophoneMutedAsync(bool muted)
+    {
+        if(!CanToggleMicrophone||!await microphoneGate.WaitAsync(0))return false;
+        try
+        {
+            var port=microphonePort;
+            bool ok=await Task.Run(()=>{
+                using var socket=new RequestSocket();
+                socket.Options.Linger=TimeSpan.Zero;
+                socket.Connect($"tcp://127.0.0.1:{port}");
+                return socket.TrySendFrame(TimeSpan.FromSeconds(2),$"volume@microphone volume {(muted?0:1)}")&&
+                       socket.TryReceiveFrameString(TimeSpan.FromSeconds(2),out var reply)&&reply.StartsWith("0 ",StringComparison.Ordinal);
+            });
+            if(!ok){status("Microphone state could not be confirmed; stopping capture for privacy.");Stop();return false;}
+            Volatile.Write(ref microphoneMuted,muted?1:0);
+            status(muted?"Microphone muted.":"Microphone enabled.");
+            return true;
+        }
+        catch{status("Microphone control failed; stopping capture for privacy.");Stop();return false;}
+        finally{microphoneGate.Release();}
+    }
     private volatile int breakPort;
     private volatile int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
@@ -111,6 +137,7 @@ internal sealed class StreamingSession
     {
         this.config = config; this.route = route; this.targets = targets; this.status = status;
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
+        microphoneMuted=config.MicrophoneStartsMuted?1:0;
         Preview=new StreamPreview(config.Ffmpeg);
         Completion = Task.Run(RunAsync);
     }
@@ -194,6 +221,16 @@ internal sealed class StreamingSession
                 args.AddRange(new[] {"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"});
             else
                 args.AddRange(new[] {"-thread_queue_size","128","-f","dshow","-i","audio="+config.AudioDevice});
+            bool microphoneGraph=config.MicrophoneDevice!=null;
+            int nextInput=2;
+            string audioGraph="";
+            if(microphoneGraph)
+            {
+                using var reservation=new TcpListener(IPAddress.Loopback,0);
+                reservation.Start();microphonePort=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
+                args.AddRange(new[]{"-thread_queue_size","32","-f","dshow","-i","audio="+config.MicrophoneDevice});
+                audioGraph=MicrophoneMix.Build(nextInput++,microphonePort,MicrophoneMuted,!string.IsNullOrWhiteSpace(config.AudioDevice),feeds.Count);
+            }
             bool sceneGraph=config.Layouts!=null||config.BreakImage!=null||config.CameraDevice!=null;
             if(sceneGraph)
             {
@@ -205,7 +242,7 @@ internal sealed class StreamingSession
                     reservation.Stop();
                     breakFeeds=feeds.Count;
                 }
-                int nextInput=2, cameraInput=-1, breakInput=-1;
+                int cameraInput=-1, breakInput=-1;
                 if(config.CameraDevice!=null)
                 {
                     cameraInput=nextInput++;
@@ -261,13 +298,15 @@ internal sealed class StreamingSession
                     }
                     compositions.Add(new LayoutFeed(scene,media));
                 }
-                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null)});
+                string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null);
+                args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+(microphoneGraph?";"+audioGraph:"")});
             }
+            else if(microphoneGraph)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
             for(int i=0;i<feeds.Count;i++)
             {
                 var feed=feeds[i];
                 int w = feed.Vertical ? 1080 : 1920, h = feed.Vertical ? 1920 : 1080;
-                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map","1:a:0"});
+                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[out{i}]","-map",microphoneGraph?$"[aout{i}]":"1:a:0"});
                 if(!sceneGraph)args.AddRange(new[]{"-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"});
                 args.AddRange(new[] {
                     "-c:v",config.Encoder,"-pix_fmt","yuv420p","-r",config.Fps.ToString(),"-g",(config.Fps*2).ToString(),

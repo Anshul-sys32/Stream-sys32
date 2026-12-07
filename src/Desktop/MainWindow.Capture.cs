@@ -118,6 +118,9 @@ public partial class MainWindow
                 list.AddRange(devices);
                 AudioChoices.ItemsSource=list;
                 AudioChoices.SelectedIndex=previous.Length==0?0:list.IndexOf(previous);
+                var mic=MicrophoneDevice.Text;
+                var micList=new List<string>{"No microphone"};micList.AddRange(devices);
+                MicrophoneChoices.ItemsSource=micList;MicrophoneChoices.SelectedIndex=mic.Length==0?0:micList.IndexOf(mic);
             }
             finally { updatingAudioChoices=false; }
             AudioDetectionStatus.Text=devices.Count==0?"No compatible audio devices detected. Check FFmpeg and Windows microphone permissions, or enter an exact name manually.":$"{devices.Count} audio input(s) found. Select one.";
@@ -126,6 +129,16 @@ public partial class MainWindow
         finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }
     }
 
+    private void MicrophoneChoiceChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(updatingAudioChoices||MicrophoneDevice==null||MicrophoneChoices.SelectedIndex<0)return;
+        MicrophoneDevice.Text=MicrophoneChoices.SelectedIndex==0?"":MicrophoneChoices.SelectedItem as string??"";
+    }
+    private void MicrophoneDeviceChanged(object sender,TextChangedEventArgs e)
+    {
+        if(MicrophoneSetupStatus==null)return;
+        MicrophoneSetupStatus.Text=MicrophoneDevice.Text.Length==0?"No separate microphone selected.":"Selected microphone · "+MicrophoneDevice.Text;
+    }
     private void AudioChoiceChanged(object sender,SelectionChangedEventArgs e)
     {
         if(updatingAudioChoices||AudioDevice==null||AudioChoices.SelectedIndex<0) return;
