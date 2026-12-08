@@ -1,0 +1,160 @@
+using System.IO;
+using System.IO.Compression;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace StreamSys32.Desktop;
+
+internal sealed record NativeEngineInstall(string Version,string Hash,string Dll);
+internal static class NativeEngineExtension
+{
+    private const string DllName="SYS32.NativeEngine.dll", ManifestName="manifest.json";
+    private const int MaxDll=24*1024*1024;
+    private static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","extensions","native-engine");
+    private static string Active=>Path.Combine(Root,"active");
+    private static bool Hex(string s)=>s.Length==64&&s.All(Uri.IsHexDigit);
+    private static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static (string Version,string Hash) Manifest(byte[] bytes)
+    {
+        using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=4});
+        var m=doc.RootElement;
+        if(m.ValueKind!=JsonValueKind.Object||m.EnumerateObject().Count()!=6||m.GetProperty("id").GetString()!="sys32.native-engine"||
+            m.GetProperty("abi").GetInt32()!=1||m.GetProperty("architecture").GetString()!="win-x64"||m.GetProperty("dll").GetString()!=DllName)
+            throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
+        var version=m.GetProperty("version").GetString()??"";
+        var hash=m.GetProperty("sha256").GetString()??"";
+        if(!Version.TryParse(version,out var v)||v.Major!=0||v.Minor!=1||v.Build!=0||v.Revision!=-1||version!="0.1.0"||!Hex(hash))
+            throw new InvalidDataException("Unsupported native engine version or hash.");
+        return(version,hash.ToLowerInvariant());
+    }
+    private static byte[] Read(ZipArchiveEntry e,int limit)
+    {
+        if(e.Length<=0||e.Length>limit)throw new InvalidDataException("Extension entry exceeds size limit.");
+        using var stream=e.Open();
+        var data=new byte[checked((int)e.Length)];stream.ReadExactly(data);
+        if(stream.ReadByte()!=-1)throw new InvalidDataException("Extension entry size mismatch.");
+        return data;
+    }
+    private static void CheckDll(byte[] bytes,string hash)
+    {
+        if(!string.Equals(Hash(bytes),hash,StringComparison.Ordinal))throw new InvalidDataException("DLL checksum mismatch.");
+        using var pe=new PEReader(new MemoryStream(bytes,false));
+        if(pe.PEHeaders.CoffHeader.Machine!=Machine.Amd64||
+            (pe.PEHeaders.CoffHeader.Characteristics&Characteristics.Dll)==0||pe.PEHeaders.PEHeader?.Magic!=PEMagic.PE32Plus)
+            throw new InvalidDataException("Expected a native Windows x64 DLL.");
+    }
+    internal static NativeEngineInstall Install(string zip)
+    {
+        if(!Environment.Is64BitProcess)throw new PlatformNotSupportedException("Native engine requires Windows x64.");
+        using var input=new FileStream(zip,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(input.Length<=0||input.Length>32*1024*1024)throw new InvalidDataException("Extension ZIP is too large.");
+        using var archive=new ZipArchive(input,ZipArchiveMode.Read);
+        // Extract only known root files, never arbitrary ZIP paths.
+        var entries=archive.Entries.ToArray();
+        if(entries.Length is <2 or >3||entries.Select(e=>e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length||
+            entries.Any(e=>e.FullName is not (DllName or ManifestName or "THIRD_PARTY_NOTICES.md")))
+            throw new InvalidDataException("Unexpected extension ZIP entries.");
+        var manifest=Read(archive.GetEntry(ManifestName)??throw new InvalidDataException("Manifest missing."),8192);
+        var info=Manifest(manifest);
+        var bytes=Read(archive.GetEntry(DllName)??throw new InvalidDataException("DLL missing."),MaxDll);
+        CheckDll(bytes,info.Hash);
+        var notice=archive.GetEntry("THIRD_PARTY_NOTICES.md") is {} n?Read(n,65536):null;
+        Directory.CreateDirectory(Root);
+        var folder=Path.Combine(Root,info.Hash);
+        var temp=Path.Combine(Root,"staging-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        string pointer=Path.Combine(Root,"active-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllBytes(Path.Combine(temp,DllName),bytes);
+            File.WriteAllBytes(Path.Combine(temp,ManifestName),manifest);
+            if(notice!=null)File.WriteAllBytes(Path.Combine(temp,"THIRD_PARTY_NOTICES.md"),notice);
+            if(!Directory.Exists(folder))Directory.Move(temp,folder);
+            else CheckDll(ReadDll(Path.Combine(folder,DllName)),info.Hash);
+            File.WriteAllText(pointer,info.Hash);
+            File.Move(pointer,Active,true);
+            return new(info.Version,info.Hash,Path.Combine(folder,DllName));
+        }
+        finally {try{if(Directory.Exists(temp))Directory.Delete(temp,true);}catch{} try{File.Delete(pointer);}catch{}}
+    }
+    private static byte[] ReadDll(string path)
+    {
+        using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(stream.Length<=0||stream.Length>MaxDll)throw new InvalidDataException("Invalid installed DLL size.");
+        var bytes=new byte[checked((int)stream.Length)];stream.ReadExactly(bytes);return bytes;
+    }
+    internal static NativeEngineInstall? Installed()
+    {
+        if(!File.Exists(Active))return null;
+        if(new FileInfo(Active).Length>128)throw new InvalidDataException("Invalid active extension.");
+        var hash=File.ReadAllText(Active).Trim();
+        if(!Hex(hash))throw new InvalidDataException("Invalid active extension.");
+        hash=hash.ToLowerInvariant();
+        var folder=Path.Combine(Root,hash);
+        var manifest=Path.Combine(folder,ManifestName);
+        if(new FileInfo(manifest).Length>8192)throw new InvalidDataException("Invalid installed manifest.");
+        var info=Manifest(File.ReadAllBytes(manifest));
+        if(info.Hash!=hash)throw new InvalidDataException("Installed manifest checksum mismatch.");
+        var dll=Path.Combine(folder,DllName);
+        CheckDll(ReadDll(dll),hash);
+        return new(info.Version,hash,dll);
+    }
+    internal static void Remove()
+    {
+        // Deactivate atomically before attempting cleanup; no arbitrary folder deletion.
+        var current=Installed();
+        File.Delete(Active);
+        if(current!=null)try{Directory.Delete(Path.GetDirectoryName(current.Dll)!,true);}catch{}
+    }
+    internal static void Validate(NativeEngineInstall install)=>CheckDll(ReadDll(install.Dll),install.Hash);
+}
+
+internal sealed class NativeEngineModule : IDisposable
+{
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
+    private static extern IntPtr LoadLibraryExW(string file,IntPtr reserved,uint flags);
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    private static extern bool FreeLibrary(IntPtr module);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IntCall();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr OpenCall(IntPtr hwnd,int width,int height,int borderless);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadCall(IntPtr capture,[Out]byte[] bytes,int length,out int age);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void CloseCall(IntPtr capture);
+    private IntPtr module,capture;
+    private readonly IntCall probe,stage,error,borderless;
+    private readonly OpenCall open;
+    private readonly ReadCall read;
+    private readonly CloseCall close;
+    private T Export<T>(string name) where T:Delegate=>Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module,name));
+    internal NativeEngineModule(NativeEngineInstall install)
+    {
+        NativeEngineExtension.Validate(install);
+        // Only this absolute DLL and Windows system directories may resolve imports.
+        module=LoadLibraryExW(install.Dll,IntPtr.Zero,0x900);
+        if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
+        try
+        {
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=100)
+                throw new InvalidDataException("Native extension ABI/version mismatch.");
+            probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
+            borderless=Export<IntCall>("ss32_gpu_request_borderless");
+            open=Export<OpenCall>("ss32_native_open_i420");read=Export<ReadCall>("ss32_gpu_read");close=Export<CloseCall>("ss32_gpu_close");
+        }
+        catch{FreeLibrary(module);module=IntPtr.Zero;throw;}
+    }
+    internal bool Probe()=>probe()==1;
+    internal bool Borderless()=>borderless()==1;
+    internal void Open(IntPtr hwnd,int width,int height,bool noBorder)
+    {
+        capture=open(hwnd,width,height,noBorder?1:0);
+        if(capture==IntPtr.Zero)throw new COMException("Native engine open failed at stage "+stage(),error());
+    }
+    internal int Read(byte[] bytes,out int age)=>read(capture,bytes,bytes.Length,out age);
+    internal int Error()=>error();
+    public void Dispose()
+    {
+        if(capture!=IntPtr.Zero){close(capture);capture=IntPtr.Zero;}
+        if(module!=IntPtr.Zero){FreeLibrary(module);module=IntPtr.Zero;}
+    }
+}
