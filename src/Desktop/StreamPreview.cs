@@ -8,17 +8,18 @@ namespace StreamSys32.Desktop;
 internal sealed class StreamPreview : IDisposable
 {
     private readonly string ffmpeg;
+    private readonly bool nativeOnly;
     private readonly object gate=new();
     private Channel<byte[]>? queue;
     private CancellationTokenSource? stop;
     private bool wanted,closed;
     private uint origin;
     private byte[]? image;
-    public StreamPreview(string ffmpeg)=>this.ffmpeg=ffmpeg;
+    public StreamPreview(string ffmpeg,bool nativeOnly=false){this.ffmpeg=ffmpeg;this.nativeOnly=nativeOnly;}
     public byte[]? Image=>Volatile.Read(ref image);
     public void Enable(bool value)
     {
-        lock(gate){if(closed)return;wanted=value;if(!value)Reset();}
+        lock(gate){if(closed||nativeOnly)return;wanted=value;if(!value)Reset();}
     }
     private void Reset()
     {
@@ -29,7 +30,7 @@ internal sealed class StreamPreview : IDisposable
     {
         lock(gate)
         {
-            if(!wanted||closed||packet.Type!=9)return;
+            if(nativeOnly||!wanted||closed||packet.Type!=9)return;
             if(queue==null)
             {
                 if(!packet.IsKeyframe||flv.VideoConfig==null)return;
