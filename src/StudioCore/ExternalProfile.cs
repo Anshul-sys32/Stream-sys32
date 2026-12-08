@@ -48,7 +48,7 @@ public static class ExternalProfile
     private static StreamingProfile Build(StreamingProfile current,int? bitrate,int? fps,string? encoder,List<ProfileOutput> outputs,List<string> notes)
     {
         if(bitrate is not (>=500 and <=25000)) { bitrate=current.BitrateKbps; notes.Add("Video bitrate unavailable or unsupported; current value retained."); }
-        if(fps is not (30 or 60)) { fps=current.Fps; notes.Add("Frame rate unavailable or unsupported; current value retained."); }
+        if(!fps.HasValue||!ExperimentalCapture.ValidOutputFps(fps.Value)) { fps=current.Fps; notes.Add("Frame rate unavailable or unsupported; current value retained."); }
         if(encoder is null) { encoder=current.Encoder; notes.Add("Encoder unavailable or unsupported; current value retained."); }
         if(outputs.Count==0) notes.Add("No safely recognizable ingest endpoint; existing destination rows will be retained.");
         var profile=new StreamingProfile(1,"desktop",encoder,bitrate.Value,fps.Value,current.AudioDevice,outputs);
