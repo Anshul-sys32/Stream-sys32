@@ -229,6 +229,7 @@ internal static class AppWindowCapture
         AppWindowIdentity? identity=null;
         var frame=new byte[width*height*4];
         long retryAt=0,lastDiagnostic=-10000;
+        bool firstFrameReported=false;
         void Report(string message){long now=Environment.TickCount64;if(now-lastDiagnostic<5000)return;lastDiagnostic=now;diagnostic?.Invoke(message);}
         void Clear(){lock(mailbox.Gate)mailbox.Id=null;}
         void Reset(){Clear();capture?.Dispose();capture=null;identity=null;}
@@ -261,6 +262,7 @@ internal static class AppWindowCapture
                             }
                         }
                         if(Foreground(approved)!=identity)Reset();
+                        else if(result==1&&age>=0&&age<=180&&!firstFrameReported){firstFrameReported=true;diagnostic?.Invoke("WGC first approved frame received; capture is active.");}
                     }
                     catch(Exception e){Report($"WGC frame processing failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}).");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
                 }
