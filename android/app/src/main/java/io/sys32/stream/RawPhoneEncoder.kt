@@ -129,6 +129,7 @@ internal object RawPhoneEncoder {
         val size=frameBytes(width,height)
         require(fps in 15..60 && kbps in 500..25000)
         val codec=encoder(width,height,fps,kbps)
+        PhoneEventLog.add("H.264 hardware encoder started: "+codec.name)
         val previewId=RelayPreview.open()
         try {
             output.write("OK\n".toByteArray(Charsets.US_ASCII));output.flush()
@@ -138,7 +139,7 @@ internal object RawPhoneEncoder {
             var sps: ByteArray?=null;var pps: ByteArray?=null
             var configured=false
             var encoded=0L;var frames=0;var raw=0L
-            var last=System.nanoTime()
+            var last=System.nanoTime();var lastLog=last
             fun acceptConfig(units: List<ByteArray>) {
                 var changed=false
                 for(n in units) {
@@ -205,12 +206,16 @@ internal object RawPhoneEncoder {
                     val ms=(now-last)/1_000_000
                     val report="R ${raw*8/ms} ${encoded*8/ms} ${frames*1000L/ms}\n"
                     output.write(report.toByteArray(Charsets.US_ASCII));output.flush()
+                    if(now-lastLog>=5_000_000_000L) {
+                        PhoneEventLog.add("H.264: "+frames*1000L/ms+" FPS · raw "+raw*8/ms+" kbps · encoded "+encoded*8/ms+" kbps");lastLog=now
+                    }
                     raw=0;encoded=0;frames=0;last=now
                 }
             }
         } finally {
             RelayPreview.close(previewId)
             runCatching { codec.stop() };runCatching { codec.release() }
+            PhoneEventLog.add("H.264 encoder released")
         }
     }
 }
