@@ -82,3 +82,5 @@ Official Windows releases can contain a registered OAuth client. Settings → Ac
 - See [Releasing](RELEASING.md) and GitHub Actions for official build steps.
 
 Test on physical devices: capture, audio, recording, ingest, hotspot pairing, relay restart, route loss, sustained upload, frame times, recovery and privacy. CI does not prove hardware performance or real platform compatibility. See [progress](PROGRESS.md) and [streaming guide](STREAMING_GUIDE.md).
+
+For a controlled performance test, enable the experimental GPU-first engine in Settings → Workspace & shortcuts → Experimental. Start with 720p30, one destination, NVIDIA NVENC, preview/camera/custom/break/ending scenes off. Compare the same gameplay with the option off and on; record capture FFmpeg CPU, game frame times and encoder usage (e.g. NVIDIA Task Manager Video Encode). See [GPU capture](GPU_CAPTURE.md) for limitations.

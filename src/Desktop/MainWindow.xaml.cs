@@ -638,6 +638,10 @@ public partial class MainWindow : Window
             var managedSelected=SelectedManagedYouTube();
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
+            bool experimental=ExperimentalGpuEngine.IsChecked==true;
+            int sourceLimit=int.TryParse(ComboText(ExperimentalCaptureLimit),out int limit)?limit:30;
+            bool gamePriority=experimental&&ExperimentalGamePriority.IsChecked==true;
+            if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize, selected-app source limit "+sourceLimit+" fps. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
@@ -651,7 +655,12 @@ public partial class MainWindow : Window
             bool gpuApp=approvedApps!=null&&UseGpuAppCapture.IsChecked==true;
             if(gpuApp&&!await Task.Run(GpuWindowCapture.Supported))throw new ArgumentException("GPU window capture unavailable on this Windows build or driver. Uncheck GPU window capture in Display & apps to explicitly use compatibility mode.");
             bool hasScenes=UseCustomLayout.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true;
-            var pipeline=await SelectVideoPipeline(approvedApps!=null,display,record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),hasScenes,fps,bitrate,outputHeight,gpuApp);
+            var pipeline=await SelectVideoPipeline(approvedApps!=null,display,record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),hasScenes,fps,bitrate,outputHeight,gpuApp,experimental);
+            if(experimental&&!hasScenes)
+            {
+                var gpuError=await VerifyExperimentalPipeline(pipeline,rateGroups,fps,outputHeight);
+                if(gpuError!=null)throw new ArgumentException(gpuError);
+            }
             var inputError=await VerifyCaptureInputs(audio,mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
             if(inputError!=null){Log(inputError);MessageBox.Show(this,inputError,"Capture input",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
 
@@ -719,7 +728,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp);
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority);
             bool autoAdapt=!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
@@ -730,6 +739,7 @@ public partial class MainWindow : Window
             session=active;
             ShowWorkflowMonitor();
             Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
+            if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false;endingActive=false; RenderSceneControls();
             RegisterSessionHotkey();
@@ -771,7 +781,7 @@ public partial class MainWindow : Window
                 {
                     var nextGroups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(next))));
                     SessionStatus.Text="Testing new encoder groups…";
-                    var probeError=await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups);
+                    var probeError=experimental&&!hasScenes?await VerifyExperimentalPipeline(pipeline,nextGroups,fps,outputHeight):await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups,experimental);
                     if(captureStopRequested||closingAfterStop)break;
                     if(probeError!=null){Log("Bitrate change failed preflight; session stopped. "+probeError);break;}
                     if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display)||GpuVideoPipeline.Desktop(pipeline)&&DisplayCapture.Enumerate().Count!=1)

@@ -5,6 +5,18 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+var expRates=new[]{new BitrateFeed(false,8000),new BitrateFeed(false,4500),new BitrateFeed(true,4500)};
+var expGraph=ExperimentalCapture.SharedVideoGraph(expRates,VideoPipeline.Compatible,720,"h264_nvenc");
+Check(expGraph.Contains("[0:v]split=2[src0][src1]")&&expGraph.Contains("split=2[enc0][enc1]")&&expGraph.Contains("[enc2]")&&expGraph.Split("scale=").Length==3,"Scale once per orientation.");
+Check(ExperimentalCapture.SharedVideoGraph(expRates.Take(2).ToArray(),VideoPipeline.NvencRgb,720,"h264_nvenc")=="[0:v]null,split=2[enc0][enc1]","RGB path avoids software resize and color conversion.");
+Check(!GpuVideoPipeline.HardwareFrames(VideoPipeline.NvencRgb)&&GpuVideoPipeline.Filter(VideoPipeline.NvencRgb,1280,720,"h264_nvenc")=="","RGB is host input, not zero-copy hardware frames.");
+var expOptions=CaptureEncoding.Output("h264_nvenc",30,4500,experimental:true,rgbInput:true);
+Check(expOptions.Contains("bgr0")&&expOptions.Contains("p2")&&expOptions.Contains("yuv420")&&!expOptions.Contains("nv12"),"Experimental RGB input and NVENC preset.");
+Check(!CaptureEncoding.Output("h264_nvenc",30,4500).Contains("p2"),"Default encoding unchanged.");
+bool rejectsCpu=false;try{CaptureEncoding.Output("libx264",30,4500,experimental:true);}catch(ArgumentException){rejectsCpu=true;}Check(rejectsCpu,"No CPU encoder in experimental mode.");
+Check(ExperimentalCapture.AppSourceFps(60,20)==20&&ExperimentalCapture.AppSourceFps(30,30)==30,"Explicit source FPS limit.");
+Check(ExperimentalCapture.CpuPercent(6000,1000,12)==50&&ExperimentalCapture.CpuPercent(1,0,12)==null,"CPU capacity normalization.");
+Console.WriteLine("Experimental GPU capture planning passed.");
 static double RelativeLuminance(string hex)
 {
     double Linear(int offset)

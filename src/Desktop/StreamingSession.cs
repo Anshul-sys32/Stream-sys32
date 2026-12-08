@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -33,7 +33,9 @@ internal sealed class StreamingSession
     public int GroupCountAfterRate(int index,int kbps)
         =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
-    public string VideoPipelineLabel=>config.GpuAppCapture?"Windows Graphics Capture + GPU resize":GpuVideoPipeline.Label(config.VideoPipeline);
+    public string VideoPipelineLabel=>(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
+    private double captureCpu=-1;
+    public double? CaptureCpuPercent=>Volatile.Read(ref captureCpu) is var value&&value>=0?value:null;
     private long lastVideoAt;
     public bool CaptureFresh=>!Completion.IsCompleted&&Interlocked.Read(ref lastVideoAt)>0&&Environment.TickCount64-Interlocked.Read(ref lastVideoAt)<5000;
     public bool CaptureHasFrames=>Interlocked.Read(ref lastVideoAt)>0;
@@ -301,13 +303,13 @@ internal sealed class StreamingSession
             {
                 // The approved-window source replaces input zero for every output, recording and preview.
                 var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
-                int rate=Math.Min(30,config.Fps);
+                int rate=config.ExperimentalGpu?ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit):Math.Min(30,config.Fps);
                 var port=((IPEndPoint)listener.LocalEndpoint).Port;
                 var (appW,appH)=config.GpuAppCapture?GpuVideoPipeline.Size(false,config.OutputHeight):(AppWindowCapture.Width,AppWindowCapture.Height);
                 args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
-                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH);}
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu);}
                     catch when(ct.IsCancellationRequested){}
                     catch{status("Selected-app capture failed; stopping rather than capturing the desktop.");Stop();}
                 }));
@@ -448,18 +450,19 @@ internal sealed class StreamingSession
                 string videoGraph=SceneComposition.Build(compositions,cameraInput,breakInput,breakPort,config.Layouts==null,endingInput,config.InitialBreak,config.InitialCamera,config.InitialEnding,config.OutputHeight);
                 args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",videoGraph+";"+BitrateGroups.SplitComposed(groups)+(audioMixer?";"+audioGraph:"")});
             }
+            else if(config.ExperimentalGpu)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",ExperimentalCapture.SharedVideoGraph(groups,config.VideoPipeline,config.OutputHeight,config.Encoder)+(audioMixer?";"+audioGraph:"")});
             else if(audioMixer)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",audioGraph});
             for(int i=0;i<feeds.Count;i++)
             {
                 var feed=feeds[i];
                 var (w,h)=GpuVideoPipeline.Size(feed.Vertical,config.OutputHeight);
-                args.AddRange(new[] {"-map",!sceneGraph?"0:v:0":$"[enc{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
-                if(!sceneGraph)
+                args.AddRange(new[] {"-map",!sceneGraph&&!config.ExperimentalGpu?"0:v:0":$"[enc{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
+                if(!sceneGraph&&!config.ExperimentalGpu)
                 {
                     var filter=GpuVideoPipeline.Filter(config.VideoPipeline,w,h,config.Encoder);
                     if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
                 }
-                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,feed.Kbps,GpuVideoPipeline.HardwareFrames(config.VideoPipeline)));
+                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,feed.Kbps,GpuVideoPipeline.HardwareFrames(config.VideoPipeline),config.ExperimentalGpu,config.VideoPipeline==VideoPipeline.NvencRgb));
                 args.Add(FeedUrl(feed));
             }
             capture.Add(CaptureAsync(args, ct));
@@ -676,6 +679,25 @@ internal sealed class StreamingSession
         return p;
     }
     private static void Kill(Process p) { try { if (!p.HasExited) p.Kill(entireProcessTree:true); } catch {} }
+    private async Task SampleCaptureCpuAsync(Process process,CancellationToken ct)
+    {
+        try
+        {
+            using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1));
+            var lastCpu=process.TotalProcessorTime.TotalMilliseconds;
+            var clock=Stopwatch.StartNew();long last=clock.ElapsedMilliseconds;
+            while(await timer.WaitForNextTickAsync(ct))
+            {
+                process.Refresh();
+                if(process.HasExited)break;
+                var cpu=process.TotalProcessorTime.TotalMilliseconds;long now=clock.ElapsedMilliseconds;
+                var value=ExperimentalCapture.CpuPercent(cpu-lastCpu,now-last,Environment.ProcessorCount);
+                Volatile.Write(ref captureCpu,value??-1);
+                lastCpu=cpu;last=now;
+            }
+        }
+        catch{} // Diagnostics must never affect capture.
+    }
     private async Task CaptureAsync(IEnumerable<string> args, CancellationToken ct)
     {
         try {
@@ -689,7 +711,15 @@ internal sealed class StreamingSession
                 if(details.Count<24){var detail=CaptureDiagnostics.RedactDetail(line,sensitive);if(detail.Length>0)details.Enqueue(detail);}
             });
             using var kill = ct.Register(() => Kill(process));
-            await process.WaitForExitAsync();
+            if(config.GamePriority)
+            {
+                try{process.PriorityClass=ProcessPriorityClass.BelowNormal;status("Capture FFmpeg priority: BelowNormal.");}
+                catch{status("Capture priority unavailable; normal priority retained.");}
+            }
+            using var sampleStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var sampling=SampleCaptureCpuAsync(process,sampleStop.Token);
+            try{await process.WaitForExitAsync();}
+            finally{sampleStop.Cancel();await sampling;Volatile.Write(ref captureCpu,-1);}
             if (process.ExitCode != 0 && !ct.IsCancellationRequested)
             {
                 status("Capture process failed (exit " + process.ExitCode + ").");

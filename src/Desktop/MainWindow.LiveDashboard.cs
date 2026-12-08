@@ -28,6 +28,7 @@ public partial class MainWindow
         LivePlannedUpload.Text=active==null?"—":$"{active.PlannedUploadMbps:F2} Mbps";
         LiveUploadBudget.Text=active==null?"No active session":$"{active.PlannedUploadMbps*1.3:F2} Mbps with 30% headroom";
         LiveEncoderGroups.Text=active==null?"—":active.PlannedEncoderGroups.ToString();
+        LiveCaptureCpu.Text=active?.CaptureCpuPercent is double cpu?$"Capture FFmpeg CPU: {cpu:F1}% of logical CPU capacity (excludes publishers)":"Capture FFmpeg CPU: —";
         LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
         LiveDestinationHint.Text=views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
         LiveSessionHeadline.Text=!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";

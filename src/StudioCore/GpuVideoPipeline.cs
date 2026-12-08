@@ -1,6 +1,6 @@
 namespace StreamSys32.Studio;
 
-public enum VideoPipeline { Compatible, CudaScale, D3D11Scale, DesktopDirect, DesktopD3D11Scale }
+public enum VideoPipeline { Compatible, CudaScale, D3D11Scale, DesktopDirect, DesktopD3D11Scale, NvencRgb }
 
 public static class GpuVideoPipeline
 {
@@ -34,14 +34,14 @@ public static class GpuVideoPipeline
         return result;
     }
     public static bool Desktop(VideoPipeline p)=>p is VideoPipeline.DesktopDirect or VideoPipeline.DesktopD3D11Scale;
-    public static bool HardwareFrames(VideoPipeline p)=>p!=VideoPipeline.Compatible;
+    public static bool HardwareFrames(VideoPipeline p)=>p is not (VideoPipeline.Compatible or VideoPipeline.NvencRgb);
     public static string[] Init(VideoPipeline p)=>p==VideoPipeline.D3D11Scale?new[]{"-init_hw_device","d3d11va=ss32gpu","-filter_hw_device","ss32gpu"}:Array.Empty<string>();
     public static string DesktopSource(int fps)=>"ddagrab=output_idx=0:framerate="+fps.ToString(System.Globalization.CultureInfo.InvariantCulture);
     public static string Filter(VideoPipeline p,int w,int h,string encoder)=>p switch
     {
         VideoPipeline.CudaScale=>$"format=nv12,hwupload_cuda,scale_cuda={w}:{h}:format=nv12:interp_algo=bilinear",
         VideoPipeline.D3D11Scale=>$"format=nv12,hwupload,scale_d3d11=w={w}:h={h}:format=nv12",
-        VideoPipeline.DesktopDirect=>"",
+        VideoPipeline.DesktopDirect or VideoPipeline.NvencRgb=>"",
         VideoPipeline.DesktopD3D11Scale=>$"scale_d3d11=w={w}:h={h}:format=nv12",
         _=>CaptureEncoding.Scale(w,h,encoder)
     };
@@ -50,6 +50,7 @@ public static class GpuVideoPipeline
         VideoPipeline.CudaScale=>"CUDA scaling + hardware encode",
         VideoPipeline.D3D11Scale=>"D3D11 scaling + hardware encode",
         VideoPipeline.DesktopDirect=>"DXGI GPU capture + hardware encode",
+        VideoPipeline.NvencRgb=>"NVENC RGB input (GPU color conversion; CPU transfer remains)",
         VideoPipeline.DesktopD3D11Scale=>"DXGI capture + D3D11 scaling + hardware encode",
         _=>"Compatible capture / scaling"
     };

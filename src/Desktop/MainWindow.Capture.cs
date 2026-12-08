@@ -69,7 +69,10 @@ public partial class MainWindow
             catch{}
         }
         string preference=ComboText(Encoder);
-        foreach(var encoder in EncoderCompatibility.Candidates(preference))
+        bool experimental=ExperimentalGpuEngine.IsChecked==true;
+        if(experimental&&preference is not ("auto" or "h264_nvenc"))
+        {EngineStatus.Text="Experimental GPU-first requires Automatic or NVIDIA NVENC H.264.";return false;}
+        foreach(var encoder in EncoderCompatibility.Candidates(preference).Where(e=>!experimental||e=="h264_nvenc"))
         foreach(var engine in engines)
         {
             try
@@ -84,7 +87,7 @@ public partial class MainWindow
                     failures.Add(encoder+" / "+engine.Version+": "+(EncoderCompatibility.RequiresOlderNvenc(test.Output)?"driver NVENC API incompatible":reason));continue;
                 }
                 resolvedEngine=engine.Path;resolvedEncoder=encoder;resolvedInputQueue=engine.InputQueue;
-                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate,outputHeight,rateGroups);
+                var error=await VerifyOutputFormats(horizontal,vertical,fps,bitrate,outputHeight,rateGroups,experimental);
                 if(error!=null){failures.Add(encoder+" / "+engine.Version+": "+error.Split('\n')[0]);ResetEngineSelection();continue;}
                 EngineStatus.Text="Selected "+encoder+" · "+engine.Version+" · full FLV test passed. "+(resolvedInputQueue?"Input queue supported.":"Using FFmpeg default input buffering.");
                 return true;
@@ -126,7 +129,7 @@ public partial class MainWindow
         }
         return null;
     }
-    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate,int outputHeight=1080,IReadOnlyList<BitrateFeed>? rateGroups=null)
+    private async Task<string?> VerifyOutputFormats(bool horizontal,bool vertical,int fps,int bitrate,int outputHeight=1080,IReadOnlyList<BitrateFeed>? rateGroups=null,bool experimental=false)
     {
         // Exercise exactly the same scale/format/encoder/audio/mux options as live capture.
         // Synthetic BGR video and silence only, all output in a temporary local directory.
@@ -138,10 +141,13 @@ public partial class MainWindow
             var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i",$"testsrc=size=1280x720:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"};
             var groups=rateGroups??(horizontal?new[]{new BitrateFeed(false,bitrate)}:Array.Empty<BitrateFeed>()).Concat(vertical?new[]{new BitrateFeed(true,bitrate)}:Array.Empty<BitrateFeed>()).ToArray();
             var formats=groups.Select(g=>GpuVideoPipeline.Size(g.Vertical,outputHeight)).ToList();
+            if(experimental)args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",ExperimentalCapture.SharedVideoGraph(groups,VideoPipeline.Compatible,outputHeight,ActualEncoder())});
             for(int i=0;i<formats.Count;i++)
             {
-                args.AddRange(new[]{"-map","0:v:0","-map","1:a:0","-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ActualEncoder()),"-t","0.5"});
-                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,groups[i].Kbps));
+                args.AddRange(new[]{"-map",experimental?$"[enc{i}]":"0:v:0","-map","1:a:0"});
+                if(!experimental)args.AddRange(new[]{"-vf",CaptureEncoding.Scale(formats[i].W,formats[i].H,ActualEncoder())});
+                args.AddRange(new[]{"-t","0.5"});
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,groups[i].Kbps,experimental:experimental));
                 args.Add(Path.Combine(directory,$"probe{i}.flv"));
             }
             var result=await ProbeEngine(EnginePath(),args,timeout.Token);
@@ -152,7 +158,7 @@ public partial class MainWindow
         catch{return "Encoder / FLV output test timed out or could not run. Check the capture engine.";}
         finally{try{Directory.Delete(directory,true);}catch{}}
     }
-    private async Task<VideoPipeline> SelectVideoPipeline(bool selectedApps,DisplayCapture? display,bool horizontal,bool vertical,bool scenes,int fps,int bitrate,int height,bool gpuApp=false)
+    private async Task<VideoPipeline> SelectVideoPipeline(bool selectedApps,DisplayCapture? display,bool horizontal,bool vertical,bool scenes,int fps,int bitrate,int height,bool gpuApp=false,bool experimental=false)
     {
         if(PreferGpuPipeline.IsChecked!=true||scenes||!horizontal||vertical||!GpuVideoPipeline.HardwareEncoder(ActualEncoder()))return VideoPipeline.Compatible;
         var monitors=DisplayCapture.Enumerate();
@@ -161,7 +167,10 @@ public partial class MainWindow
         int sw=selectedApps?(gpuApp?size.W:AppWindowCapture.Width):monitor?.Width??0,sh=selectedApps?(gpuApp?size.H:AppWindowCapture.Height):monitor?.Height??0;
         bool desktop=GpuVideoPipeline.DesktopEligible(selectedApps,scenes,horizontal,vertical,monitors.Count,sw,sh,height);
         bool scale=GpuVideoPipeline.SameAspect(sw,sh,size.W,size.H)&& (sw!=size.W||sh!=size.H);
-        foreach(var candidate in GpuVideoPipeline.Candidates(ActualEncoder(),desktop,scale,sw==size.W&&sh==size.H))
+        var candidates=GpuVideoPipeline.Candidates(ActualEncoder(),desktop,scale,sw==size.W&&sh==size.H);
+        if(experimental&&selectedApps&&gpuApp&&ActualEncoder()=="h264_nvenc"&&sw==size.W&&sh==size.H)
+            candidates=new[]{VideoPipeline.NvencRgb}.Concat(candidates).ToArray();
+        foreach(var candidate in candidates)
         {
             if(candidate==VideoPipeline.Compatible)break;
             // Probe exactly the chosen filter/encoder/mux path. Desktop
@@ -177,7 +186,7 @@ public partial class MainWindow
                 var filter=GpuVideoPipeline.Filter(candidate,size.W,size.H,ActualEncoder());
                 if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
                 args.AddRange(new[]{"-t","0.5"});
-                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,bitrate,true));args.Add(path);
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,bitrate,GpuVideoPipeline.HardwareFrames(candidate),experimental,candidate==VideoPipeline.NvencRgb));args.Add(path);
                 using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
                 var test=await ProbeEngine(EnginePath(),args,timeout.Token);
                 if(test.Code==0&&File.Exists(path)&&new FileInfo(path).Length>100)
@@ -186,7 +195,7 @@ public partial class MainWindow
                     // stream description; reject unexpected monitor geometry.
                     using var inspectTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
                     var inspect=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-i",path,"-map","0:v:0","-frames:v","1","-f","null","-"},inspectTimeout.Token);
-                    if(inspect.Code==0&&Regex.IsMatch(inspect.Output,$@"Video: h264[^\r\n]*\b{size.W}x{size.H}\b"))
+                    if(inspect.Code==0&&Regex.IsMatch(inspect.Output,$@"Video: h264[^\r\n]*\b{size.W}x{size.H}\b")&&(candidate!=VideoPipeline.NvencRgb||Regex.IsMatch(inspect.Output,@"Video: h264[^\r\n]*\byuv420p\b")))
                         return candidate;
                 }
             }
@@ -194,6 +203,32 @@ public partial class MainWindow
             finally{try{File.Delete(path);}catch{}}
         }
         return VideoPipeline.Compatible;
+    }
+    private async Task<string?> VerifyExperimentalPipeline(VideoPipeline pipeline,IReadOnlyList<BitrateFeed> groups,int fps,int height)
+    {
+        // Probe the selected graph with ALL concurrent encoder groups. Never broaden app capture.
+        if(pipeline==VideoPipeline.Compatible)return await VerifyOutputFormats(groups.Any(g=>!g.Vertical),groups.Any(g=>g.Vertical),fps,groups[0].Kbps,height,groups,true);
+        string directory=Path.Combine(Path.GetTempPath(),"ss32-gpu-groups-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var size=GpuVideoPipeline.Size(false,height);
+            var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
+            args.AddRange(GpuVideoPipeline.Init(pipeline));
+            args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.Desktop(pipeline)?GpuVideoPipeline.DesktopSource(fps):$"testsrc=size={size.W}x{size.H}:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-filter_complex_threads","2","-filter_complex",ExperimentalCapture.SharedVideoGraph(groups,pipeline,height,ActualEncoder())});
+            for(int i=0;i<groups.Count;i++)
+            {
+                args.AddRange(new[]{"-map",$"[enc{i}]","-map","1:a:0","-t","0.5"});
+                args.AddRange(CaptureEncoding.Output(ActualEncoder(),fps,groups[i].Kbps,GpuVideoPipeline.HardwareFrames(pipeline),true,pipeline==VideoPipeline.NvencRgb));
+                args.Add(Path.Combine(directory,$"probe{i}.flv"));
+            }
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var probe=await ProbeEngine(EnginePath(),args,timeout.Token);
+            if(probe.Code!=0||Enumerable.Range(0,groups.Count).Any(i=>!File.Exists(Path.Combine(directory,$"probe{i}.flv"))||new FileInfo(Path.Combine(directory,$"probe{i}.flv")).Length<=100))return "Experimental grouped GPU output failed. Reduce encoder groups or disable the experimental engine.";
+            return null;
+        }
+        catch{return "Experimental grouped GPU output test failed or timed out.";}
+        finally{try{Directory.Delete(directory,true);}catch{}}
     }
     private void UseCompetitiveProfile(object sender,RoutedEventArgs e)
     {
