@@ -221,14 +221,15 @@ internal static class AppWindowCapture
             finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
         }
     }
-    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers,bool borderless)
+    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers,bool borderless,Action<string>? diagnostic)
     {
         while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
         {if(ct.IsCancellationRequested)return;Thread.Sleep(100);}
         GpuWindowCapture? capture=null;
         AppWindowIdentity? identity=null;
         var frame=new byte[width*height*4];
-        long retryAt=0;
+        long retryAt=0,lastDiagnostic=-10000;
+        void Report(string message){long now=Environment.TickCount64;if(now-lastDiagnostic<5000)return;lastDiagnostic=now;diagnostic?.Invoke(message);}
         void Clear(){lock(mailbox.Gate)mailbox.Id=null;}
         void Reset(){Clear();capture?.Dispose();capture=null;identity=null;}
         try
@@ -242,14 +243,14 @@ internal static class AppWindowCapture
                 {
                     identity=foreground;
                     try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height,borderless);}
-                    catch{retryAt=began+2000;}
+                    catch(Exception e){Report($"WGC open failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying approved window only.");retryAt=began+2000;}
                 }
                 if(capture!=null&&identity.HasValue)
                 {
                     try
                     {
                         int result=capture.Read(frame,out int age);
-                        if(result<0){Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                        if(result<0){Report($"WGC frame read failed (native code {result}); retrying approved window only.");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
                         else if(result==1)
                         {
                             bool ok=age>=0&&age<=180&&Foreground(approved)==identity;
@@ -261,7 +262,7 @@ internal static class AppWindowCapture
                         }
                         if(Foreground(approved)!=identity)Reset();
                     }
-                    catch{Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                    catch(Exception e){Report($"WGC frame processing failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}).");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
                 }
                 Thread.Sleep(Math.Max(1,1000/rate-(int)Math.Min(1000,Environment.TickCount64-began)));
             }
@@ -269,7 +270,7 @@ internal static class AppWindowCapture
         catch{}
         finally{try{Reset();}finally{Interlocked.Exchange(ref captureBusy,0);}}
     }
-    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false,bool borderless=false)
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false,bool borderless=false,Action<string>? diagnostic=null)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
         var approved=CreateApproval(choices);
@@ -278,10 +279,12 @@ internal static class AppWindowCapture
         using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();
         var stream=client.GetStream();
+        var connectedAt=Environment.TickCount64;
+        diagnostic?.Invoke($"Selected-app transport connected: {width}x{height} at {rate} source FPS.");
         // CaptureWorker may remain blocked inside PrintWindow after cancellation.
         // It never owns the network stream; the writer keeps sending privacy frames.
         var workerToken=workerStop.Token;
-        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers,borderless);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
+        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers,borderless,diagnostic);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
         worker.Start();
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/rate));
         try
@@ -297,8 +300,12 @@ internal static class AppWindowCapture
                 // Check focus again after copying. If it changed, discard the frame.
                 if(visible&&Foreground(approved)!=foreground)visible=false;
                 state(visible?(gpu?"GPU window capture · approved foreground app":"Compatible window capture · approved foreground app"):(gpu?"Privacy screen · waiting for approved GPU frame":"Privacy screen · no approved capture"));
-                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(3));
-                await stream.WriteAsync((visible?send:slate).AsMemory(),deadline.Token);
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                // FFmpeg opens additional inputs after the video socket; allow bounded startup backpressure.
+                bool starting=Environment.TickCount64-connectedAt<15000;
+                deadline.CancelAfter(TimeSpan.FromSeconds(starting?15:3));
+                try{await stream.WriteAsync((visible?send:slate).AsMemory(),deadline.Token);}
+                catch(OperationCanceledException) when(!ct.IsCancellationRequested){diagnostic?.Invoke(starting?"Selected-app FFmpeg startup write timed out.":"Selected-app FFmpeg runtime write timed out.");throw new TimeoutException("Selected-window input backpressure.");}
             }while(await timer.WaitForNextTickAsync(ct));
         }
         finally{workerStop.Cancel();}
