@@ -96,6 +96,8 @@ class MainActivity : Activity() {
     private lateinit var manualPairingPage: ScrollView
     private lateinit var previewPage: ScrollView
     private lateinit var commentsPage: LinearLayout
+    private lateinit var logPage: ScrollView
+    private lateinit var phoneLogText: TextView
     private lateinit var liveImage: android.view.SurfaceView
     private lateinit var previewStatus: TextView
     private var previewRequested = false
@@ -259,6 +261,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PhoneEventLog.init(this)
         chosenUplink = RelayUplink.parse(getPreferences(MODE_PRIVATE).getString("uplink", null)) ?: RelayUplink.CELLULAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.statusBarColor = bg
@@ -430,7 +433,23 @@ class MainActivity : Activity() {
         about.block(button("Check for updates") { checkForUpdates() }, 8)
         aboutSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(about,12) })
         preferences.block(navigationCard("About & updates  ›") { showPage(6) },8)
+        preferences.block(navigationCard("Phone diagnostic log  ›") { showPage(10) },8)
         settings = scroll(preferences)
+        phoneLogText=text("No events recorded",12f,ink,false).apply { setTextIsSelectable(true);typeface=android.graphics.Typeface.MONOSPACE }
+        logPage=scroll(page().apply {
+            block(button("‹ Back") { showPage(1) })
+            block(heading("Phone diagnostic log"),12)
+            block(caption("Separate Android record. Stored locally; pairing secrets and media are not recorded."),6)
+            block(button("Copy log") {
+                val value=PhoneEventLog.snapshot()
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Stream-sys32 Android diagnostics",value))
+                Toast.makeText(this@MainActivity,"Phone log copied",Toast.LENGTH_SHORT).show()
+            },8)
+            block(button("Clear log") {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Clear phone log?").setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_ -> PhoneEventLog.clear();phoneLogText.text="No events recorded" }.show()
+            },6)
+            block(phoneLogText,12)
+        })
 
         val live=page()
         live.block(button("‹ Back") { showPage(0) })
@@ -504,7 +523,7 @@ class MainActivity : Activity() {
         pages.addView(settings, FrameLayout.LayoutParams(-1, -1))
         pages.addView(previewPage,FrameLayout.LayoutParams(-1,-1))
         pages.addView(commentsPage,FrameLayout.LayoutParams(-1,-1))
-        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage).forEach { pages.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage,logPage).forEach { pages.addView(it,FrameLayout.LayoutParams(-1,-1)) }
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = vertical().apply {
             setPadding(dp(20), dp(12), dp(20), dp(12))
@@ -537,16 +556,16 @@ class MainActivity : Activity() {
     private fun showPage(index: Int) {
         if(selectedPage==2&&index!=2){previewRequested=false;RelayPreview.show(null)}
         if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
-        selectedPage=index.coerceIn(0,9)
+        selectedPage=index.coerceIn(0,10)
         revealPairing = false
         manualPairingExpanded = false
         overview.visibility = if (selectedPage == 0) View.VISIBLE else View.GONE
         settings.visibility = if (selectedPage == 1) View.VISIBLE else View.GONE
         previewPage.visibility=if(selectedPage==2)View.VISIBLE else View.GONE
         commentsPage.visibility=if(selectedPage==3)View.VISIBLE else View.GONE
-        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage).forEachIndexed { i, view -> view.visibility=if(selectedPage==i+4) View.VISIBLE else View.GONE }
+        listOf(addressSettings,hostsSettings,aboutSettings,connectionPage,pairingPage,manualPairingPage,logPage).forEachIndexed { i, view -> view.visibility=if(selectedPage==i+4) View.VISIBLE else View.GONE }
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
-            val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..9
+            val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 || selectedPage==10 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..9
             view.isSelected = selected
             view.background = ripple(if (selected) primary else surface, 10)
             view.setTextColor(if (selected) onPrimary else muted)
@@ -619,7 +638,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity result API")
     override fun onBackPressed() {
-        when(selectedPage) { in 4..6 -> showPage(1); 9 -> showPage(8); 8 -> showPage(7); 0 -> super.onBackPressed(); else -> showPage(0) }
+        when(selectedPage) { in 4..6, 10 -> showPage(1); 9 -> showPage(8); 8 -> showPage(7); 0 -> super.onBackPressed(); else -> showPage(0) }
     }
 
     private fun reloadAddresses(preferred: String? = addresses.selectedItem?.toString()) {
@@ -678,6 +697,10 @@ class MainActivity : Activity() {
     }
 
     private fun updateDashboard() {
+        if(selectedPage==10&&::phoneLogText.isInitialized) {
+            val value=PhoneEventLog.snapshot().ifBlank { "No events recorded" }
+            if(phoneLogText.text.toString()!=value)phoneLogText.text=value
+        }
         val lines = RelayService.snapshot().lines()
         val state = lines.firstOrNull().orEmpty()
         val active = state.startsWith("Starting") || state.startsWith("Listening") ||
