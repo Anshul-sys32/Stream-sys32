@@ -243,7 +243,7 @@ internal static class AppWindowCapture
                 {
                     identity=foreground;
                     try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height,borderless);}
-                    catch(Exception e){Report($"WGC open failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying approved window only.");retryAt=began+2000;}
+                    catch(Exception e){Report($"WGC open failed at {GpuWindowCapture.LastStage()} ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying approved window only.");retryAt=began+2000;}
                 }
                 if(capture!=null&&identity.HasValue)
                 {
