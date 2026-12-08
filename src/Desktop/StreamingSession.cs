@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -233,7 +233,7 @@ internal sealed class StreamingSession
     {
         if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
         this.config = config; this.route = route; this.targets = targets;
-        bool diagnostic=config.NativeEngine!=null;
+        bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
@@ -277,7 +277,7 @@ internal sealed class StreamingSession
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
         try
         {
-            if(config.NativeEngine!=null)jobs.Add(SampleNativeProcessAsync(ct));
+            if(config.NativeEngine!=null||config.NativeRtmp)jobs.Add(SampleNativeProcessAsync(ct));
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
             if(config.PhoneRawEncoding&&(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null))
                 throw new ArgumentException("Phone encoding supports one horizontal local test feed without recording.");
@@ -669,7 +669,7 @@ internal sealed class StreamingSession
                     status(target.Label+": waiting for fresh keyframe.");
                     using var reportStop=CancellationTokenSource.CreateLinkedTokenSource(recovery.Token);
                     var reportTask=ReportPcHealth(target,tunnel,recovery,reportStop.Token);
-                    try{await PumpRecoveryAsync(args,recovery,tunnel.Completion);}
+                    try{if(config.NativeRtmp)await PumpNativeRecoveryAsync(target,tunnel,recovery);else await PumpRecoveryAsync(args,recovery,tunnel.Completion);}
                     finally{reportStop.Cancel();try{await reportTask;}catch(OperationCanceledException){}}
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Publisher ended.");
                 }
@@ -705,6 +705,36 @@ internal sealed class StreamingSession
             linkHealth[target.Label]=$"{(kbps>0?"sending":"waiting for upload progress")} · {kbps} kbps transport writes · {q.Bytes/1024} KiB / {q.AgeMilliseconds} ms queued · {q.DroppedTags} tags discarded";
             previous=bytes;at=now;
         }
+    }
+    private async Task PumpNativeRecoveryAsync(Target target,NetworkTunnel tunnel,RecoveryMediaQueue recovery)
+    {
+        var ct=recovery.Token;
+        using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
+        using var close=ct.Register(client.Dispose);
+        await client.ConnectAsync(IPAddress.Loopback,tunnel.Port,ct);
+        using var publisher=new NativeRtmpPublisher(client.GetStream());
+        try
+        {
+            await publisher.ConnectAsync(target.Server.AbsolutePath.Trim('/'),target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/'),target.Key,ct);
+            NativeDiagnosticLog.Write("rtmp.connected");recovery.Ready();
+            async Task Send()
+            {
+                bool header=true;
+                await foreach(var bytes in recovery.ReadAll(ct))
+                {
+                    if(header)
+                    {
+                        if(bytes.Length<13||!bytes.AsSpan(0,3).SequenceEqual("FLV"u8))throw new InvalidDataException("Missing FLV bootstrap header.");
+                        header=false;continue;
+                    }
+                    await publisher.PublishFlvTagAsync(bytes,ct);
+                }
+            }
+            var sending=Send();var control=publisher.RunControlAsync(ct);
+            try{await await Task.WhenAny(sending,control,tunnel.Completion);}
+            finally{recovery.Abort();client.Dispose();try{await Task.WhenAll(sending,control);}catch{}}
+        }
+        catch{NativeDiagnosticLog.Write("rtmp.failure");throw;}
     }
     private async Task PumpRecoveryAsync(IEnumerable<string> args,RecoveryMediaQueue recovery,Task tunnel)
     {
