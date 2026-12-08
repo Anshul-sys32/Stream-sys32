@@ -46,8 +46,16 @@ public partial class MainWindow
                 using var module=new NativeEngineModule(engine);return module.TestNativeCodecs();
             });
         }
-        catch{NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
+        catch{NativeDiagnosticLog.Write("codec.failure");NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
         finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private void ExportNativeDiagnostics(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy)return;
+        var picker=new SaveFileDialog{Title="Export native engine diagnostics",FileName="sys32-native-diagnostics.jsonl",Filter="JSON lines (*.jsonl)|*.jsonl",AddExtension=true,OverwritePrompt=true};
+        if(picker.ShowDialog(this)!=true)return;
+        try{NativeDiagnosticLog.Export(picker.FileName);NativeCodecResult.Text="Native diagnostics exported. Only fixed event identifiers and numeric measurements are recorded.";}
+        catch{NativeCodecResult.Text="Diagnostic export failed or no log exists. Run the local test first.";} 
     }
     private async void ImportNativeExtension(object sender,RoutedEventArgs e)
     {
