@@ -22,7 +22,7 @@ internal static class NativeDiagnosticLog
         "session.begin","session.end","session.failed","video.first","video.transport","video.failure",
         "audio.active","audio.timing","audio.failure","capture.exit","capture.timeout","capture.disconnected",
         "privacy.stop","codec.nvenc.api","codec.nvenc.encode","codec.aac.test","codec.failure",
-        "process.sample","diagnostic.export","wasapi.enabled","codec.av.record"
+        "process.sample","diagnostic.export","wasapi.enabled","codec.av.record","rtmp.connected","rtmp.failure"
     };
     internal static void Write(string code,params double[] values)
     {
