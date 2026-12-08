@@ -409,7 +409,7 @@
 <TextBlock Text="Phone H.264 bitrate (kbps)"/><ComboBox x:Name="RawPhoneRate"/><TextBox x:Name="RawPhoneRateValue" Text="4500" MaxLength="5" AutomationProperties.Name="Custom phone encode bitrate"/>
 <TextBlock x:Name="RawPhoneBandwidth" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
 </StackPanel>
-<TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Local relay stress test only, one horizontal feed, video only. Sends uncompressed I420 over paired local TLS; no PC H.264 encode. Disable audio, microphone, camera, recording and custom scenes. Start at 720p30 (332 Mbps before overhead). Requires Android 10+ and a compatible hardware encoder. No automatic fallback." Margin="0,6,0,16"/>
+<TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Local stress test: one horizontal feed, with game audio, microphone, camera and scenes. Sends I420 and stereo PCM over paired local TLS for Android H.264 and AAC encoding. No recording or internet publishing. Start at 720p30 (332 Mbps before overhead). Requires Android 10+ and a compatible hardware encoder. No automatic fallback." Margin="0,6,0,16"/>
 <Separator Margin="0,0,0,12"/><TextBlock FontSize="17" FontWeight="SemiBold" Text="GPU-first capture engine (preview)"/>
 <CheckBox x:Name="ExperimentalGpuEngine" IsChecked="False" Content="Enable experimental GPU-first optimizations"/>
 <TextBlock Foreground="{DynamicResource MutedBrush}" Text="Requires a tested NVIDIA NVENC encoder. Shares resize filters across bitrate groups, avoids redundant RGB conversion for eligible GPU window capture, and uses a fast low-latency encode preset. Scenes still use the compatible compositor. No automatic CPU encoder fallback in this mode." Margin="0,6,0,10"/>
