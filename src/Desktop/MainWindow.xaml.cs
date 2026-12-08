@@ -747,7 +747,7 @@ public partial class MainWindow : Window
                 consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. No PC H.264 encoder, audio, recording or internet publishing. A slow local link can hurt game performance. No fallback.";
             }
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
-            int sourceLimit=approvedApps==null?30:ReadAppFpsLimit();
+            int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
             bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
