@@ -331,11 +331,12 @@ internal sealed class StreamingSession
             {
                 var listener=new TcpListener(IPAddress.Loopback,0);appAudioListener=listener;listener.Start(1);
                 int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                args.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
                 args.AddRange(AppAudioPolicy.InputArguments(config.InputQueueSupported,$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>{
-                    try{await SelectedAppAudio.PublishAsync(audioApps,listener,state=>Volatile.Write(ref appAudioStatus,state),ct);}
+                    try{await SelectedAppAudio.PublishAsync(audioApps,listener,state=>Volatile.Write(ref appAudioStatus,state),ct,status);}
                     catch when(ct.IsCancellationRequested){}
-                    catch{status("Selected-app audio source failed; stopping capture rather than using system audio.");Stop();}
+                    catch(Exception e){status($"Selected-app audio source failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping capture rather than using system audio.");Stop();}
                 }));
             }
             else if (string.IsNullOrWhiteSpace(config.AudioDevice))
@@ -356,6 +357,7 @@ internal sealed class StreamingSession
                 {
                     var listener=new TcpListener(IPAddress.Loopback,0);pttListener=listener;listener.Start(1);
                     int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                    if(config.ApprovedApps!=null)args.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
                     args.AddRange(PushToTalkGate.InputArguments(config.InputQueueSupported,$"tcp://127.0.0.1:{port}"));
                     jobs.Add(Task.Run(async ()=>{
                         try{await PushToTalkSource.PublishAsync(config.Ffmpeg,config.MicrophoneDevice!,config.PushToTalkKey,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,listener,ct);}
