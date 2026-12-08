@@ -58,6 +58,31 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private lateinit var addresses: Spinner
+    private lateinit var uplinkCell: Button
+    private lateinit var uplinkWifi: Button
+    private lateinit var uplinkSummary: TextView
+    private var chosenUplink = RelayUplink.CELLULAR
+    private fun selectUplink(value: RelayUplink) {
+        chosenUplink = value
+        getPreferences(MODE_PRIVATE).edit().putString("uplink", value.id).apply()
+        updateDashboard()
+    }
+    private fun renderUplink(locked: Boolean) {
+        val choice = if (locked && requestedStartAt == 0L) RelayService.uplink() else chosenUplink
+        listOf(uplinkCell to RelayUplink.CELLULAR, uplinkWifi to RelayUplink.WIFI).forEach { (view, mode) ->
+            val selected = mode == choice
+            if (view.isEnabled != !locked || view.isSelected != selected || view.tag != "uplink-rendered") {
+                view.isEnabled = !locked
+                view.isSelected = selected
+                view.background = ripple(if (selected) primary else field, 12, if (selected) accent else border)
+                view.setTextColor(if (!locked || selected) { if (selected) onPrimary else ink } else muted)
+                view.compoundDrawableTintList = view.textColors
+                view.tag = "uplink-rendered"
+            }
+        }
+        val message = "Publishing uplink: ${choice.label}" + if (locked) " · stop relay to change" else " · tap to change"
+        if (uplinkSummary.text.toString() != message) uplinkSummary.text = message
+    }
     private lateinit var addressHint: TextView
     private lateinit var manual: EditText
     private lateinit var hosts: EditText
@@ -145,6 +170,8 @@ class MainActivity : Activity() {
         value.startsWith("Show details") || value.startsWith("Hide details") || value.contains("preview", true) -> R.drawable.studio_ic_eye
         value.startsWith("Copy") -> R.drawable.studio_ic_copy
         value.contains("QR") -> R.drawable.studio_ic_qr
+        value == "Cellular" -> R.drawable.studio_ic_phone
+        value == "Wi-Fi" || value.startsWith("Change publishing uplink") -> R.drawable.studio_ic_network
         value.startsWith("Phone connection") -> R.drawable.studio_ic_phone
         value.startsWith("Pair") || value.startsWith("Manual pairing") -> R.drawable.studio_ic_link
         value.startsWith("Continue") -> R.drawable.studio_ic_arrow
@@ -231,6 +258,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        chosenUplink = RelayUplink.parse(getPreferences(MODE_PRIVATE).getString("uplink", null)) ?: RelayUplink.CELLULAR
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -256,7 +284,7 @@ class MainActivity : Activity() {
         brand.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
         val name = vertical().apply {
             block(text("Stream-sys32", 23f, ink, true))
-            block(text("CELLULAR RELAY", 11f, accent, true), 2)
+            block(text("NETWORK RELAY", 11f, accent, true), 2)
         }
         brand.addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
         header.block(brand)
@@ -273,10 +301,10 @@ class MainActivity : Activity() {
 
         val home = page()
         val statusCard = card()
-        statusCard.block(text("CELLULAR RELAY", 11f, accent, true))
+        statusCard.block(text("NETWORK RELAY", 11f, accent, true))
         statusTitle = text("Stopped", 24f, ink, true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         statusCard.block(statusTitle, 8)
-        statusDetail = caption("Start a relay to share your cellular connection.")
+        statusDetail = caption("Choose Cellular or Wi-Fi to publish through your phone.")
         statusCard.block(statusDetail, 5)
         val metrics = horizontal()
         fun metric(label: String, value: TextView): LinearLayout = vertical().apply {
@@ -290,10 +318,21 @@ class MainActivity : Activity() {
         metrics.weighted(metric("Connections", connections))
         metrics.weighted(metric("Uploaded", uploaded), 10)
         statusCard.block(metrics, 16)
+        uplinkSummary = caption("Publishing uplink: ${chosenUplink.label}")
+        statusCard.block(uplinkSummary, 10)
+        statusCard.block(navigationCard("Change publishing uplink  ›") { showPage(7) }, 8)
         home.block(statusCard)
         val network = card()
         network.block(heading("01  ·  Phone connection"))
-        network.block(caption("Use your phone’s hotspot or a shared Wi-Fi network."), 6)
+        network.block(caption("Choose the phone’s internet connection for publishing. The PC connection is configured separately."), 6)
+        network.block(text("Publishing uplink", 13f, ink, true), 12)
+        val uplinkOptions = horizontal()
+        uplinkCell = button("Cellular") { selectUplink(RelayUplink.CELLULAR) }
+        uplinkWifi = button("Wi-Fi") { selectUplink(RelayUplink.WIFI) }
+        uplinkOptions.weighted(uplinkCell)
+        uplinkOptions.weighted(uplinkWifi, 8)
+        network.block(uplinkOptions, 8)
+        network.block(caption("Wi-Fi: connect both devices to a reachable LAN. Cellular: use mobile data. The relay never falls back automatically. Stop the relay before switching."), 8)
         network.block(text("Local IPv4 address", 13f, ink, true), 12)
         addresses = Spinner(this, Spinner.MODE_DROPDOWN).apply {
             background = shape(field, 12, border)
@@ -349,7 +388,7 @@ class MainActivity : Activity() {
         pairingPage=scroll(page().apply {
             block(button("‹ Back") { showPage(7) })
             block(pairing,12)
-            block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply."),14)
+            block(caption("Only approved publishing hosts are reachable. Cellular data charges may apply when using mobile data."),14)
         })
         val liveMenu=card()
         liveMenu.block(heading("Live studio"))
@@ -609,7 +648,7 @@ class MainActivity : Activity() {
         }
         addresses.isEnabled = localIps.isNotEmpty()
         preferred?.let { localIps.indexOf(it) }?.takeIf { it >= 0 }?.let { addresses.setSelection(it) }
-        addressHint.text = if (localIps.isEmpty()) "No address found. Enable your hotspot or enter a manual address in Settings."
+        addressHint.text = if (localIps.isEmpty()) "No address found. Connect Wi-Fi or enable your hotspot, or enter a manual address in Settings."
             else "Select the address your PC can reach. Manual address in Settings takes priority."
     }
 
@@ -629,7 +668,7 @@ class MainActivity : Activity() {
         }
         try {
             startForegroundService(Intent(this, RelayService::class.java)
-                .putExtra("address", ip).putExtra("hosts", allowed.joinToString(" ")))
+                .putExtra("address", ip).putExtra("hosts", allowed.joinToString(" ")).putExtra("uplink", chosenUplink.id))
             requestedStartAt = android.os.SystemClock.elapsedRealtime()
             showPage(0)
         } catch (_: Exception) {
@@ -647,13 +686,13 @@ class MainActivity : Activity() {
         if (active) requestedStartAt = 0
         val starting = requestedStartAt != 0L && android.os.SystemClock.elapsedRealtime() - requestedStartAt < 3000
         if (!starting) requestedStartAt = 0
-        val ready = state.startsWith("Ready") || state.contains("cellular ready")
-        val waiting = state.startsWith("Waiting") || state.contains("waiting for cellular")
+        val ready = state.startsWith("Ready")
+        val waiting = state.startsWith("Waiting") || state.contains("waiting for", true)
         val problem = state.contains("failed", true) || state.startsWith("Could not") || state.startsWith("Stopped:")
         val title = when {
             starting || state.startsWith("Starting") -> "Starting relay"
             ready -> "Relay ready"
-            waiting -> "Waiting for cellular"
+            waiting -> "Waiting for ${RelayService.uplink().label}"
             active -> "Relay active"
             problem -> "Relay stopped"
             else -> "Relay offline"
@@ -670,6 +709,7 @@ class MainActivity : Activity() {
         stopButton.isEnabled = active || starting
         startButton.visibility = if (!active && !starting && selectedPage in listOf(0,7,8)) View.VISIBLE else View.GONE
         stopButton.visibility = if (active || starting) View.VISIBLE else View.GONE
+        renderUplink(active || starting)
         manual.isEnabled = !active && !starting
         hosts.isEnabled = !active && !starting
         addresses.isEnabled = !active && !starting && localIps.isNotEmpty()

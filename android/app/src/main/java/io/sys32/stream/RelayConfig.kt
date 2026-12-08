@@ -3,6 +3,16 @@ package io.sys32.stream
 import java.util.Locale
 
 /** Shared validation for the UI and service boundary; no DNS or network access. */
+enum class RelayUplink(val id: String, val label: String) {
+    CELLULAR("cellular", "Cellular"),
+    WIFI("wifi", "Wi-Fi");
+
+    companion object {
+        // Missing extra is backwards-compatible; malformed explicit values are rejected.
+        fun parse(value: String?): RelayUplink? = if (value == null) CELLULAR else entries.firstOrNull { it.id == value }
+    }
+}
+
 object RelayConfig {
     fun privateIpv4(value: String): Boolean {
         val fields = value.split('.')

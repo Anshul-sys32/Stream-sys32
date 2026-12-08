@@ -19,6 +19,8 @@ class RelayService : Service() {
         private const val CHANNEL = "relay"
         @Volatile private var state = "Stopped"
         @Volatile private var pair = ""
+        @Volatile private var selectedUplink = RelayUplink.CELLULAR
+        fun uplink() = selectedUplink
         @Volatile private var tlsDiagnostic = ""
         private val authenticated = AtomicInteger()
         private val handshakeFailures = AtomicInteger()
@@ -34,30 +36,39 @@ class RelayService : Service() {
     private val tunnelWatchdog=Executors.newSingleThreadScheduledExecutor()
     private val publisherPermits=Semaphore(16)
     private val active = ConcurrentHashMap.newKeySet<Socket>()
-    private val cellularSockets = ConcurrentHashMap.newKeySet<Socket>()
+    private val uplinkSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val permits = Semaphore(16)
     private val aiPermit = Semaphore(1)
     private val livePermit = Semaphore(1)
     private val lifecycleLock = Any()
     @Volatile private var running = false
-    @Volatile private var cell: Network? = null
+    @Volatile private var uplinkNetwork: Network? = null
     @Volatile private var server: SSLServerSocket? = null
     private var registered = false
     private var wake: PowerManager.WakeLock? = null
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     @Volatile private var stopReason: String? = null
+    private var transport = NetworkCapabilities.TRANSPORT_CELLULAR
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            if (running && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                synchronized(lifecycleLock) {
-                    if (cell != network) { closeCellular(); cell = network }
+            synchronized(lifecycleLock) {
+                if (!running) return
+                val eligible = caps.hasTransport(transport) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (eligible) {
+                    if (uplinkNetwork != network) { closeUplink(); uplinkNetwork = network }
+                    if (pair.isNotBlank()) state = "Ready • ${selectedUplink.label} validated"
+                } else if (uplinkNetwork == network) {
+                    uplinkNetwork = null; closeUplink()
+                    if (pair.isNotBlank()) state = "Waiting for ${selectedUplink.label}"
                 }
-                if (pair.isNotBlank()) state = "Ready • cellular validated"
-            } else if (cell == network) onLost(network)
+            }
         }
         override fun onLost(network: Network) {
             synchronized(lifecycleLock) {
-                if (cell == network) { cell = null; closeCellular(); if (running) state = "Waiting for cellular data" }
+                if (uplinkNetwork == network) { uplinkNetwork = null; closeUplink(); if (running && pair.isNotBlank()) state = "Waiting for ${selectedUplink.label}" }
             }
         }
     }
@@ -67,18 +78,21 @@ class RelayService : Service() {
         if (running) return START_NOT_STICKY
         val address = intent?.getStringExtra("address") ?: run { stopSelf(); return START_NOT_STICKY }
         val allowed = RelayConfig.publishingHosts(intent.getStringExtra("hosts").orEmpty())
-        if (!RelayConfig.privateIpv4(address) || allowed == null) {
+        val choice = RelayUplink.parse(intent.getStringExtra("uplink"))
+        if (!RelayConfig.privateIpv4(address) || allowed == null || choice == null) {
             stopReason = "Stopped: invalid relay configuration"
             state = stopReason!!
             stopSelf()
             return START_NOT_STICKY
         }
+        selectedUplink = choice
+        transport = if (choice == RelayUplink.WIFI) NetworkCapabilities.TRANSPORT_WIFI else NetworkCapabilities.TRANSPORT_CELLULAR
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming relay", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 1, Intent(this, RelayService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Stream-sys32 cellular relay").setContentText("Streaming network isolation active when connected")
+            .setContentTitle("Stream-sys32 ${choice.label} relay").setContentText("Publishing uses only the selected validated uplink")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
         running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); state = "Starting relay"; stopReason = null
         try {
@@ -99,11 +113,16 @@ class RelayService : Service() {
                     stopReason = "Stopped: phone temperature critical"; stopSelf(); return START_NOT_STICKY
                 }
             }
-            cm.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+            val request = NetworkRequest.Builder().addTransportType(transport)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+            // Observe an existing Wi-Fi connection without bringing up another network.
+            // Cellular retains the explicit request so it can coexist with the PC link.
+            if (choice == RelayUplink.WIFI) cm.registerNetworkCallback(request, callback)
+            else cm.requestNetwork(request, callback)
             registered = true
             workers.execute { listen(address, allowed) }
-        } catch (_: Exception) { stopReason = "Could not start cellular relay"; state = stopReason!!; stopSelf() }
+        } catch (_: Exception) { stopReason = "Could not start selected uplink relay"; state = stopReason!!; stopSelf() }
         return START_NOT_STICKY
     }
 
@@ -136,7 +155,7 @@ class RelayService : Service() {
                 if (!running) { listener.close(); return }
                 server = listener
                 pair = "$address:$PORT\n$fingerprint\n$token"
-                state = "Listening on $address:$PORT • " + if (cell == null) "waiting for cellular" else "cellular ready"
+                state = if (uplinkNetwork == null) "Listening on $address:$PORT • waiting for ${selectedUplink.label}" else "Ready • ${selectedUplink.label} validated"
             }
             while (running) {
                 val client = listener.accept() as SSLSocket
@@ -201,7 +220,7 @@ class RelayService : Service() {
             authenticated.incrementAndGet(); lastAuthenticatedProtocol=client.session.protocol
             tlsDiagnostic = "Relay authenticated ($protocol) · " + client.session.protocol
             if (protocol == "SS32/CHECK/1") {
-                val reply = if (cell != null) "OK\n" else "NC\n"
+                val reply = if (uplinkNetwork != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
                 return
@@ -243,23 +262,23 @@ class RelayService : Service() {
             if (host !in allowed || port !in setOf(1935, 443)) return
             if(!publisherPermits.tryAcquire())return
             publisherPermit=true
-            val network = cell ?: throw IOException("No cellular network")
+            val network = uplinkNetwork ?: throw IOException("Selected uplink not ready")
             val candidates = network.getAllByName(host).filter(::publicAddress).take(4)
             var connected: Socket? = null
             for (ip in candidates) {
                 val candidate = network.socketFactory.createSocket()
                 try {
                     synchronized(lifecycleLock) {
-                        if (!running || cell != network) throw IOException("Cellular lost")
-                        active.add(candidate); cellularSockets.add(candidate)
+                        if (!running || uplinkNetwork != network) throw IOException("Selected uplink lost")
+                        active.add(candidate); uplinkSockets.add(candidate)
                     }
                     candidate.connect(InetSocketAddress(ip, port), 5000)
-                    if (cell != network) throw IOException("Cellular changed")
+                    if (uplinkNetwork != network) throw IOException("Selected uplink changed")
                     connected = candidate
                     break
-                } catch (_: IOException) { active.remove(candidate); cellularSockets.remove(candidate); candidate.close() }
+                } catch (_: IOException) { active.remove(candidate); uplinkSockets.remove(candidate); candidate.close() }
             }
-            upstream = connected ?: throw IOException("Cellular connection failed")
+            upstream = connected ?: throw IOException("Selected uplink connection failed")
             client.outputStream.write("OK\n".toByteArray(Charsets.US_ASCII)); client.outputStream.flush()
             client.soTimeout = 15000; upstream.soTimeout = 0
             upstream.sendBufferSize=256*1024
@@ -277,7 +296,7 @@ class RelayService : Service() {
                 try {
                     val buffer=ByteArray(32768)
                     val remoteInput=remote.inputStream;val output=client.outputStream
-                    while(running&&cell==network){
+                    while(running&&uplinkNetwork==network){
                         val n=remoteInput.read(buffer);if(n<0)break
                         writingDown.set(now())
                         try{output.write(buffer,0,n);output.flush()}finally{writingDown.set(0)}
@@ -287,7 +306,7 @@ class RelayService : Service() {
             try {
                 val buffer = ByteArray(32768)
                 val output=remote.outputStream
-                while (running && cell == network) {
+                while (running && uplinkNetwork == network) {
                     val n = input.read(buffer)
                     if (n < 0) break
                     writingUp.set(now())
@@ -298,7 +317,7 @@ class RelayService : Service() {
         } catch (_: Exception) {
             // Never log pairing secrets, URLs or stream keys.
         } finally {
-            upstream?.let { active.remove(it); cellularSockets.remove(it); runCatching { it.close() } }
+            upstream?.let { active.remove(it); uplinkSockets.remove(it); runCatching { it.close() } }
             active.remove(client); runCatching { client.close() }
             if (counted) count.decrementAndGet()
             if(publisherPermit)publisherPermits.release()
@@ -329,34 +348,34 @@ class RelayService : Service() {
             send("OK")
             client.soTimeout = 15000
             FlvFanout(targets, { target ->
-                val network = cell ?: throw IOException("No cellular network")
-                openCellular(network,target.host,target.port)
-            }, { socket -> active.remove(socket); cellularSockets.remove(socket); runCatching { socket.close() } },
+                val network = uplinkNetwork ?: throw IOException("Selected uplink not ready")
+                openUplink(network,target.host,target.port)
+            }, { socket -> active.remove(socket); uplinkSockets.remove(socket); runCatching { socket.close() } },
                 { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
                 { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
                 { runCatching { client.close() } }).run(input)
         } finally { count.decrementAndGet();publisherPermits.release(n) }
     }
-    private fun openCellular(network: Network, host: String, port: Int): Socket {
+    private fun openUplink(network: Network, host: String, port: Int): Socket {
         for (ip in network.getAllByName(host).filter(::publicAddress).take(4)) {
             val socket = network.socketFactory.createSocket()
             try {
                 synchronized(lifecycleLock) {
-                    if (!running || cell != network) throw IOException("Cellular lost")
-                    active.add(socket); cellularSockets.add(socket)
+                    if (!running || uplinkNetwork != network) throw IOException("Selected uplink lost")
+                    active.add(socket); uplinkSockets.add(socket)
                 }
                 socket.connect(InetSocketAddress(ip,port),5000)
-                if (cell != network) throw IOException("Cellular changed")
+                if (uplinkNetwork != network) throw IOException("Selected uplink changed")
                 return socket
-            } catch (_: IOException) { active.remove(socket); cellularSockets.remove(socket); socket.close() }
+            } catch (_: IOException) { active.remove(socket); uplinkSockets.remove(socket); socket.close() }
         }
-        throw IOException("Cellular connection failed")
+        throw IOException("Selected uplink connection failed")
     }
-    private fun closeCellular() { cellularSockets.forEach { runCatching { it.close() } } }
+    private fun closeUplink() { uplinkSockets.forEach { runCatching { it.close() } } }
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
         synchronized(lifecycleLock) {
-            running = false; cell = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
+            running = false; uplinkNetwork = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
         }
         if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
         if (android.os.Build.VERSION.SDK_INT >= 29) thermalListener?.let {

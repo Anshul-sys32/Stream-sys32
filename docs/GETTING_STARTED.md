@@ -20,16 +20,16 @@ Connect the PC to a reliable router (Ethernet preferred). Select Direct stream a
 
 ### Phone relay
 
-Use this only if the phone has adequate cellular upload and you want a separate gaming route.
+Select Cellular or Wi-Fi as the phone’s publishing uplink. Use a separate PC gaming and relay adapter for protected routing; both uplinks can still share an ISP/router.
 
-1. Enable mobile data and hotspot on Android; connect Windows Wi-Fi to the hotspot. Keep gaming on Ethernet or another distinct adapter.
-2. In Android choose the phone's hotspot IPv4 address, configure exact allowed publishing hosts, and start relay.
-3. On Windows select Phone relay, the PC's hotspot-connected Wi-Fi streaming adapter and the gaming adapter.
+1. Android → Overview → Change publishing uplink (or Setup → Phone connection). Select Cellular or Wi-Fi. For Cellular, enable mobile data and use a reachable hotspot or LAN. For Wi-Fi, connect the phone to a validated internet-connected Wi-Fi network and the PC relay adapter to a LAN that can reach the phone. Keep gaming on another distinct adapter.
+2. Choose the phone’s reachable private IPv4 address, configure exact allowed publishing hosts, and start relay. The selection is remembered; stop relay before changing it.
+3. On Windows select Phone relay, the PC's phone-reachable streaming adapter and the gaming adapter.
 4. Click Pair with phone QR, scan from Android and approve the PC address. QR return connection uses TCP 9444 with certificate-pinned TLS and a random challenge. Allow firewall access only as needed on the trusted private network.
-5. If QR fails, manually transfer the three-line pairing payload privately, then click Pair / verify phone. Manual pairing needs outbound TCP 9443 from PC to phone. The connection test authenticates the certificate and token; cellular readiness is reported separately.
+5. If QR fails, manually transfer the three-line pairing payload privately, then click Pair / verify phone. Manual pairing needs outbound TCP 9443 from PC to phone. The connection test authenticates the certificate and token; selected uplink readiness is reported separately.
 6. Continue only when the relay and route preflight pass. Stop/restart invalidates the token and certificate fingerprint; pair again. Update both apps together.
 
-The standard Phone relay publishes over cellular, not the router's Wi-Fi internet. Compatibility tunnel is an advanced phone option. See [TLS troubleshooting](RELAY_TLS_HOTFIX.md) and [interop](RELAY_INTEROP_BINDING.md).
+The relay binds DNS and publishing sockets to the selected validated network, without automatic fallback. Wi-Fi may share the gaming router, so isolation of internet capacity is not guaranteed. If the selected uplink is lost, it waits for that transport to return. To switch, stop the desktop stream and phone relay, select the other uplink, restart and pair again. Some phones cannot maintain hotspot and Wi-Fi client connections simultaneously. Compatibility tunnel is an advanced phone option. See [TLS troubleshooting](RELAY_TLS_HOTFIX.md) and [interop](RELAY_INTEROP_BINDING.md).
 
 ### Dedicated network
 

@@ -172,8 +172,8 @@ public partial class MainWindow : Window
         AdapterPanel.Visibility = NetworkMode.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         PhonePanel.Visibility = NetworkMode.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
         RouteHelp.Text = NetworkMode.SelectedIndex switch {
-            0 => "The phone receives one encoded feed per layout and publishes independently on cellular.",
-            3 => "Compatibility mode: PC publishes; phone forwards each connection through cellular.",
+            0 => "The phone receives compatible encoder feeds and publishes using its selected Cellular or Wi-Fi uplink.",
+            3 => "Compatibility mode: PC publishes; phone forwards each connection through its selected uplink.",
             1 => "Choose a separate network for streaming. Ingest hostnames are resolved through that adapter only; no fallback to the gaming route.",
             _ => "Unprotected: streaming may use your gaming network. Use only if this is intentional."
         };
@@ -213,7 +213,7 @@ public partial class MainWindow : Window
             if(!BitrateGroups.Valid(bitrate))throw new ArgumentException("Invalid default bitrate.");
             var plan=BandwidthPlan.Estimate(enabled.Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)),160,NetworkMode.SelectedIndex==0,NetworkMode.SelectedIndex==3);
             BandwidthSummary.Text = $"PC streaming path: {plan.PcUplinkMbps:F2} Mbps payload / {plan.SuggestedPcMbps:F2} Mbps with headroom.\n" +
-                (plan.CellularUplinkMbps > 0 ? $"Cellular: {plan.CellularUplinkMbps:F2} Mbps payload / {plan.SuggestedCellularMbps:F2} Mbps with headroom.\n" : "") +
+                (plan.CellularUplinkMbps > 0 ? $"Phone uplink: {plan.CellularUplinkMbps:F2} Mbps payload / {plan.SuggestedCellularMbps:F2} Mbps with headroom.\n" : "") +
                 $"{plan.EncodedFeeds} network encoder group(s). Payload estimate only.";
         }
         catch (ArgumentException ex) { BandwidthSummary.Text = ex.Message; }
@@ -545,7 +545,7 @@ public partial class MainWindow : Window
             }
             if (targets.Count>0 && (mode is RouteMode.Android or RouteMode.AndroidFanout))
             {
-                if (!await VerifyPhonePairingAsync(requireCellular:true))
+                if (!await VerifyPhonePairingAsync(requireUplink:true))
                 {
                     MessageBox.Show(this,PairingSummary.Text,"Phone relay preflight",MessageBoxButton.OK,MessageBoxImage.Warning);
                     workflowParents.Clear();
@@ -564,7 +564,7 @@ public partial class MainWindow : Window
             if(approvedApps!=null)consent+="\n\nApp audio: "+(appAudio?"Only the approved foreground process and its children; other apps are silent.":"Disabled; no system audio will be captured.")+" Microphone remains independent.";
             if(targets.Count>0)
             {
-                consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify cellular connectivity.":"Streaming will use the selected protected adapter. Verify network isolation.");
+                consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify the selected phone uplink. Wi-Fi may share the gaming internet connection.":"Streaming will use the selected protected adapter. Verify network isolation.");
                 if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
                 consent+=" Verify the selected channels and their streaming eligibility.";
                 consent+="\n\nEncoder groups: "+rateGroups.Length+".\n"+string.Join("\n",targets.Select(t=>$"{t.Label}: {t.EffectiveKbps(bitrate):N0} kbps"));

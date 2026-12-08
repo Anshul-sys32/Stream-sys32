@@ -22,7 +22,7 @@ public partial class MainWindow
     private bool pairingBusy;
     private async void PairPhoneClick(object sender, RoutedEventArgs e) => await VerifyPhonePairingAsync();
 
-    private async Task<bool> VerifyPhonePairingAsync(bool requireCellular=false)
+    private async Task<bool> VerifyPhonePairingAsync(bool requireUplink=false)
     {
         if (pairingBusy || session is not null || captureProbeBusy || youtubeOperation!=null) return false;
         if (Adapter.SelectedItem is not AdapterChoice adapter || !PhonePairing.IsPrivateIpv4(adapter.Address))
@@ -55,17 +55,17 @@ public partial class MainWindow
             await tls.ReadExactlyAsync(response,timeout.Token);
             string reply=Encoding.ASCII.GetString(response);
             PairingSummary.Text=reply switch {
-                "OK\n"=>"Paired ✓ · phone reachable, certificate and token verified; cellular ready.",
-                "NC\n"=>"Paired ✓ · phone reachable and authenticated. Enable mobile data; cellular is not ready.",
+                "OK\n"=>"Paired ✓ · phone reachable, certificate and token verified; selected phone uplink ready.",
+                "NC\n"=>"Paired ✓ · phone reachable and authenticated. Selected phone uplink is not ready. Check Cellular / Wi-Fi on the Android app.",
                 "NO\n"=>"Phone reachable, but token rejected. Copy fresh details after starting the relay.",
                 _=>"Unexpected relay reply. Update both apps to the same version."
             };
-            return reply=="OK\n" || (!requireCellular && reply=="NC\n");
+            return reply=="OK\n" || (!requireUplink && reply=="NC\n");
         }
         catch (Exception ex)
         {
             PairingSummary.Text=stage switch {
-                "network"=>"Cannot reach the phone at port 9443. Check hotspot connection, selected Wi-Fi adapter and phone relay address.",
+                "network"=>"Cannot reach the phone at port 9443. Check local Wi-Fi/hotspot connection, selected streaming adapter and phone relay address.",
                 "certificate" when ex is RelayHandshakeException failure=>"Phone connection: "+failure.Diagnostic,
                 "certificate"=> $"Phone connection failed ({ex.GetType().Name}, 0x{(ex.InnerException??ex).HResult:X8}). Check hotspot and selected adapter.",
                 _=>"Phone did not confirm pairing. Update both apps, restart the relay, and paste fresh credentials."

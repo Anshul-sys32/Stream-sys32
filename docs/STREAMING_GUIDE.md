@@ -11,7 +11,7 @@ Test the router and phone cellular connection separately against the same test s
 | Router | 77.81 Mbps | 46.96 Mbps | 16 / 13 ms | Direct stream over router; monitor shared game latency |
 | Cellular | 173.74 Mbps | 1.10 Mbps | 50 / 367 ms | Not suitable for normal gaming streams |
 
-Illustrative measured case; different speed-test servers were used, so treat latency comparison as approximate. Standard Phone relay uses cellular egress and cannot turn a weak cellular uplink into the router's faster uplink. Dedicated network is useful with a genuinely separate streaming route.
+Illustrative measured case; different speed-test servers were used, so treat latency comparison as approximate. Phone relay now supports explicit Cellular or Wi-Fi egress; choose Wi-Fi for a reliable router uplink. Shared router capacity is not independent. Dedicated network is useful with a genuinely separate streaming route.
 
 ## Recommended video settings
 
@@ -49,7 +49,7 @@ Total publishing payload = sum of each enabled destination payload
 Suggested minimum measured upload = total publishing payload × 1.30
 ```
 
-The 30% planning headroom is the app's estimate, not a guarantee; allow more for variable networks, other traffic and platform-specific guidance. Direct/Dedicated upload carries every destination. Phone relay sends one encoded feed per distinct orientation/bitrate group across the local link, then the phone's cellular uplink carries every destination; compatibility tunnel carries aggregate traffic. Local recording is not a remote destination.
+The 30% planning headroom is the app's estimate, not a guarantee; allow more for variable networks, other traffic and platform-specific guidance. Direct/Dedicated upload carries every destination. Phone relay sends one encoded feed per distinct orientation/bitrate group across the local link, then the phone's selected uplink carries every destination; compatibility tunnel carries aggregate traffic. Local recording is not a remote destination.
 
 | Example | Publishing payload | With 30% headroom |
 | --- | ---: | ---: |

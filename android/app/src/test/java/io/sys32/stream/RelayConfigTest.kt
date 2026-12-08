@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RelayConfigTest {
+    @Test fun uplinkSelectionIsExplicit() {
+        assertEquals(RelayUplink.CELLULAR, RelayUplink.parse(null))
+        assertEquals(RelayUplink.CELLULAR, RelayUplink.parse("cellular"))
+        assertEquals(RelayUplink.WIFI, RelayUplink.parse("wifi"))
+        listOf("", "auto", "vpn", "WIFI", "ethernet").forEach { assertNull(RelayUplink.parse(it)) }
+    }
+
     @Test fun privateIpv4Only() {
         listOf("10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.43.1").forEach {
             assertTrue(it, RelayConfig.privateIpv4(it))

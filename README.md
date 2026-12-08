@@ -18,7 +18,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
    | Mode | Use when |
    | --- | --- |
    | Direct stream | One reliable internet connection, such as a fiber router; gaming and streaming share the system route. |
-   | Phone relay | Phone cellular upload is reliable and a separate gaming connection is available. |
+   | Phone relay | Phone Cellular or Wi-Fi upload is reliable; select its uplink on Android. Windows requires distinct local gaming and relay adapters. |
    | Dedicated network | A separate Windows network adapter and uplink can carry streaming traffic. |
 
 5. In **Display & apps**, choose 720p or 1080p and the display or approved apps. In **Audio & camera**, select a separate microphone and game audio; confirm mute/PTT state. Camera is optional.
@@ -37,7 +37,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 
 These are starting targets, not measured performance guarantees. Each destination can override the default bitrate; equal orientation and bitrate share an encode (up to four distinct groups including recording). Live rate changes reconnect all publishers after confirmation. Selected-app capture currently supplies up to 30 source FPS; a 60 FPS output can repeat frames. Prefer 720p30 if gameplay frame times suffer. Check platform requirements and sustained upload capacity before increasing quality.
 
-**Example:** a stable 47 Mbps router can comfortably budget three 6 Mbps destinations (about 24 Mbps including the app's 30% headroom). A 1.1 Mbps cellular upload is unsuitable for these gaming profiles, regardless of download speed. Use Direct stream over the router rather than assuming Phone relay uses Wi-Fi internet.
+**Example:** a stable 47 Mbps router can comfortably budget three 6 Mbps destinations (about 24 Mbps including the app's 30% headroom). A 1.1 Mbps cellular upload is unsuitable for these gaming profiles, regardless of download speed. Use Direct stream over the router, or select Wi-Fi in the Android relay if its uplink is the router. Shared internet capacity is not isolated.
 
 [Full streaming quality, bandwidth calculations and troubleshooting guide](docs/STREAMING_GUIDE.md)
 
