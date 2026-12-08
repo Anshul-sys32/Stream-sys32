@@ -19,6 +19,7 @@ public partial class MainWindow
             EnableNativeExtension.IsEnabled=engine!=null;
             EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
             NativeCodecTest.IsEnabled=engine?.Version=="0.1.2";
+            NativeAvTest.IsEnabled=engine?.Version=="0.1.2";
             EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
             if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
@@ -27,7 +28,7 @@ public partial class MainWindow
         }
         catch
         {
-            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;NativeAvTest.IsEnabled=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
             EnableNativeGpuAudio.IsChecked=false;EnableNativeGpuAudio.IsEnabled=false;
             NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
             UninstallNativeExtension.IsEnabled=true;
@@ -47,6 +48,23 @@ public partial class MainWindow
             });
         }
         catch{NativeDiagnosticLog.Write("codec.failure");NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private async void TestNativeAv(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var picker=new SaveFileDialog{Title="Save local synthetic native A/V test",FileName="sys32-native-test.flv",Filter="FLV video (*.flv)|*.flv",AddExtension=true,OverwritePrompt=true};
+        if(picker.ShowDialog(this)!=true)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;NativeCodecResult.Text="Encoding synthetic native A/V; no screen, microphone or network access…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException();
+                using var module=new NativeEngineModule(engine);return module.RecordSyntheticAv(picker.FileName);
+            });
+        }
+        catch{NativeCodecResult.Text="Native A/V diagnostic failed. Export native diagnostics for numeric stage and status.";} 
         finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
     }
     private void ExportNativeDiagnostics(object sender,RoutedEventArgs e)
