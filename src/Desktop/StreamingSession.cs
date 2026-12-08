@@ -78,6 +78,7 @@ internal sealed class StreamingSession
     }
     public string RecoveryHeadline()
     {
+        if(config.PhoneRawEncoding)return "LOCAL RAW TEST · Android encodes H.264 then discards output. No internet publishing.";
         if(IsRelayTest)return "LOCAL TEST ONLY · phone receives and discards media. No platform publishing.";
         if(targets.Count==0)return "Recording only · no publishing destinations.";
         if(route.Mode!=RouteMode.AndroidFanout)return "PC publishing · each destination recovers independently on its selected route.";
@@ -98,7 +99,7 @@ internal sealed class StreamingSession
         }
 
         lines.Add(HasIndependentRates?$"Configured {BitrateSummary} · shared-rate recovery advice disabled for independent rates.":$"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (changes require an eligible capture restart).");
-        lines.Add(IsRelayTest?"Rates are local phone receipt only; no internet publishing.":"Socket writes are not confirmation of platform ingest or playback.");
+        lines.Add(config.PhoneRawEncoding?"Raw input and Android encoded output rates are reported separately. No internet publishing.":IsRelayTest?"Rates are local phone receipt only; no internet publishing.":"Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
     }
     private void ReportHealth(Target target,RelayMetrics report)
@@ -312,6 +313,7 @@ internal sealed class StreamingSession
                 },ct);
                 var process=CaptureAsync(rawArgs,ct);
                 try{await await Task.WhenAny(sender,process);}
+                catch(Exception ex) when(!ct.IsCancellationRequested){status($"Raw phone encoding stopped ({ex.GetType().Name}, HRESULT 0x{ex.HResult:X8}). Check Android hardware encoder and local link capacity; no fallback.");}
                 finally{Stop();try{await Task.WhenAll(sender,process);}catch when(ct.IsCancellationRequested){}}
                 return;
             }
