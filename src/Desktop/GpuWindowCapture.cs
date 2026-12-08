@@ -27,6 +27,14 @@ internal sealed class GpuWindowCapture : IDisposable
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
     private static extern int ss32_gpu_last_error();
     internal static int LastError(){try{return ss32_gpu_last_error();}catch(EntryPointNotFoundException){return unchecked((int)0x80004005);}}
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
+    private static extern int ss32_gpu_last_stage();
+    internal static string LastStage()
+    {
+        try{return ss32_gpu_last_stage() switch {1=>"COM apartment",2=>"D3D11 device",3=>"DXGI interface",4=>"WinRT device bridge",5=>"WinRT device interface",6=>"D2D factory",7=>"D2D device",8=>"D2D context",9=>"target texture",10=>"staging texture",11=>"D2D target bitmap",12=>"capture activation factory",13=>"CreateForWindow",14=>"window size",15=>"frame pool",16=>"capture session",17=>"StartCapture",_=>"unknown"};}
+        catch(EntryPointNotFoundException){return "unavailable";}
+    }
     private IntPtr handle;
     // Run on a background thread; all open/read/close operations for a
     // capture instance must remain on its dedicated native worker thread.
