@@ -750,6 +750,7 @@ public partial class MainWindow : Window
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
             bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
+            if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
