@@ -10,6 +10,8 @@
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.DirectX.h>
@@ -55,7 +57,7 @@ struct Capture {
     Direct3D11CaptureFramePool pool{nullptr};
     GraphicsCaptureSession session{nullptr};
     winrt::Windows::Graphics::SizeInt32 sourceSize{};
-    Capture(HWND window,int width,int height):hwnd(window),w(width),h(height) {
+    Capture(HWND window,int width,int height,bool borderless=false):hwnd(window),w(width),h(height) {
         if(!ValidSize(w,h)||!IsWindow(hwnd)||!GraphicsCaptureSession::IsSupported())throw hresult_error(E_INVALIDARG);
         HardwareDevice(device,context);
         auto dxgi=device.as<IDXGIDevice>();
@@ -84,7 +86,8 @@ struct Capture {
         if(!SourceSize(sourceSize.Width,sourceSize.Height))throw hresult_error(E_INVALIDARG);
         pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,sourceSize);
         session=pool.CreateCaptureSession(item);
-        // Keep Windows' capture indicator and protection policies intact.
+        // Only a user-authorized, supported Windows API may suppress the border.
+        if(borderless)try{if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsBorderRequired"))session.IsBorderRequired(false);}catch(...){}
         session.StartCapture();
     }
     ~Capture(){
@@ -143,6 +146,17 @@ struct Capture {
         return *age<=180?1:0;
     }
 };
+}
+extern "C" __declspec(dllexport) int __cdecl ss32_gpu_request_borderless() noexcept {
+    try {
+        Apartment apartment;
+        if(!winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsBorderRequired"))return 0;
+        auto result=GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).get();
+        return result==winrt::Windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus::Allowed?1:0;
+    } catch(...) {return 0;}
+}
+extern "C" __declspec(dllexport) void* __cdecl ss32_gpu_open_borderless(HWND hwnd,int w,int h) noexcept {
+    try{return new Capture(hwnd,w,h,true);}catch(...){return nullptr;}
 }
 extern "C" __declspec(dllexport) int __cdecl ss32_gpu_probe() noexcept {
     try{Apartment apartment;if(!GraphicsCaptureSession::IsSupported())return 0;com_ptr<ID3D11Device> d;com_ptr<ID3D11DeviceContext> c;HardwareDevice(d,c);return 1;}catch(...){return 0;}

@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -312,7 +312,7 @@ internal sealed class StreamingSession
                 args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
-                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu);}
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu,config.BorderlessCapture);}
                     catch when(ct.IsCancellationRequested){}
                     catch{status("Selected-app capture failed; stopping rather than capturing the desktop.");Stop();}
                 }));

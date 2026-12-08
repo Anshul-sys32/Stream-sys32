@@ -13,6 +13,12 @@ internal sealed class GpuWindowCapture : IDisposable
     private static extern IntPtr ss32_gpu_open(IntPtr hwnd,int w,int h);
     [DllImport(Library,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
+    private static extern IntPtr ss32_gpu_open_borderless(IntPtr hwnd,int w,int h);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
+    private static extern int ss32_gpu_request_borderless();
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
     private static extern int ss32_gpu_read(IntPtr handle,[Out]byte[] bytes,int length,out int age);
     [DllImport(Library,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory|DllImportSearchPath.System32)]
@@ -25,9 +31,14 @@ internal sealed class GpuWindowCapture : IDisposable
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,18362)||!Environment.Is64BitProcess)return false;
         try{return ss32_gpu_probe()==1;}catch{return false;}
     }
-    internal GpuWindowCapture(IntPtr hwnd,int width,int height)
+    internal static bool RequestBorderless()
     {
-        handle=ss32_gpu_open(hwnd,width,height);
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return false;
+        try{return ss32_gpu_request_borderless()==1;}catch{return false;}
+    }
+    internal GpuWindowCapture(IntPtr hwnd,int width,int height,bool borderless=false)
+    {
+        handle=borderless?ss32_gpu_open_borderless(hwnd,width,height):ss32_gpu_open(hwnd,width,height);
         if(handle==IntPtr.Zero)throw new InvalidOperationException("GPU window capture unavailable.");
     }
     internal int Read(byte[] bytes,out int age)=>ss32_gpu_read(handle,bytes,bytes.Length,out age);

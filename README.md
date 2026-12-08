@@ -72,3 +72,5 @@ Stream-sys32 is experimental. CI validates builds and selected behavior, not rea
 [☕ Buy me a coffee](https://support.anshulchauhan405405.workers.dev/) — optional support for Anshul Chauhan's independent development work. The contribution page is currently in test mode; real payments are not yet enabled.
 
 Optional experimental GPU-first engine (NVIDIA NVENC) reduces redundant processing and adds capture CPU diagnostics. See [GPU capture](docs/GPU_CAPTURE.md). Native GPU composition and zero-copy window encoding are not yet implemented.
+
+Test performance without going live: select standard Phone relay, pair Android, then enable Phone relay stress test at Go live. The phone receives and discards media locally. See [getting started](docs/GETTING_STARTED.md).

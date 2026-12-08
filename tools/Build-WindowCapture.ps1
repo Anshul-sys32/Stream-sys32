@@ -17,6 +17,6 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'StreamSys32.WindowCapture.dll')) { throw 'Native GPU capture build failed.' }
     $dll = [System.Runtime.InteropServices.NativeLibrary]::Load((Join-Path $out 'StreamSys32.WindowCapture.dll'))
     try {
-        foreach ($name in @('ss32_gpu_probe','ss32_gpu_open','ss32_gpu_read','ss32_gpu_close')) { $null = [System.Runtime.InteropServices.NativeLibrary]::GetExport($dll,$name) }
+        foreach ($name in @('ss32_gpu_probe','ss32_gpu_request_borderless','ss32_gpu_open_borderless','ss32_gpu_open','ss32_gpu_read','ss32_gpu_close')) { $null = [System.Runtime.InteropServices.NativeLibrary]::GetExport($dll,$name) }
     } finally { [System.Runtime.InteropServices.NativeLibrary]::Free($dll) }
 } finally { Pop-Location }

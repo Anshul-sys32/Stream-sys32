@@ -221,7 +221,7 @@ internal static class AppWindowCapture
             finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
         }
     }
-    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers)
+    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers,bool borderless)
     {
         while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
         {if(ct.IsCancellationRequested)return;Thread.Sleep(100);}
@@ -241,7 +241,7 @@ internal static class AppWindowCapture
                 if(foreground.HasValue&&capture==null&&began>=retryAt)
                 {
                     identity=foreground;
-                    try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height);}
+                    try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height,borderless);}
                     catch{retryAt=began+2000;}
                 }
                 if(capture!=null&&identity.HasValue)
@@ -269,7 +269,7 @@ internal static class AppWindowCapture
         catch{}
         finally{try{Reset();}finally{Interlocked.Exchange(ref captureBusy,0);}}
     }
-    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false)
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false,bool borderless=false)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
         var approved=CreateApproval(choices);
@@ -281,7 +281,7 @@ internal static class AppWindowCapture
         // CaptureWorker may remain blocked inside PrintWindow after cancellation.
         // It never owns the network stream; the writer keeps sending privacy frames.
         var workerToken=workerStop.Token;
-        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
+        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers,borderless);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
         worker.Start();
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/rate));
         try
