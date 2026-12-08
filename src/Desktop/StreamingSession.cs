@@ -306,7 +306,7 @@ internal sealed class StreamingSession
             {
                 // The approved-window source replaces input zero for every output, recording and preview.
                 var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
-                int rate=config.ExperimentalGpu?ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit):Math.Min(30,config.Fps);
+                int rate=ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit,config.GpuAppCapture);
                 var port=((IPEndPoint)listener.LocalEndpoint).Port;
                 var (appW,appH)=config.GpuAppCapture?GpuVideoPipeline.Size(false,config.OutputHeight):(AppWindowCapture.Width,AppWindowCapture.Height);
                 // Raw video already has known dimensions, format and rate. Avoid a long startup probe.
