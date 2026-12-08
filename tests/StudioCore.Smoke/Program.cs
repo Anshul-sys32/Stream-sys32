@@ -17,6 +17,11 @@ Check(expOptions.Contains("bgr0")&&expOptions.Contains("p2")&&expOptions.Contain
 Check(!CaptureEncoding.Output("h264_nvenc",30,4500).Contains("p2"),"Default encoding unchanged.");
 bool rejectsCpu=false;try{CaptureEncoding.Output("libx264",30,4500,experimental:true);}catch(ArgumentException){rejectsCpu=true;}Check(rejectsCpu,"No CPU encoder in experimental mode.");
 Check(ExperimentalCapture.AppSourceFps(60,20)==20&&ExperimentalCapture.AppSourceFps(30,30)==30,"Explicit source FPS limit.");
+Check(ExperimentalCapture.AppSourceFps(60,60)==60&&ExperimentalCapture.AppSourceFps(60,45)==45&&ExperimentalCapture.AppSourceFps(37,0)==37,"GPU source presets, custom and match output.");
+Check(ExperimentalCapture.AppSourceFps(60,60,false)==30&&ExperimentalCapture.AppSourceFps(24,60)==24,"Compatibility source and output caps.");
+Check(!ExperimentalCapture.ValidOutputFps(0)&&!ExperimentalCapture.ValidOutputFps(61)&&!ExperimentalCapture.ValidSourceLimit(-1)&&ExperimentalCapture.ValidOutputFps(15),"FPS boundaries.");
+var customRateOptions=CaptureEncoding.Output("h264_nvenc",37,7350);
+Check(customRateOptions.Contains("37")&&customRateOptions.Contains("74")&&customRateOptions.Contains("7350k"),"Manual FPS and bitrate reach encoder arguments.");
 Check(ExperimentalCapture.CpuPercent(6000,1000,12)==50&&ExperimentalCapture.CpuPercent(1,0,12)==null,"CPU capacity normalization.");
 Console.WriteLine("Experimental GPU capture planning passed.");
 static double RelativeLuminance(string hex)
@@ -163,6 +168,8 @@ Console.WriteLine("YouTube format planner smoke tests passed.");
 var portable = new StreamingProfile(1,"obs","h264_nvenc",4500,60,"",new[] { new ProfileOutput("Channel","rtmps://a.rtmps.youtube.com/live2",false,true) });
 var json = ProfileCodec.Encode(portable);
 var roundTrip = ProfileCodec.Decode(json);
+Check(ProfileCodec.Decode(ProfileCodec.Encode(portable with { Fps=37,BitrateKbps=7350 })).Fps==37,"Manual FPS round trips in profiles.");
+Reject(()=>ProfileCodec.Encode(portable with { Fps=61 }));
 Check(!json.Contains("BitrateOverride"),"Default-rate profile remains compatible with older readers.");
 var rateProfile=portable with {Outputs=new[]{portable.Outputs[0] with {BitrateOverride=6000}}};
 Check(ProfileCodec.Decode(ProfileCodec.Encode(rateProfile)).Outputs[0].BitrateOverride==6000,"Destination rate round trips without credentials.");
