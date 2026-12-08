@@ -40,8 +40,9 @@ internal sealed class StreamingSession
     public bool CaptureFresh=>!Completion.IsCompleted&&Interlocked.Read(ref lastVideoAt)>0&&Environment.TickCount64-Interlocked.Read(ref lastVideoAt)<5000;
     public bool CaptureHasFrames=>Interlocked.Read(ref lastVideoAt)>0;
     public bool IsStopping=>lifetime.IsCancellationRequested;
+    public bool IsRelayTest=>route.RelayTest;
     public bool HasRecording=>config.Recording!=null;
-    public bool CanRestartBitrate=>!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
+    public bool CanRestartBitrate=>!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
     public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
     public IReadOnlyList<DestinationView> DestinationViews()
     {
@@ -52,7 +53,7 @@ internal sealed class StreamingSession
             {
                 if(now-value.Seen>=4000)return new DestinationView(target.Label,format,"Telemetry stale","Waiting for a fresh publisher report",false,true);
                 var report=value.Report;
-                bool sending=report.State=="publishing"&&report.UploadKbps>0;
+                bool sending=report.State==(IsRelayTest?"discarding":"publishing")&&report.UploadKbps>0;
                 return new DestinationView(target.Label,format,report.State=="publishing"&&!sending?"Awaiting upload":report.State,$"{report.UploadKbps:N0} kbps · {report.AgeMilliseconds} ms queued · {report.Reconnects} retries",sending,report.State is "stalled" or "buffer-full" or "reconnecting" or "failed" or "ended");
             }
             if(route.Mode!=RouteMode.AndroidFanout&&linkHealth.TryGetValue(target.Label,out var detail))
@@ -77,6 +78,7 @@ internal sealed class StreamingSession
     }
     public string RecoveryHeadline()
     {
+        if(IsRelayTest)return "LOCAL TEST ONLY · phone receives and discards media. No platform publishing.";
         if(targets.Count==0)return "Recording only · no publishing destinations.";
         if(route.Mode!=RouteMode.AndroidFanout)return "PC publishing · each destination recovers independently on its selected route.";
         int sending=health.Values.Count(x=>Environment.TickCount64-x.Seen<4000&&x.Report.State=="publishing"&&x.Report.UploadKbps>0);
@@ -96,7 +98,7 @@ internal sealed class StreamingSession
         }
 
         lines.Add(HasIndependentRates?$"Configured {BitrateSummary} · shared-rate recovery advice disabled for independent rates.":$"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (changes require an eligible capture restart).");
-        lines.Add("Socket writes are not confirmation of platform ingest or playback.");
+        lines.Add(IsRelayTest?"Rates are local phone receipt only; no internet publishing.":"Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
     }
     private void ReportHealth(Target target,RelayMetrics report)
@@ -106,7 +108,7 @@ internal sealed class StreamingSession
         bool changed=!health.TryGetValue(i,out var previous)||previous.Report.State!=report.State;
         health[i]=(report,Environment.TickCount64);
         if(changed)status(target.Label+": "+report.State);
-        if(HasIndependentRates)return;
+        if(IsRelayTest||HasIndependentRates)return;
         lock(qualityGate)
         {
             var now=Environment.TickCount64;
@@ -228,6 +230,7 @@ internal sealed class StreamingSession
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
+        if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
         this.config = config; this.route = route; this.targets = targets; this.status = status;
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)

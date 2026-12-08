@@ -172,6 +172,7 @@ public partial class MainWindow
     {public override string ToString()=>Label;}
     private IEnumerable<ChatChoice> AvailableChatAccounts()
     {
+        if(session?.IsRelayTest==true)yield break;
         if(youtube?.IsConnected==true&&YouTubeBroadcastList.SelectedItem is YouTubeBroadcast b)
         {
             var api=youtube;

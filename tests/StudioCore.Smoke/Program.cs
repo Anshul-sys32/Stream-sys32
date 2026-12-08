@@ -5,6 +5,8 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+Check(RelayMetrics.TryParse("M 0 discarding 0 0 0 0 4500 0 -1",1,out var testIndex,out var testReport)&&testIndex==0&&testReport?.State=="discarding"&&testReport.UploadKbps==4500,"Local discard telemetry is distinct from publishing.");
+Check(!RelayMetrics.TryParse("M 1 discarding 0 0 0 0 4500 0 -1",1,out _,out _),"Reject out-of-range discard telemetry.");
 var expRates=new[]{new BitrateFeed(false,8000),new BitrateFeed(false,4500),new BitrateFeed(true,4500)};
 var expGraph=ExperimentalCapture.SharedVideoGraph(expRates,VideoPipeline.Compatible,720,"h264_nvenc");
 Check(expGraph.Contains("[0:v]split=2[src0][src1]")&&expGraph.Contains("split=2[enc0][enc1]")&&expGraph.Contains("[enc2]")&&expGraph.Split("scale=").Length==3,"Scale once per orientation.");

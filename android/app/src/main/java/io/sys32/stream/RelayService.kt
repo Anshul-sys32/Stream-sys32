@@ -28,7 +28,9 @@ class RelayService : Service() {
         @Volatile private var aiStatus = "Camera AI: idle"
         private val count = AtomicInteger()
         private val uploaded = AtomicLong()
-        fun snapshot() = "$state\nActive connections: ${count.get()}\nUploaded: ${uploaded.get() / 1048576} MiB\nAuthenticated relay connections: ${authenticated.get()} · last TLS: ${lastAuthenticatedProtocol.ifBlank { "none" }}\nFailed/abandoned handshakes: ${handshakeFailures.get()}\n$tlsDiagnostic\n$aiStatus"
+        private val discarded = AtomicLong()
+        private val discardActive = AtomicInteger()
+        fun snapshot() = "${if(discardActive.get()>0) "Ready • local stress test (discarding, no publishing)" else state}\nActive connections: ${count.get()}\n${if(discardActive.get()>0 || discarded.get()>0) "Discarded: ${discarded.get() / 1048576} MiB • Uploaded: ${uploaded.get() / 1048576} MiB" else "Uploaded: ${uploaded.get() / 1048576} MiB"}\nAuthenticated relay connections: ${authenticated.get()} · last TLS: ${lastAuthenticatedProtocol.ifBlank { "none" }}\nFailed/abandoned handshakes: ${handshakeFailures.get()}\n$tlsDiagnostic\n$aiStatus"
         fun pairing() = pair
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
@@ -94,7 +96,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 ${choice.label} relay").setContentText("Publishing uses only the selected validated uplink")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); state = "Starting relay"; stopReason = null
+        running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); discarded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -209,7 +211,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1",""SS32/FANOUT/2","SS32/DISCARD/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -223,6 +225,10 @@ class RelayService : Service() {
                 val reply = if (uplinkNetwork != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
+                return
+            }
+            if (protocol == "SS32/DISCARD/1") {
+                handleDiscard(client,input)
                 return
             }
             if (protocol == "SS32/LIVE/1") {
@@ -323,6 +329,28 @@ class RelayService : Service() {
             if(publisherPermit)publisherPermits.release()
             permits.release()
         }
+    }
+    private val discardPermits = Semaphore(4)
+    private fun handleDiscard(client: SSLSocket,input: InputStream) {
+        if(!discardPermits.tryAcquire())return
+        count.incrementAndGet();discardActive.incrementAndGet()
+        try {
+            val output=client.outputStream
+            output.write("OK\n".toByteArray(Charsets.US_ASCII));output.flush()
+            val buffer=ByteArray(32768)
+            var last=System.nanoTime()/1_000_000;var bytes=0L
+            client.soTimeout=6000
+            while(running) {
+                val n=input.read(buffer);if(n<0)break
+                discarded.addAndGet(n.toLong());bytes+=n
+                val now=System.nanoTime()/1_000_000
+                if(now-last>=1000) {
+                    val rate=bytes*8/(now-last)
+                    output.write("M 0 discarding 0 0 0 0 $rate 0 -1\n".toByteArray(Charsets.US_ASCII));output.flush()
+                    last=now;bytes=0
+                }
+            }
+        } finally { discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release() }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {
         val n = line(input).toIntOrNull() ?: throw IOException("Invalid output count")

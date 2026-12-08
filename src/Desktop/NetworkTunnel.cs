@@ -12,10 +12,12 @@ internal enum RouteMode { Android, Interface, Default, AndroidFanout }
 internal sealed record AdapterChoice(int Index, IPAddress Address, string Label) {
     public override string ToString() => Label;
 }
-internal sealed record RouteConfig(RouteMode Mode, AdapterChoice? Adapter, IPEndPoint? Phone, string Fingerprint, string Token);
+internal sealed record RouteConfig(RouteMode Mode, AdapterChoice? Adapter, IPEndPoint? Phone, string Fingerprint, string Token,bool RelayTest=false);
 internal sealed record Target(string Label, Uri Server, string Key, bool Vertical, IPAddress? RemoteIp,int? BitrateOverride=null)
 {
     public int EffectiveKbps(int fallback)=>BitrateOverride??fallback;
+    public static Target LocalTest(BitrateFeed feed)=>new($"Local test · {(feed.Vertical?"Vertical":"Horizontal")} · {feed.Kbps} kbps",new Uri("rtmps://local-test.invalid/discard"),"",feed.Vertical,null,feed.Kbps);
+    public bool IsLocalTest=>Server.IdnHost=="local-test.invalid"&&Key.Length==0;
 }
 
 internal sealed class NetworkTunnel : IAsyncDisposable
@@ -31,6 +33,7 @@ internal sealed class NetworkTunnel : IAsyncDisposable
     public Task Completion => run;
     public NetworkTunnel(RouteConfig route, Target target, CancellationToken cancellation)
     {
+        if(route.RelayTest||target.IsLocalTest)throw new InvalidOperationException("Test media cannot enter a publishing tunnel.");
         this.route = route; this.target = target;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         listener.Start(1);

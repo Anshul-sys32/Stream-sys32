@@ -198,6 +198,7 @@ public partial class MainWindow : Window
         WorkflowMonitor.Visibility=Visibility.Visible;
         RefreshWorkflow();
     }
+    private void RelayStressChanged(object sender,RoutedEventArgs e)=>RefreshWorkflow();
     private void RefreshWorkflow()
     {
         if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
@@ -221,6 +222,8 @@ public partial class MainWindow : Window
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
         WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
+        StartButton.Content=RelayStressTest?.IsChecked==true?"Start stress test":"Start streaming";
+        StopButton.Content=(session?.IsRelayTest==true||RelayStressTest?.IsChecked==true)?"Stop stress test":"Stop stream";
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
             WorkflowSummary.Text=$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {ComboText(Fps)} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
@@ -548,6 +551,8 @@ public partial class MainWindow : Window
         try
         {
             var mode = NetworkMode.SelectedIndex switch { 0=>RouteMode.AndroidFanout, 1=>RouteMode.Interface, 3=>RouteMode.Android, _=>RouteMode.Default };
+            bool relayTest=RelayStressTest.IsChecked==true;
+            if(relayTest&&mode!=RouteMode.AndroidFanout)throw new ArgumentException("Stress test requires standard Phone relay mode, not Direct, Dedicated or compatibility tunnel.");
             var adapter = Adapter.SelectedItem as AdapterChoice;
             var phone = (IPEndPoint?)null;
             string fingerprint = Fingerprint.Text.Trim().Replace(":", "");
@@ -567,7 +572,13 @@ public partial class MainWindow : Window
             int outputHeight=SelectedOutputHeight;
             var targets = new List<Target>();
             var keys = new HashSet<(string,string)>();
-            foreach (var row in rows.Where(r => r.Enabled.IsChecked == true))
+            if(relayTest)
+            {
+                var rates=rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray();
+                if(rates.Length==0)rates=new[]{new BitrateFeed(false,bitrate)};
+                foreach(var feed in BitrateGroups.Plan(rates))targets.Add(Target.LocalTest(feed));
+            }
+            else foreach (var row in rows.Where(r => r.Enabled.IsChecked == true))
             {
                 var label = row.Label.Text.Trim();
                 if (label.Length == 0 || label.Length > 120) throw new ArgumentException("Every output needs a valid label.");
@@ -588,7 +599,7 @@ public partial class MainWindow : Window
             }
             if (targets.Count > 16) throw new ArgumentException("Experimental build supports at most 16 outputs per session.");
             string? record = null;
-            if (Record.IsChecked == true)
+            if (!relayTest && Record.IsChecked == true)
             {
                 if (!Path.IsPathFullyQualified(RecordPath.Text) || !RecordPath.Text.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase) ||
                     File.Exists(RecordPath.Text)) throw new ArgumentException("Choose a new absolute .mkv recording file.");
@@ -607,7 +618,7 @@ public partial class MainWindow : Window
             }
             if (targets.Count>0 && (mode is RouteMode.Android or RouteMode.AndroidFanout))
             {
-                if (!await VerifyPhonePairingAsync(requireUplink:true))
+                if (!await VerifyPhonePairingAsync(requireUplink:!relayTest))
                 {
                     MessageBox.Show(this,PairingSummary.Text,"Phone relay preflight",MessageBoxButton.OK,MessageBoxImage.Warning);
                     workflowParents.Clear();
@@ -626,16 +637,19 @@ public partial class MainWindow : Window
             if(approvedApps!=null)consent+="\n\nApp audio: "+(appAudio?"Only the approved foreground process and its children; other apps are silent.":"Disabled; no system audio will be captured.")+" Microphone remains independent.";
             if(targets.Count>0)
             {
+                if(relayTest)consent+="\n\nLOCAL STRESS TEST ONLY: media will be discarded by the paired phone. No platform publishing, stream keys, recording or provider control.";
+                else {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify the selected phone uplink. Wi-Fi may share the gaming internet connection.":"Streaming will use the selected protected adapter. Verify network isolation.");
                 if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
-                consent+=" Verify the selected channels and their streaming eligibility.";
+                consent+=" Verify the selected channels and their streaming eligibility."; }
+
                 consent+="\n\nEncoder groups: "+rateGroups.Length+".\n"+string.Join("\n",targets.Select(t=>$"{t.Label}: {t.EffectiveKbps(bitrate):N0} kbps"));
                 if(rateGroups.Length>1)consent+="\nMultiple encoders increase GPU/CPU load.";
             }
             bool usePtt=PushToTalkEnabled.IsChecked==true&&MicrophoneDevice.Text.Trim().Length>0;
             if(usePtt&&PushToTalkKeyConflict(pushToTalkKey))throw new ArgumentException("Choose a non-conflicting push-to-talk key in Settings → Shortcuts.");
             if(usePtt)consent+="\n\nMicrophone: push to talk. Hold "+PushToTalkKeyText()+" to speak. Starts silent. The microphone mute shortcut disables or arms push to talk; system audio is unaffected.";
-            var managedSelected=SelectedManagedYouTube();
+            var managedSelected=relayTest?Array.Empty<ManagedYouTube>():SelectedManagedYouTube();
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
             bool experimental=ExperimentalGpuEngine.IsChecked==true;
@@ -670,7 +684,7 @@ public partial class MainWindow : Window
 
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
             CameraEffect background=cameraDevice==null?CameraEffect.None:SelectedCameraEffect();
-            var route = new RouteConfig(mode,adapter,phone,fingerprint,token);
+            var route = new RouteConfig(mode,adapter,phone,fingerprint,token,relayTest);
             bool usePhoneAI=RemoteCameraEffects.UsePhone(mode,targets.Count>0,ExperimentalCameraOffload.IsChecked==true);
             if(cameraDevice!=null)
             {
@@ -733,7 +747,7 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
             var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority);
-            bool autoAdapt=!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
+            bool autoAdapt=!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
@@ -748,8 +762,9 @@ public partial class MainWindow : Window
             breakActive=false; cameraActive=false;endingActive=false; RenderSceneControls();
             RegisterSessionHotkey();
             StartPhoneControls(route,targets.Count>0);
-            StartIngestHealth(targets);
+            if(!relayTest)StartIngestHealth(targets);
             StartManagedYouTube(managedSelected,active);
+            if(relayTest)Log("LOCAL RELAY STRESS TEST: no internet publishing or recording.");
             RefreshLivePreview();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             while(true)

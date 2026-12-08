@@ -18,7 +18,8 @@ public partial class MainWindow
         LiveElapsed.Text=$"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}";
         var views=active?.DestinationViews()??Array.Empty<StreamingSession.DestinationView>();
         int sending=views.Count(v=>v.Sending);
-        OpenShareStreamLinks.IsEnabled=running&&views.Count>0;
+        bool test=active?.IsRelayTest==true;
+        OpenShareStreamLinks.IsEnabled=running&&views.Count>0&&!test;
         bool fresh=running&&active!.CaptureFresh;
         string state=active==null?"Idle":active.IsStopping?"Stopping":active.Completion.IsCompleted?"Ended":fresh?"Capturing":active.CaptureHasFrames?"Video delayed":"Starting";
         LiveCaptureState.Text=state;
@@ -26,18 +27,18 @@ public partial class MainWindow
         LiveCaptureFormat.Text=active==null?"No capture":active.CaptureFormat+"\n"+active.VideoPipelineLabel;
         LiveBitrate.Text=active==null?"—":active.BitrateSummary;
         LivePlannedUpload.Text=active==null?"—":$"{active.PlannedUploadMbps:F2} Mbps";
-        LiveUploadBudget.Text=active==null?"No active session":$"{active.PlannedUploadMbps*1.3:F2} Mbps with 30% headroom";
+        LiveUploadBudget.Text=test?"Local LAN payload only · no platform upload":active==null?"No active session":$"{active.PlannedUploadMbps*1.3:F2} Mbps with 30% headroom";
         LiveEncoderGroups.Text=active==null?"—":active.PlannedEncoderGroups.ToString();
         LiveCaptureCpu.Text=active?.CaptureCpuPercent is double cpu?$"Capture FFmpeg CPU: {cpu:F1}% of logical CPU capacity (excludes publishers)":"Capture FFmpeg CPU: —";
         LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
-        LiveDestinationHint.Text=views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
-        LiveSessionHeadline.Text=!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";
+        LiveDestinationHint.Text=test?"Phone receives and discards encoded media":views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
+        LiveSessionHeadline.Text=test?"LOCAL STRESS TEST · "+(fresh?"capturing; no publishing":"waiting for encoded media"):!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";
         QuickGameGain.Text=active?.CanAdjustGameGain==true?(active.GameGainConfirmed?GainText(active.GameGainDb):"Unconfirmed"):"—";
         QuickMicGain.Text=active?.CanAdjustMicGain==true?(active.MicGainConfirmed?GainText(active.MicGainDb):"Unconfirmed"):"—";
         bool youtubeConnected=youtube?.IsConnected==true;
         bool manualYouTube=rows.Any(r=>r.Enabled.IsChecked==true&&Uri.TryCreate(r.Server.Text.Trim(),UriKind.Absolute,out var server)&&
             (server.IdnHost.Equals("youtube.com",StringComparison.OrdinalIgnoreCase)||server.IdnHost.EndsWith(".youtube.com",StringComparison.OrdinalIgnoreCase)));
-        OpenYouTubeControlRoom.Visibility=youtubeConnected||manualYouTube?Visibility.Visible:Visibility.Collapsed;
+        OpenYouTubeControlRoom.Visibility=!test&&(youtubeConnected||manualYouTube)?Visibility.Visible:Visibility.Collapsed;
         YouTubeControlUnavailable.Visibility=youtubeConnected?Visibility.Collapsed:Visibility.Visible;
         if(!ReferenceEquals(dashboardSession,active)||dashboardRows.Count!=views.Count)
         {

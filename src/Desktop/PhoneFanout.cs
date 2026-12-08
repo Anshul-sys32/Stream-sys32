@@ -21,8 +21,9 @@ internal static class PhoneFanout
         using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
         var client=connection.Client;var tls=connection.Stream;
         using var close=stop.Token.Register(client.Dispose);
-        var lines = new List<string> { "SS32/FANOUT/2",route.Token,targets.Length.ToString() };
-        foreach (var target in targets)
+        if(route.RelayTest&&(targets.Length!=1||!targets[0].IsLocalTest)||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new InvalidOperationException("Invalid local test feed.");
+        var lines = route.RelayTest?new List<string>{"SS32/DISCARD/1",route.Token}:new List<string>{"SS32/FANOUT/2",route.Token,targets.Length.ToString()};
+        foreach (var target in targets.Where(_=>!route.RelayTest))
         {
             lines.Add(target.Server.Scheme); lines.Add(target.Server.IdnHost);
             lines.Add(NetworkTunnel.RemotePort(target.Server).ToString());
@@ -34,7 +35,7 @@ internal static class PhoneFanout
         var response = new byte[3]; await tls.ReadExactlyAsync(response,timeout.Token);
         if (!response.AsSpan().SequenceEqual("OK\n"u8)) throw new IOException("Relay rejected the configuration.");
         timeout.CancelAfter(Timeout.InfiniteTimeSpan);
-        status("Paired phone accepted media feed.");
+        status(route.RelayTest?"Paired phone accepted local discard feed (no publishing).":"Paired phone accepted media feed.");
         reader.Ready();
         async Task Monitor()
         {
@@ -46,7 +47,7 @@ internal static class PhoneFanout
                 var line = await lineReader.ReadLineAsync(deadline.Token);
                 if (line == null) throw new IOException("Phone relay disconnected.");
                 if(line.Length>512)throw new IOException("Invalid relay telemetry.");
-                if(RelayMetrics.TryParse(line,targets.Length,out int index,out var report)) {metrics(index,report!);continue;}
+                if(RelayMetrics.TryParse(line,targets.Length,out int index,out var report)) {if((report!.State=="discarding"&&!route.RelayTest)||(report.State=="publishing"&&route.RelayTest))throw new IOException("Unexpected relay mode.");metrics(index,report);continue;}
                 var parts = line.Split(' ',3);
                 if (parts.Length == 3 && parts[0]=="S" && int.TryParse(parts[1],out int i) && i>=0 && i<targets.Length &&
                     parts[2] is "connecting" or "publishing" or "ended" or "failed" or "buffer-full" or "reconnecting")

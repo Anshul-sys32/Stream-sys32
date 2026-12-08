@@ -316,7 +316,7 @@ class MainActivity : Activity() {
         connections = text("0", 23f, ink, true)
         uploaded = text("0 MiB", 23f, ink, true)
         metrics.weighted(metric("Connections", connections))
-        metrics.weighted(metric("Uploaded", uploaded), 10)
+        metrics.weighted(metric("Media transfer", uploaded), 10)
         statusCard.block(metrics, 16)
         uplinkSummary = caption("Publishing uplink: ${chosenUplink.label}")
         statusCard.block(uplinkSummary, 10)
@@ -691,6 +691,7 @@ class MainActivity : Activity() {
         val problem = state.contains("failed", true) || state.startsWith("Could not") || state.startsWith("Stopped:")
         val title = when {
             starting || state.startsWith("Starting") -> "Starting relay"
+            state.contains("local stress test") -> "Local stress test"
             ready -> "Relay ready"
             waiting -> "Waiting for ${RelayService.uplink().label}"
             active -> "Relay active"
@@ -704,7 +705,7 @@ class MainActivity : Activity() {
         }
         updateText(statusDetail, if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else listOf(state, lines.getOrNull(3).orEmpty(), lines.getOrNull(4).orEmpty()).filter { it.isNotBlank() }.joinToString("\n"))
         updateText(connections, lines.getOrNull(1)?.substringAfter(": ") ?: "0")
-        updateText(uploaded, lines.getOrNull(2)?.substringAfter(": ") ?: "0 MiB")
+        updateText(uploaded, lines.getOrNull(2)?.let { if(it.startsWith("Discarded:"))it else it.substringAfter(": ") } ?: "0 MiB")
         startButton.isEnabled = !active && !starting
         stopButton.isEnabled = active || starting
         startButton.visibility = if (!active && !starting && selectedPage in listOf(0,7,8)) View.VISIBLE else View.GONE

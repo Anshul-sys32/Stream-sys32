@@ -10,7 +10,7 @@ public sealed record RelayMetrics(string State,long Bytes,int Tags,long AgeMilli
         if(line.Length>512)return false;
         var p=line.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(p.Length is not (9 or 10)||p[0]!="M"||!int.TryParse(p[1],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index<0||index>=destinations||
-            p[2] is not ("connecting" or "reconnecting" or "waiting-keyframe" or "publishing" or "buffer-full" or "stalled" or "failed" or "ended"))return false;
+            p[2] is not ("connecting" or "reconnecting" or "waiting-keyframe" or "publishing" or "discarding" or "buffer-full" or "stalled" or "failed" or "ended"))return false;
         var n=new long[6];
         for(int i=0;i<n.Length;i++)if(!long.TryParse(p[i+3],NumberStyles.None,CultureInfo.InvariantCulture,out n[i])||n[i]<0)return false;
         if(n[0]>8*1024*1024||n[1]>1024||n[2]>60000||n[4]>1000000)return false;
