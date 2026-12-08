@@ -42,14 +42,17 @@ internal sealed class LayoutEditorWindow : Window
     {
         Owner=owner;Title="Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        Background=(Brush)owner.FindResource("CanvasBrush");Foreground=ink=(Brush)owner.FindResource("InkBrush");
+        MainWindow.ApplySecondaryTheme(this,owner);
+        ink=(Brush)owner.FindResource("InkBrush");
         accent=(Brush)owner.FindResource("AccentBrush");muted=(Brush)owner.FindResource("MutedBrush");field=(Brush)owner.FindResource("FieldBrush");
         this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;this.appPrivacy=appPrivacy;
         scenes=new[]{layouts.Horizontal.Layers.ToList(),layouts.Vertical.Layers.ToList()};
         var root=new DockPanel{Margin=new Thickness(16)};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
         footer.Children.Add(Button("Cancel",()=>Close()));
-        footer.Children.Add(Button("Save both layouts",Save));
+        var saveButton=Button("Save both layouts",Save);
+        saveButton.SetResourceReference(Control.BackgroundProperty,"PrimaryBrush");saveButton.SetResourceReference(Control.ForegroundProperty,"OnPrimaryBrush");
+        saveButton.SetResourceReference(Control.BorderBrushProperty,"PrimaryBrush");footer.Children.Add(saveButton);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         orientation.Items.Add("Horizontal · 16:9");orientation.Items.Add("Vertical · 9:16");orientation.Width=190;

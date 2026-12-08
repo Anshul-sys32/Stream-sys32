@@ -40,6 +40,18 @@ public partial class MainWindow
             Resources[token.Key]=brush;
         }
     }
+    // Secondary windows snapshot the current palette and reuse the same control templates.
+    // The windows remain independent OS windows (no ownership changes).
+    internal static void ApplySecondaryTheme(Window target,Window source)
+    {
+        foreach(var key in StudioPalette.Get(StudioPalette.DefaultId).Keys)
+            if(source.TryFindResource(key) is Brush brush)target.Resources[key]=brush;
+        foreach(var type in new[]{typeof(TextBlock),typeof(Button),typeof(TextBox),typeof(PasswordBox),typeof(ComboBox),typeof(ComboBoxItem),typeof(CheckBox)})
+            if(source.TryFindResource(type) is Style style)target.Resources[type]=style;
+        target.FontFamily=source.FontFamily;target.FontSize=source.FontSize;
+        target.SetResourceReference(Window.BackgroundProperty,"CanvasBrush");
+        target.SetResourceReference(Window.ForegroundProperty,"InkBrush");
+    }
     private void ThemeChanged(object sender,RoutedEventArgs e)
     {
         if(!themeReady||sender is not RadioButton choice||choice.Tag is not string id||!StudioPalette.Contains(id))return;

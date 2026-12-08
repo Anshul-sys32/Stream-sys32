@@ -237,6 +237,7 @@ public partial class MainWindow
         // A normal independent OS window (not owned/modal): drag to another monitor, snap, resize or minimize.
         var window=new Window{Title=choice.Label+" · Comments",Width=420,Height=650,MinWidth=280,MinHeight=280,
             Background=bg,Foreground=ink,ResizeMode=ResizeMode.CanResize,ShowInTaskbar=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        ApplySecondaryTheme(window,this);
         var root=new Grid{Margin=new Thickness(14)};
         root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
@@ -255,8 +256,9 @@ public partial class MainWindow
         template.VisualTree=text;list.ItemTemplate=template;
         Grid.SetRow(list,1);root.Children.Add(list);
         var bottom=new StackPanel();var row=new DockPanel();
-        var input=new TextBox{MaxLength=200,Background=field,Foreground=ink,Padding=new Thickness(8),MinHeight=38};
+        var input=new TextBox{MaxLength=200,Background=field,Foreground=ink,Padding=new Thickness(8),MinHeight=38,Margin=new Thickness(0)};
         var send=new Button{Content="Send",Padding=new Thickness(12,8,12,8),Margin=new Thickness(6,0,0,0)};
+        send.SetResourceReference(Control.BackgroundProperty,"PrimaryBrush");send.SetResourceReference(Control.ForegroundProperty,"OnPrimaryBrush");send.SetResourceReference(Control.BorderBrushProperty,"PrimaryBrush");
         DockPanel.SetDock(send,Dock.Right);row.Children.Add(send);row.Children.Add(input);bottom.Children.Add(row);
         var result=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)};bottom.Children.Add(result);
         Grid.SetRow(bottom,2);root.Children.Add(bottom);
