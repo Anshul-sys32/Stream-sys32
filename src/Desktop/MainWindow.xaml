@@ -403,6 +403,12 @@
      <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><StackPanel>
 <TextBlock FontSize="17" FontWeight="SemiBold" Text="Phone hardware encoding (experiment)"/>
 <CheckBox x:Name="ExperimentalPhoneEncoder" Content="Offload H.264 video encoding to Android" IsChecked="False"/>
+<StackPanel IsEnabled="{Binding IsChecked, ElementName=ExperimentalPhoneEncoder}">
+<TextBlock Text="Phone encode resolution"/><ComboBox x:Name="RawPhoneResolution" SelectedIndex="0"><ComboBoxItem Content="720p · 1280 × 720"/><ComboBoxItem Content="1080p · 1920 × 1080"/></ComboBox>
+<TextBlock Text="Phone encode FPS"/><ComboBox x:Name="RawPhoneFps"/><TextBox x:Name="RawPhoneFpsValue" Text="30" MaxLength="2" AutomationProperties.Name="Custom phone encode FPS"/>
+<TextBlock Text="Phone H.264 bitrate (kbps)"/><ComboBox x:Name="RawPhoneRate"/><TextBox x:Name="RawPhoneRateValue" Text="4500" MaxLength="5" AutomationProperties.Name="Custom phone encode bitrate"/>
+<TextBlock x:Name="RawPhoneBandwidth" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+</StackPanel>
 <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Local relay stress test only, one horizontal feed, video only. Sends uncompressed I420 over paired local TLS; no PC H.264 encode. Disable audio, microphone, camera, recording and custom scenes. Start at 720p30 (332 Mbps before overhead). Requires Android 10+ and a compatible hardware encoder. No automatic fallback." Margin="0,6,0,16"/>
 <Separator Margin="0,0,0,12"/><TextBlock FontSize="17" FontWeight="SemiBold" Text="GPU-first capture engine (preview)"/>
 <CheckBox x:Name="ExperimentalGpuEngine" IsChecked="False" Content="Enable experimental GPU-first optimizations"/>
