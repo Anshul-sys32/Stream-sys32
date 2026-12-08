@@ -303,7 +303,8 @@ internal static class AppWindowCapture
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // FFmpeg opens additional inputs after the video socket; allow bounded startup backpressure.
                 bool starting=Environment.TickCount64-connectedAt<15000;
-                deadline.CancelAfter(TimeSpan.FromSeconds(starting?15:3));
+                // Never extend the lifetime of queued approved-app pixels; only a synthetic slate gets extra startup time.
+                deadline.CancelAfter(TimeSpan.FromSeconds(starting&&!visible?15:3));
                 try{await stream.WriteAsync((visible?send:slate).AsMemory(),deadline.Token);}
                 catch(OperationCanceledException) when(!ct.IsCancellationRequested){diagnostic?.Invoke(starting?"Selected-app FFmpeg startup write timed out.":"Selected-app FFmpeg runtime write timed out.");throw new TimeoutException("Selected-window input backpressure.");}
             }while(await timer.WaitForNextTickAsync(ct));
