@@ -85,7 +85,7 @@ public partial class MainWindow
                 using var module=new NativeEngineModule(engine);return module.TestApprovedWindowGpu(choices);
             });
         }
-        catch(Exception e){NativeCodecResult.Text=e is System.IO.IOException?e.Message:"Native GPU test failed. Export diagnostics.";} 
+        catch(Exception failure){NativeCodecResult.Text=failure is System.IO.IOException?failure.Message:"Native GPU test failed. Export diagnostics.";} 
         finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
     }
     private void ExportNativeDiagnostics(object sender,RoutedEventArgs e)
