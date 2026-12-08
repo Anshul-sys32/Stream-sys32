@@ -25,7 +25,7 @@ internal static class NativeEngineExtension
             throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
         var version=m.GetProperty("version").GetString()??"";
         var hash=m.GetProperty("sha256").GetString()??"";
-        if(!Version.TryParse(version,out var v)||v.Major!=0||v.Minor!=1||v.Build!=0||v.Revision!=-1||version!="0.1.0"||!Hex(hash))
+        if(version is not ("0.1.0" or "0.1.1")||!Hex(hash))
             throw new InvalidDataException("Unsupported native engine version or hash.");
         return(version,hash.ToLowerInvariant());
     }
@@ -122,7 +122,11 @@ internal sealed class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr OpenCall(IntPtr hwnd,int width,int height,int borderless);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadCall(IntPtr capture,[Out]byte[] bytes,int length,out int age);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void CloseCall(IntPtr capture);
-    private IntPtr module,capture;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioOpen();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioMix(IntPtr mixer,[In]byte[] game,[In]byte[] mic,[Out]byte[] output,int frames,float gg,float mg);
+    private IntPtr module,capture,audio;
+    private AudioMix? audioMix;
+    private CloseCall? audioClose;
     private readonly IntCall probe,stage,error,borderless;
     private readonly OpenCall open;
     private readonly ReadCall read;
@@ -136,13 +140,25 @@ internal sealed class NativeEngineModule : IDisposable
         if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
         try
         {
-            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=100)
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version=="0.1.1"?101:100))
                 throw new InvalidDataException("Native extension ABI/version mismatch.");
             probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
             borderless=Export<IntCall>("ss32_gpu_request_borderless");
             open=Export<OpenCall>("ss32_native_open_i420");read=Export<ReadCall>("ss32_gpu_read");close=Export<CloseCall>("ss32_gpu_close");
         }
         catch{FreeLibrary(module);module=IntPtr.Zero;throw;}
+    }
+    internal void OpenAudio()
+    {
+        if(audio!=IntPtr.Zero)throw new InvalidOperationException("GPU audio is already open.");
+        audioMix=Export<AudioMix>("ss32_audio_mix");audioClose=Export<CloseCall>("ss32_audio_close");
+        audio=Export<AudioOpen>("ss32_audio_open")();
+        if(audio==IntPtr.Zero)throw new IOException("Hardware GPU audio mixer could not initialize.");
+    }
+    internal void MixAudio(byte[] game,byte[] mic,byte[] output,int frames,float gg,float mg)
+    {
+        if(audio==IntPtr.Zero||audioMix==null||game.Length!=3840||mic.Length!=3840||output.Length!=3840||audioMix(audio,game,mic,output,frames,gg,mg)!=1)
+            throw new IOException("GPU audio mix failed.");
     }
     internal bool Probe()=>probe()==1;
     internal bool Borderless()=>borderless()==1;
@@ -155,6 +171,7 @@ internal sealed class NativeEngineModule : IDisposable
     internal int Error()=>error();
     public void Dispose()
     {
+        if(audio!=IntPtr.Zero){audioClose!(audio);audio=IntPtr.Zero;}
         if(capture!=IntPtr.Zero){close(capture);capture=IntPtr.Zero;}
         if(module!=IntPtr.Zero){FreeLibrary(module);module=IntPtr.Zero;}
     }
