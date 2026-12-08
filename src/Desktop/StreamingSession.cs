@@ -78,7 +78,7 @@ internal sealed class StreamingSession
     }
     public string RecoveryHeadline()
     {
-        if(config.PhoneRawEncoding)return "LOCAL RAW TEST · Android encodes H.264 then discards output. No internet publishing.";
+        if(config.PhoneRawEncoding)return "LOCAL RAW TEST · Android encodes H.264 and AAC then discards output. No internet publishing.";
         if(IsRelayTest)return "LOCAL TEST ONLY · phone receives and discards media. No platform publishing.";
         if(targets.Count==0)return "Recording only · no publishing destinations.";
         if(route.Mode!=RouteMode.AndroidFanout)return "PC publishing · each destination recovers independently on its selected route.";
@@ -275,59 +275,19 @@ internal sealed class StreamingSession
         try
         {
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
-            if(config.PhoneRawEncoding)
-            {
-                if(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null||config.Layouts!=null||config.CameraDevice!=null||config.BreakImage!=null||config.EndingImage!=null||config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice)||config.MicrophoneDevice!=null)
-                    throw new ArgumentException("Raw encoding experiment supports a single video-only horizontal local test.");
-                int width=config.OutputHeight==720?1280:1920,height=config.OutputHeight;
-                var rawArgs=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
-                if(config.ApprovedApps is {} approvedRaw)
-                {
-                    var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
-                    var rate=ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit,config.GpuAppCapture);
-                    var (w,h)=config.GpuAppCapture?GpuVideoPipeline.Size(false,height):(AppWindowCapture.Width,AppWindowCapture.Height);
-                    var port=((IPEndPoint)listener.LocalEndpoint).Port;
-                    rawArgs.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
-                    rawArgs.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,w,h,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
-                    jobs.Add(Task.Run(async ()=>{
-                        try{await AppWindowCapture.PublishAsync(approvedRaw,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,w,h,true,config.BorderlessCapture,status);}
-                        catch when(ct.IsCancellationRequested){}
-                        catch(Exception ex){status($"Raw selected-app capture failed ({ex.GetType().Name}); stopping.");Stop();}
-                    }));
-                }
-                else
-                {
-                    rawArgs.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,2));
-                    rawArgs.AddRange(new[]{"-f","gdigrab","-framerate",config.Fps.ToString()});
-                    if(config.Display!=null)rawArgs.AddRange(config.Display.Arguments());
-                    rawArgs.AddRange(new[]{"-i","desktop"});
-                }
-                var receiver=new TcpListener(IPAddress.Loopback,0);rawListener=receiver;receiver.Start(1);
-                var endpoint=$"tcp://127.0.0.1:{((IPEndPoint)receiver.LocalEndpoint).Port}";
-                rawArgs.AddRange(new[]{"-map","0:v:0","-an","-vf",$"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p","-r",config.Fps.ToString(),"-c:v","rawvideo","-threads","1","-f","rawvideo",endpoint});
-                status($"Raw phone encode target: {width}x{height} at {config.Fps} FPS; {width*height*12L*config.Fps/1000000} Mbps raw before overhead. Video only, no internet publishing.");
-                var sender=PhoneRawVideo.RunAsync(route,receiver,width,height,config.Fps,groups[0].Kbps,status,(raw,kbps,fps)=>{
-                    if(fps>0)Interlocked.Exchange(ref lastVideoAt,Environment.TickCount64);
-                    linkHealth["Phone hardware encoder"]=$"{fps} encoded FPS · raw input {raw/1000.0:F1} Mbps · encoded {kbps} kbps";
-                    ReportHealth(targets[0],new RelayMetrics("discarding",0,0,0,0,kbps,0,-1));
-                },ct);
-                var process=CaptureAsync(rawArgs,ct);
-                try{await await Task.WhenAny(sender,process);}
-                catch(Exception ex) when(!ct.IsCancellationRequested){status($"Raw phone encoding stopped ({ex.GetType().Name}, HRESULT 0x{ex.HResult:X8}). Check Android hardware encoder and local link capacity; no fallback.");}
-                finally{Stop();try{await Task.WhenAll(sender,process);}catch when(ct.IsCancellationRequested){}}
-                return;
-            }
+            if(config.PhoneRawEncoding&&(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null))
+                throw new ArgumentException("Phone encoding supports one horizontal local test feed without recording.");
             foreach(var group in groups)
             {
                 bool vertical=group.Vertical;
                 var selected=targets.Where(t=>t.Vertical==vertical&&t.EffectiveKbps(config.Bitrate)==group.Kbps).ToArray();
                 var sinks = new List<Sink>();
-                if (route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
+                if (!config.PhoneRawEncoding && route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
                 {
                     var sink = new Sink(vertical ? "Phone portrait relay" : "Phone landscape relay", false, ct){PhoneRecovery=true};
                     sinks.Add(sink); jobs.Add(FanoutAsync(selected, sink));
                 }
-                else foreach (var target in selected)
+                else if(!config.PhoneRawEncoding)foreach (var target in selected)
                 {
                     var sink = new Sink(target.Label, false, ct, reconnect:true); sinks.Add(sink);
                     jobs.Add(PublishAsync(target, sink));
@@ -340,7 +300,7 @@ internal sealed class StreamingSession
                 var listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start(1);
                 var feed = new Feed(vertical,group.Kbps,listener,sinks);
-                feeds.Add(feed); previewFeed??=feed; jobs.Add(DistributeAsync(feed, ct));
+                feeds.Add(feed); previewFeed??=feed; if(!config.PhoneRawEncoding)jobs.Add(DistributeAsync(feed, ct));
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
             args.AddRange(GpuVideoPipeline.Init(config.VideoPipeline));
@@ -357,7 +317,7 @@ internal sealed class StreamingSession
                 args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
-                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu,config.BorderlessCapture,status);}
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu||config.PhoneRawEncoding,config.BorderlessCapture,status);}
                     catch when(ct.IsCancellationRequested){}
                     catch(Exception e){status($"Selected-app capture failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping rather than capturing the desktop.");Stop();}
                 }));
@@ -506,14 +466,39 @@ internal sealed class StreamingSession
             {
                 var feed=feeds[i];
                 var (w,h)=GpuVideoPipeline.Size(feed.Vertical,config.OutputHeight);
-                args.AddRange(new[] {"-map",!sceneGraph&&!config.ExperimentalGpu?"0:v:0":$"[enc{i}]","-map",audioMixer?$"[aout{i}]":"1:a:0"});
+                args.AddRange(new[] {"-map",!sceneGraph&&!config.ExperimentalGpu?"0:v:0":$"[enc{i}]"});
+                if(!config.PhoneRawEncoding)args.AddRange(new[]{"-map",audioMixer?$"[aout{i}]":"1:a:0"});
                 if(!sceneGraph&&!config.ExperimentalGpu)
                 {
                     var filter=GpuVideoPipeline.Filter(config.VideoPipeline,w,h,config.Encoder);
                     if(filter.Length>0)args.AddRange(new[]{"-vf",filter});
                 }
-                args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,feed.Kbps,GpuVideoPipeline.HardwareFrames(config.VideoPipeline),config.ExperimentalGpu,config.VideoPipeline==VideoPipeline.NvencRgb));
-                args.Add(FeedUrl(feed));
+                if(config.PhoneRawEncoding)
+                {
+                    args.AddRange(new[]{"-an","-r",config.Fps.ToString(),"-pix_fmt","yuv420p","-c:v","rawvideo","-threads","1","-f","rawvideo",FeedUrl(feed)});
+                    var audioReceiver=new TcpListener(IPAddress.Loopback,0);rawListener=audioReceiver;audioReceiver.Start(1);
+                    args.AddRange(new[]{"-map",audioMixer?$"[aout{i}]":"1:a:0","-vn","-ac","2","-ar","48000","-c:a","pcm_s16le","-f","s16le",$"tcp://127.0.0.1:{((IPEndPoint)audioReceiver.LocalEndpoint).Port}"});
+                    status($"Phone raw test: {w}x{h} {config.Fps} FPS plus 48 kHz stereo PCM; no platform publishing.");
+                    jobs.Add(Task.Run(async ()=>{
+                        try{await PhoneRawVideo.RunAsync(route,feed.Listener,w,h,config.Fps,feed.Kbps,status,(raw,kbps,fps)=>{
+                            if(fps>0)Interlocked.Exchange(ref lastVideoAt,Environment.TickCount64);
+                            linkHealth["Phone hardware encoder"]=$"{fps} encoded FPS · raw input {raw/1000.0:F1} Mbps · encoded {kbps} kbps";
+                            ReportHealth(targets[0],new RelayMetrics("discarding",0,0,0,0,kbps,0,-1));
+                        },ct);}
+                        catch when(ct.IsCancellationRequested){}
+                        catch(Exception e){status($"Phone video encoding stopped ({e.GetType().Name}); no fallback.");Stop();}
+                    }));
+                    jobs.Add(Task.Run(async ()=>{
+                        try{await PhoneRawAudio.RunAsync(route,audioReceiver,(kbps,peak)=>{audioControlReady=true;linkHealth["Phone AAC encoder"]=$"{kbps} kbps · PCM peak {peak}";},status,ct);}
+                        catch when(ct.IsCancellationRequested){}
+                        catch(Exception e){status($"Phone audio encoding stopped ({e.GetType().Name}); no fallback.");Stop();}
+                    }));
+                }
+                else
+                {
+                    args.AddRange(CaptureEncoding.Output(config.Encoder,config.Fps,feed.Kbps,GpuVideoPipeline.HardwareFrames(config.VideoPipeline),config.ExperimentalGpu,config.VideoPipeline==VideoPipeline.NvencRgb));
+                    args.Add(FeedUrl(feed));
+                }
             }
             capture.Add(CaptureAsync(args, ct));
             await Task.WhenAll(capture);
