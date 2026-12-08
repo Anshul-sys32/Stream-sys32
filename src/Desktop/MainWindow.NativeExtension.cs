@@ -20,6 +20,7 @@ public partial class MainWindow
             EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
             NativeCodecTest.IsEnabled=engine?.Version=="0.1.2";
             NativeAvTest.IsEnabled=engine?.Version=="0.1.2";
+            NativeWindowTest.IsEnabled=engine?.Version=="0.1.2";
             EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
             if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
@@ -28,7 +29,7 @@ public partial class MainWindow
         }
         catch
         {
-            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;NativeAvTest.IsEnabled=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;NativeAvTest.IsEnabled=false;NativeWindowTest.IsEnabled=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
             EnableNativeGpuAudio.IsChecked=false;EnableNativeGpuAudio.IsEnabled=false;
             NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
             UninstallNativeExtension.IsEnabled=true;
@@ -65,6 +66,24 @@ public partial class MainWindow
             });
         }
         catch{NativeCodecResult.Text="Native A/V diagnostic failed. Export native diagnostics for numeric stage and status.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private async void TestNativeWindow(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var choices=SelectedAppWindows();
+        if(choices.Count==0){NativeCodecResult.Text="Approve a running application in Display & apps first.";return;}
+        if(MessageBox.Show(this,"This local test captures only an approved foreground window and encodes it on the NVIDIA GPU. No media is saved or sent. Switch to the approved app within 12 seconds and keep it in focus for the test. Continue?","Native zero-copy test",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;NativeCodecResult.Text="Switch to an approved application now…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException();
+                using var module=new NativeEngineModule(engine);return module.TestApprovedWindowGpu(choices);
+            });
+        }
+        catch(Exception e){NativeCodecResult.Text=e is System.IO.IOException?e.Message:"Native GPU test failed. Export diagnostics.";} 
         finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
     }
     private void ExportNativeDiagnostics(object sender,RoutedEventArgs e)
