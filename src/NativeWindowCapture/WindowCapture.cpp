@@ -24,6 +24,7 @@ using namespace winrt::Windows::Graphics::DirectX;
 using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 
 namespace {
+thread_local HRESULT lastCaptureError=S_OK;
 struct Apartment {
     Apartment() { check_hresult(RoInitialize(RO_INIT_MULTITHREADED)); }
     ~Apartment() { RoUninitialize(); }
@@ -156,15 +157,16 @@ extern "C" __declspec(dllexport) int __cdecl ss32_gpu_request_borderless() noexc
     } catch(...) {return 0;}
 }
 extern "C" __declspec(dllexport) void* __cdecl ss32_gpu_open_borderless(HWND hwnd,int w,int h) noexcept {
-    try{return new Capture(hwnd,w,h,true);}catch(...){return nullptr;}
+    try{lastCaptureError=S_OK;return new Capture(hwnd,w,h,true);}catch(winrt::hresult_error const& e){lastCaptureError=e.code();return nullptr;}catch(...){lastCaptureError=E_FAIL;return nullptr;}
 }
 extern "C" __declspec(dllexport) int __cdecl ss32_gpu_probe() noexcept {
     try{Apartment apartment;if(!GraphicsCaptureSession::IsSupported())return 0;com_ptr<ID3D11Device> d;com_ptr<ID3D11DeviceContext> c;HardwareDevice(d,c);return 1;}catch(...){return 0;}
 }
 extern "C" __declspec(dllexport) void* __cdecl ss32_gpu_open(HWND hwnd,int w,int h) noexcept {
-    try{return new Capture(hwnd,w,h);}catch(...){return nullptr;}
+    try{lastCaptureError=S_OK;return new Capture(hwnd,w,h);}catch(winrt::hresult_error const& e){lastCaptureError=e.code();return nullptr;}catch(...){lastCaptureError=E_FAIL;return nullptr;}
 }
 extern "C" __declspec(dllexport) int __cdecl ss32_gpu_read(void* handle,unsigned char* bytes,int length,int* age) noexcept {
-    try{return handle?static_cast<Capture*>(handle)->Read(bytes,length,age):-1;}catch(...){return -1;}
+    try{lastCaptureError=S_OK;int result=handle?static_cast<Capture*>(handle)->Read(bytes,length,age):-1;if(result<0)lastCaptureError=E_FAIL;return result;}catch(winrt::hresult_error const& e){lastCaptureError=e.code();return -1;}catch(...){lastCaptureError=E_FAIL;return -1;}
 }
+extern "C" __declspec(dllexport) HRESULT __cdecl ss32_gpu_last_error() noexcept {return lastCaptureError;}
 extern "C" __declspec(dllexport) void __cdecl ss32_gpu_close(void* handle) noexcept {delete static_cast<Capture*>(handle);}
