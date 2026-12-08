@@ -101,6 +101,7 @@ internal sealed partial class NativeEngineModule
                 if(remaining>0)ct.WaitHandle.WaitOne(TimeSpan.FromSeconds((double)remaining/Stopwatch.Frequency));
             }
         }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){started.TrySetCanceled(ct);}
         catch(Exception e)
         {
             started.TrySetException(e);
@@ -199,11 +200,11 @@ internal static class NativeLivePipeline
     internal static async Task RunAsync(CaptureConfig config,int feedPort,Func<bool> muted,Func<int> gameDb,Func<int> micDb,
         Action<string> appState,Action<string> audioState,Action<string> status,CancellationToken ct)
     {
+        var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
+        var approval=AppWindowCapture.CreateApproval(config.ApprovedApps??throw new ArgumentException("Approved window required."));
         if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;
         var tasks=new List<Task>();
-        var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
-        var approval=AppWindowCapture.CreateApproval(config.ApprovedApps??throw new ArgumentException("Approved window required."));
         var start=new TaskCompletionSource<NativeVideoStart>(TaskCreationOptions.RunContinuationsAsynchronously);
         var queue=Channel.CreateBounded<FlvPacket>(new BoundedChannelOptions(64){SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
         long pendingBytes=0;
