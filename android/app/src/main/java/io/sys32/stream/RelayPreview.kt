@@ -33,6 +33,7 @@ internal object RelayPreview {
             surface = target
             reset()
             status = if (target == null) "Preview paused" else "Waiting for relay keyframe"
+            PhoneEventLog.add(if(target==null) "Phone preview paused" else "Phone preview requested")
         }
         if (target != null) { worker }
     }
@@ -149,6 +150,7 @@ internal object RelayPreview {
                     val c = MediaCodec.createByCodecName(hardwareCodec())
                     codec = c
                     c.configure(format,target,null,0); c.start()
+                    PhoneEventLog.add("Preview hardware decoder started: "+c.name)
                 }
                 val c = checkNotNull(codec)
                 if (pending == null) pending = snapshot(true).frame
@@ -183,7 +185,8 @@ internal object RelayPreview {
                     rendered = 0; reportAt = now
                 }
                 Thread.sleep(2)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                PhoneEventLog.add("Phone preview failed: "+e.javaClass.simpleName)
                 release(); failedEpoch = epoch
                 if (snapshot(false).generation == epoch) status = "Hardware preview unavailable · relay unaffected"
             }
