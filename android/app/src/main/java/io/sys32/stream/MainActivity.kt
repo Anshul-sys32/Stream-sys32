@@ -96,7 +96,9 @@ class MainActivity : Activity() {
     private lateinit var manualPairingPage: ScrollView
     private lateinit var previewPage: ScrollView
     private lateinit var commentsPage: LinearLayout
-    private lateinit var liveImage: ImageView
+    private lateinit var liveImage: android.view.SurfaceView
+    private lateinit var previewStatus: TextView
+    private var previewRequested = false
     private lateinit var previewButton: Button
     private lateinit var breakButton: Button
     private lateinit var cameraButton: Button
@@ -112,7 +114,6 @@ class MainActivity : Activity() {
     private var chatLabels=emptyList<String>()
     private var openedChat: String?=null
     private var liveForeground=false
-    private var previousImage: String?=null
     private lateinit var overviewTab: Button
     private lateinit var settingsTab: Button
     private var selectedPage = 0
@@ -436,16 +437,23 @@ class MainActivity : Activity() {
         live.block(text("Stream preview",23f,ink,true),12)
         liveStatus=caption("Waiting for paired desktop session.")
         live.block(liveStatus,6)
-        liveImage=ImageView(this).apply {
-            setBackgroundColor(field)
-            scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Outgoing stream preview"
+        liveImage=android.view.SurfaceView(this).apply {
+            contentDescription="Outgoing stream hardware preview"
             visibility=View.GONE
+            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                    if(previewRequested && selectedPage==2 && liveForeground) RelayPreview.show(holder.surface)
+                }
+                override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { RelayPreview.show(null) }
+            })
         }
         live.addView(liveImage,LinearLayout.LayoutParams(-1,dp(240)).apply{topMargin=dp(12)})
+        previewStatus=caption("Preview paused");live.block(previewStatus,6)
         previewButton=button("Show preview") {
-            val current=LiveControl.snapshot
-            if(LiveControl.send("preview",!(current?.optBoolean("preview")?:false)))previewButton.isEnabled=false
+            previewRequested=!previewRequested
+            if(!previewRequested) RelayPreview.show(null)
+            updateLivePages()
         }
         breakButton=button("Show break screen") {
             val current=LiveControl.snapshot
@@ -527,7 +535,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
-        if(selectedPage==2&&index!=2)LiveControl.send("preview",false)
+        if(selectedPage==2&&index!=2){previewRequested=false;RelayPreview.show(null)}
         if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
         selectedPage=index.coerceIn(0,9)
         revealPairing = false
@@ -555,7 +563,8 @@ class MainActivity : Activity() {
         val snap=LiveControl.snapshot
         val active=LiveControl.connected&&snap?.optBoolean("active")==true
         recoveryHealth.text=if(active)snap?.optString("recoveryHealth","Recovery telemetry unavailable").orEmpty() else "Recovery telemetry: waiting for desktop"
-        val preview=active&&snap?.optBoolean("preview")==true
+        val preview=active&&previewRequested&&liveForeground&&selectedPage==2
+        if(!active) previewRequested=false
         val brk=active&&snap?.optBoolean("breakActive")==true
         val cam=active&&snap?.optBoolean("cameraActive")==true
         liveStatus.text=if(!active)"Waiting for paired desktop session." else if(brk)"Break screen active" else if(cam)"Full-screen camera active" else "Desktop scene active"
@@ -568,20 +577,10 @@ class MainActivity : Activity() {
         cameraButton.text=if(cam)"Return to desktop" else "Full-screen camera"
         updateButtonIcon(cameraButton, cameraButton.text.toString())
         cameraButton.isEnabled=active&&snap?.optBoolean("canCamera")==true
-        liveImage.visibility=if(preview&&selectedPage==2)View.VISIBLE else View.GONE
-        val image=if(preview&&selectedPage==2)snap?.optString("image","")?.takeIf{it.isNotEmpty()&&it!="null"} else null
-        if(image!=previousImage){
-            previousImage=image
-            if(image==null)liveImage.setImageDrawable(null)
-            else runCatching{
-                val bytes=android.util.Base64.decode(image,android.util.Base64.DEFAULT)
-                require(bytes.size<=256*1024)
-                val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
-                require(bounds.outWidth in 1..480&&bounds.outHeight in 1..270)
-                liveImage.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size))
-            }.onFailure{liveImage.setImageDrawable(null)}
-        }
+        liveImage.visibility=if(preview)View.VISIBLE else View.GONE
+        if(preview && liveImage.holder.surface.isValid) RelayPreview.show(liveImage.holder.surface)
+        if(!preview) RelayPreview.show(null)
+        previewStatus.text=RelayPreview.status
         val accounts=if(active)snap?.optJSONArray("accounts") else null
         val ids=mutableListOf<String>();val labels=mutableListOf<String>()
         if(accounts!=null)for(i in 0 until accounts.length()){
@@ -890,6 +889,7 @@ class MainActivity : Activity() {
         liveForeground=false
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
+        previewRequested=false;RelayPreview.show(null)
         LiveControl.send("preview",false)
         LiveControl.send("chat-close");openedChat=null
         revealPairing = false
