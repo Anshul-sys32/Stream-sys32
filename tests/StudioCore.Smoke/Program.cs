@@ -246,6 +246,45 @@ catch (InvalidDataException) {}
 Check(Enumerable.Range(1,PublisherRetry.MaxRetries).Select(i=>PublisherRetry.Delay(i).TotalSeconds).SequenceEqual(new double[]{1,2,4,8}),"Bounded retry delays.");
 Console.WriteLine("FLV recovery framing and retry policy smoke tests passed.");
 
+    
+// Exercise the in-process muxer against the existing FLV reader and reconnect logic.
+byte[] nativeSps = [0x67, 0x42, 0x00, 0x1e, 0x80];
+byte[] nativePps = [0x68, 0xce, 0x06];
+var nativeVideoConfig = NativeFlvMuxer.AvcConfig(nativeSps,nativePps);
+var nativeAudioConfig = NativeFlvMuxer.AacConfig();
+uint nativeDts = 0x01020304;
+var nativeKey = NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x06, 0x80], [0x65, 0x88, 0x80] },nativeDts,-2);
+var nativeDelta = NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x41, 0x80] },nativeDts+33,3);
+var nativeAudio = NativeFlvMuxer.AacAccessUnit(new byte[] { 0x21, 0x10 },nativeDts+21);
+Check(NativeFlvMuxer.Header().SequenceEqual(flvHeader)&&NativeFlvMuxer.Header(false)[4]==1,"Native mux header flags.");
+Check(nativeVideoConfig.Raw.Skip(11).Take(24).SequenceEqual(new byte[] {
+    0x17,0,0,0,0,1,0x42,0,0x1e,0xff,0xe1,0,5,0x67,0x42,0,0x1e,0x80,1,0,3,0x68,0xce,0x06
+}),"Native AVC decoder configuration bytes.");
+Check(nativeAudioConfig.Raw.Skip(11).Take(4).SequenceEqual(new byte[] {0xaf,0,0x11,0x90}),"AAC-LC 48 kHz stereo configuration.");
+Check(nativeKey.Raw.Skip(11).Take(18).SequenceEqual(new byte[] {
+    0x17,1,0xff,0xff,0xfe,0,0,0,2,0x06,0x80,0,0,0,3,0x65,0x88,0x80
+}),"Native AVC NAL lengths and signed composition timestamp.");
+Check(nativeDelta.Raw.Skip(13).Take(3).SequenceEqual(new byte[] {0,0,3}),"Positive composition timestamp.");
+Check(nativeAudio.Raw.Skip(11).Take(4).SequenceEqual(new byte[] {0xaf,1,0x21,0x10}),"Raw AAC frame.");
+using var nativeFlv = new MemoryStream(NativeFlvMuxer.Header().Concat(nativeVideoConfig.Raw).Concat(nativeAudioConfig.Raw)
+    .Concat(nativeKey.Raw).Concat(nativeAudio.Raw).Concat(nativeDelta.Raw).ToArray());
+var nativeReader = await FlvStream.OpenAsync(nativeFlv,default);
+Check((await nativeReader.ReadAsync(default))!.Raw.SequenceEqual(nativeVideoConfig.Raw),"Native AVC config accepted.");
+Check((await nativeReader.ReadAsync(default))!.Raw.SequenceEqual(nativeAudioConfig.Raw),"Native AAC config accepted.");
+var nativeReadKey = (await nativeReader.ReadAsync(default))!;
+Check(nativeReadKey.IsKeyframe&&nativeReadKey.Timestamp==nativeDts,"Native IDR and extended timestamp.");
+Check(nativeReader.Bootstrap(nativeReadKey).Count()==4,"Native stream supports existing reconnect bootstrap.");
+Check((await nativeReader.ReadAsync(default))!.Raw.SequenceEqual(nativeAudio.Raw),"Native AAC frame accepted.");
+Check(!(await nativeReader.ReadAsync(default))!.IsKeyframe&&await nativeReader.ReadAsync(default)==null,"Native delta frame and clean end.");
+Reject(()=>NativeFlvMuxer.AvcConfig(new byte[] {0,0,0,1},nativePps));
+Reject(()=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x67, 0x80] },0));
+Reject(()=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x65, 0x80], [0x41, 0x80] },0));
+Reject(()=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x65, 0x80] },0,8388608));
+Reject(()=>NativeFlvMuxer.AacAccessUnit(Array.Empty<byte>(),0));
+Reject(()=>NativeFlvMuxer.AacAccessUnit(new byte[FlvStream.MaxTagSize],0));
+Console.WriteLine("Native FLV framing tests passed.");
+
+
 var cellularPlan = BandwidthPlan.Estimate(2,1,5840,160,true,false);
 Check(cellularPlan.PcUplinkMbps==12 && cellularPlan.CellularUplinkMbps==18 && cellularPlan.EncodedFeeds==2,"Phone fanout saves duplicate PC traffic only.");
 Check(Math.Abs(cellularPlan.SuggestedCellularMbps-23.4)<.001,"Bandwidth headroom.");
