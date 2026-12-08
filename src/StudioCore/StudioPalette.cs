@@ -7,6 +7,7 @@ public static class StudioPalette
     private static readonly string[] Keys={"CanvasBrush","SurfaceBrush","FieldBrush","BorderBrush","InkBrush","MutedBrush","AccentBrush","HoverBrush","OnAccentBrush","WarningBrush","SuccessBrush","DangerBrush","OnDangerBrush","DangerBorderBrush","PrimaryBrush","OnPrimaryBrush"};
     private static readonly Dictionary<string,string[]> Palettes=new(StringComparer.Ordinal)
     {
+        ["crimson"]=new[]{"#101116","#1B1D26","#13151D","#6D697B","#F6F3F5","#BCB7C4","#FF9BAC","#3A2330","#310B16","#FFD08A","#79E0AA","#B93E49","#FFFFFF","#F38B92","#B52C43","#FFFFFF"},
         ["studio"]=new[]{"#0C0E19","#151827","#101321","#626A86","#F4F3FF","#B3B9D0","#B79AFF","#272443","#160D2D","#F4C36F","#79E0AA","#B93E49","#FFFFFF","#F38B92","#7043D8","#FFFFFF"},
         ["teal"]=new[]{"#0D141E","#16202D","#101B28","#526477","#EFF6FB","#A3B5C6","#5EEAD4","#26394A","#0D2523","#F0BA66","#8BE3A8","#B93E49","#FFFFFF","#F38B92","#5EEAD4","#0D2523"},
         ["light"]=new[]{"#F4F7FA","#FFFFFF","#EAF0F4","#8192A2","#182735","#465A6B","#096C61","#DDE9EF","#FFFFFF","#92520A","#166C41","#AD2838","#FFFFFF","#AD2838","#096C61","#FFFFFF"},

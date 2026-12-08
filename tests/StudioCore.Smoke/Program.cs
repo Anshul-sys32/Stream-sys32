@@ -19,7 +19,7 @@ static double PaletteContrast(string a,string b)
     var x=RelativeLuminance(a);var y=RelativeLuminance(b);
     return (Math.Max(x,y)+0.05)/(Math.Min(x,y)+0.05);
 }
-foreach(var themeId in new[]{"studio","teal","light","midnight","graphite"})
+foreach(var themeId in new[]{"studio","crimson","teal","light","midnight","graphite"})
 {
     var palette=StudioPalette.Get(themeId);
     Check(palette.Count==16,"All semantic palette tokens present.");

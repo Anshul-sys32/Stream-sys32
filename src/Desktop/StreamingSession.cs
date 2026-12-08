@@ -25,6 +25,8 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     public int ConfiguredKbps=>config.Bitrate;
+    public double PlannedUploadMbps=>targets.Sum(t=>(t.EffectiveKbps(config.Bitrate)+160)/1000.0);
+    public int PlannedEncoderGroups=>BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public bool HasIndependentRates=>targets.Any(t=>t.BitrateOverride.HasValue);
     public string BitrateSummary=>targets.Count==0?$"{config.Bitrate:N0} kbps":string.Join(" / ",targets.Select(t=>t.EffectiveKbps(config.Bitrate)).Distinct().OrderByDescending(x=>x).Select(x=>x.ToString("N0")))+" kbps";
     public IReadOnlyList<(string Label,int Kbps)> DestinationRates()=>targets.Select(t=>($"{t.Label} · {(t.Vertical?"Vertical":"Horizontal")}",t.EffectiveKbps(config.Bitrate))).ToArray();

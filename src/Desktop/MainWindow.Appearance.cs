@@ -25,7 +25,7 @@ public partial class MainWindow
     {
         string id=StudioPalette.DefaultId;
         try{if(File.Exists(ThemePath)&&new FileInfo(ThemePath).Length<=64){var saved=File.ReadAllText(ThemePath).Trim();if(StudioPalette.Contains(saved))id=saved;}}catch{}
-        var choice=id switch{"teal"=>Theme_teal,"light"=>Theme_light,"midnight"=>Theme_midnight,"graphite"=>Theme_graphite,_=>Theme_studio};
+        var choice=id switch{"crimson"=>Theme_crimson,"teal"=>Theme_teal,"light"=>Theme_light,"midnight"=>Theme_midnight,"graphite"=>Theme_graphite,_=>Theme_studio};
         choice.IsChecked=true;
         ApplyTheme(id);
         ThemeStatus.Text="Selected: "+AutomationProperties.GetName(choice);

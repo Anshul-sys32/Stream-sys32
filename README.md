@@ -43,7 +43,7 @@ These are starting targets, not measured performance guarantees. Each destinatio
 
 ## Appearance
 
-Studio violet is the default purple/navy theme on Windows and Android. Windows also offers the original Studio teal, Daylight, Midnight blue and Warm graphite under Settings → Appearance & themes. See [Studio appearance](docs/STUDIO_APPEARANCE.md).
+Studio violet is the default purple/navy theme on Windows and Android. The Windows workspace uses a compact sidebar and live overview; Studio crimson is an additional optional theme. Windows also offers the original Studio teal, Daylight, Midnight blue and Warm graphite under Settings → Appearance & themes. See [Studio appearance](docs/STUDIO_APPEARANCE.md).
 
 ## Documentation
 

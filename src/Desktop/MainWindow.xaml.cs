@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         Config.SelectionChanged += (_,e) => { if (ReferenceEquals(e.OriginalSource,Config)) RefreshWorkflow(); };
         Config.IsEnabledChanged += (_,_) => RefreshWorkflow();
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
+        Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
@@ -96,6 +97,60 @@ public partial class MainWindow : Window
     {
         if (!Config.IsEnabled || sender is not Button b || !int.TryParse(b.Tag?.ToString(),out int index)) return;
         NavigateCard(index);
+    }
+    private void FocusLivePreview(object sender,RoutedEventArgs e)
+    {
+        if(!monitoring)return;
+        LivePreviewCard.BringIntoView();LivePreviewCard.Focus();
+    }
+    private void SidebarNavigate(object sender,RoutedEventArgs e)
+    {
+        if(sender is not Button b||b.Tag is not string key)return;
+        if(key=="help"){ShowFirstStreamGuide(sender,e);return;}
+        if(key is "monitor" or "logs")
+        {
+            if(!monitoring)
+            {
+                if(!Config.IsEnabled||session!=null)return;
+                monitoring=true;workflowParents.Clear();
+                Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;
+            }
+            WorkflowMonitor.SelectedIndex=key=="logs"?3:0;RefreshWorkflow();return;
+        }
+        if(!Config.IsEnabled||session!=null||monitoring&&StopButton.IsEnabled)return;
+        if(monitoring){monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
+        workflowParents.Clear();
+        routeBack=NetworkMode.SelectedIndex==2?0:13;
+        switch(key)
+        {
+            case "home":Config.SelectedItem=StudioHomePage;break;
+            case "setup":Config.SelectedIndex=0;break;
+            case "destinations":Config.SelectedIndex=2;break;
+            case "scenes":Config.SelectedIndex=3;RefreshThumbnailTargets();break;
+            case "settings":NavigateCard(5);break;
+            case "profiles":NavigateCard(5);NavigateCard(10);break;
+            case "tools":NavigateCard(5);NavigateCard(8);NavigateCard(21);break;
+        }
+        RefreshWorkflow();
+    }
+    private void RefreshSidebar(int page,bool busy)
+    {
+        if(NavHome==null||NavHelp==null)return;
+        bool locked=busy||session!=null||monitoring&&StopButton.IsEnabled;
+        var navs=new[]{NavHome,NavSetup,NavDestinations,NavScenes,NavMonitor,NavSettings,NavProfiles,NavTools,NavLogs};
+        Button? selected=monitoring?(WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
+            ReferenceEquals(Config.SelectedItem,StudioHomePage)?NavHome:
+            page is 0 or 1 or 13 or 33?NavSetup:page is 2 or 17 or 41 or 42?NavDestinations:page is 3 or 34 or 35 or 36?NavScenes:
+            page==4?NavSetup:page==10||workflowParents.Contains(10)?NavProfiles:page==21?NavTools:NavSettings;
+        foreach(var nav in navs)
+        {
+            bool liveNav=nav==NavMonitor||nav==NavLogs;
+            nav.IsEnabled=liveNav?(monitoring||!locked):!locked;
+            bool current=nav==selected;
+            nav.SetResourceReference(Control.BackgroundProperty,current?"HoverBrush":"CanvasBrush");
+            nav.SetResourceReference(Control.BorderBrushProperty,current?"AccentBrush":"CanvasBrush");
+            nav.SetResourceReference(Control.ForegroundProperty,current?"AccentBrush":"InkBrush");
+        }
     }
     private void FocusLiveDestinations(object sender,RoutedEventArgs e)
     {
@@ -147,6 +202,7 @@ public partial class MainWindow : Window
     {
         if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
+        RefreshSidebar(page,!Config.IsEnabled);
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
@@ -158,7 +214,7 @@ public partial class MainWindow : Window
         WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
-        WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0?Visibility.Visible:Visibility.Collapsed);
+        WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0&&!ReferenceEquals(Config.SelectedItem,StudioHomePage)?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
         WorkflowBack.Content=monitoring?(WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;

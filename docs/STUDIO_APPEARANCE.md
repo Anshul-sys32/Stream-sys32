@@ -31,3 +31,7 @@ The independent comments windows and the layout editor inherit the selected pale
 ## Icon-first live dashboard
 
 Monitoring & Controls now uses the reference's three-column, nine-action tile layout with large centered vector icons and readable labels. Capture preview and additional tools are separate pages reached from the dashboard and returned from using Back. The main page keeps actual session state, destination rows and microphone/scene warnings. Unavailable controls remain visible but disabled; no fake status, preview or statistics are shown. This changes the dashboard layout, not its streaming implementation.
+
+## Desktop workspace layout and Studio crimson
+
+The desktop uses a compact persistent sidebar and a Home page, with the existing sequential setup and nested settings pages preserved. The live overview puts the opt-in preview, actual destination rows, nine icon actions and configured upload/encoder estimates side by side. Configuration shortcuts are locked while capture is active; deeper controls remain on dedicated pages. Studio crimson is an optional theme inspired by the red concept sheets. Studio violet remains the default. No fake telemetry, unsupported control, or sample platform account is shown.
