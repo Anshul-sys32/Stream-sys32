@@ -17,6 +17,17 @@ string dir=Path.Combine(Path.GetTempPath(),"ss32-layout-test-"+Guid.NewGuid().To
 Directory.CreateDirectory(dir);
 try
 {
+    var rawVideo=Path.Combine(dir,"phone-test.i420");
+    var rawAudio=Path.Combine(dir,"phone-test.pcm");
+    var rawMixer=MicrophoneMix.BuildMixer(2,0,false,true,1);
+    await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=red:s=1280x720:r=30:d=0.2",
+        "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=0.2",
+        "-f","lavfi","-i","sine=frequency=880:sample_rate=48000:duration=0.2",
+        "-filter_complex",rawMixer,"-map","0:v:0","-an","-r","30","-pix_fmt","yuv420p","-c:v","rawvideo","-threads","1","-f","rawvideo",rawVideo,
+        "-map","[aout0]","-vn","-ac","2","-ar","48000","-c:a","pcm_s16le","-f","s16le",rawAudio);
+    Check(new FileInfo(rawVideo).Length==1280L*720*3/2*6,"Phone raw I420 framing.");
+    var pcm=File.ReadAllBytes(rawAudio);
+    Check(pcm.Length>=30000&&pcm.Length%4==0&&pcm.Any(b=>b!=0),"Phone mixed stereo PCM framing and signal.");
     string image=Path.Combine(dir,"asset.png"),gif=Path.Combine(dir,"asset.gif");
     await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","color=blue:s=160x100:r=1","-frames:v","1","-threads","1",image);
     await Run("-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=s=160x100:r=5","-t","1","-threads","1",gif);
