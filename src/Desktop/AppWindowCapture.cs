@@ -180,7 +180,7 @@ internal static class AppWindowCapture
     {
         internal readonly object Gate=new();
         internal byte[] Pixels;
-        internal Mailbox(int width,int height)=>Pixels=new byte[width*height*4];
+        internal Mailbox(int width,int height,bool planar=false)=>Pixels=new byte[planar?width*height*3/2:width*height*4];
         internal AppWindowIdentity? Id;
         internal long At;
     }
@@ -221,13 +221,13 @@ internal static class AppWindowCapture
             finally{lock(mailbox.Gate)mailbox.Id=null;Interlocked.Exchange(ref captureBusy,0);}
         }
     }
-    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers,bool borderless,Action<string>? diagnostic)
+    private static void GpuWorker(Approval approved,Mailbox mailbox,CancellationToken ct,int rate,int width,int height,bool swapBuffers,bool borderless,Action<string>? diagnostic,NativeEngineInstall? nativeEngine)
     {
         while(Interlocked.CompareExchange(ref captureBusy,1,0)!=0)
         {if(ct.IsCancellationRequested)return;Thread.Sleep(100);}
         GpuWindowCapture? capture=null;
         AppWindowIdentity? identity=null;
-        var frame=new byte[width*height*4];
+        var frame=new byte[mailbox.Pixels.Length];
         long retryAt=0,lastDiagnostic=-10000;
         bool firstFrameReported=false;
         void Report(string message){long now=Environment.TickCount64;if(now-lastDiagnostic<5000)return;lastDiagnostic=now;diagnostic?.Invoke(message);}
@@ -243,15 +243,15 @@ internal static class AppWindowCapture
                 if(foreground.HasValue&&capture==null&&began>=retryAt)
                 {
                     identity=foreground;
-                    try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height,borderless);}
-                    catch(Exception e){Report($"WGC open failed at {GpuWindowCapture.LastStage()} ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying approved window only.");retryAt=began+2000;}
+                    try{capture=new GpuWindowCapture(new IntPtr(identity.Value.Handle),width,height,borderless,nativeEngine);}
+                    catch(Exception e){Report(nativeEngine!=null?$"Native GPU capture open failed ({e.Message}, HRESULT 0x{e.HResult:X8}); retrying approved window only.":$"WGC open failed at {GpuWindowCapture.LastStage()} ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying approved window only.");retryAt=began+2000;}
                 }
                 if(capture!=null&&identity.HasValue)
                 {
                     try
                     {
                         int result=capture.Read(frame,out int age);
-                        if(result<0){Report($"WGC frame read failed (native code {result}, HRESULT 0x{GpuWindowCapture.LastError():X8}); retrying approved window only.");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                        if(result<0){Report($"WGC frame read failed (native code {result}, HRESULT 0x{capture.ReadError():X8}); retrying approved window only.");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
                         else if(result==1)
                         {
                             bool ok=age>=0&&age<=180&&Foreground(approved)==identity;
@@ -272,21 +272,26 @@ internal static class AppWindowCapture
         catch{}
         finally{try{Reset();}finally{Interlocked.Exchange(ref captureBusy,0);}}
     }
-    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false,bool borderless=false,Action<string>? diagnostic=null)
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,int rate,Action<string> state,CancellationToken ct,bool gpu=false,int width=Width,int height=Height,bool swapBuffers=false,bool borderless=false,Action<string>? diagnostic=null,NativeEngineInstall? nativeEngine=null)
     {
         if(choices.Count==0)throw new ArgumentException("No approved windows.");
         var approved=CreateApproval(choices);
         if(!gpu&&(width!=Width||height!=Height))throw new ArgumentException("Invalid compatibility capture size.");
-        var mailbox=new Mailbox(width,height);var slate=Slate(width,height);var send=new byte[slate.Length];
+        if(nativeEngine!=null&&!gpu)throw new ArgumentException("Native I420 requires approved GPU capture.");
+        var mailbox=new Mailbox(width,height,nativeEngine!=null);
+        byte[] slate;
+        if(nativeEngine!=null){slate=new byte[width*height*3/2];Array.Fill(slate,(byte)16,0,width*height);Array.Fill(slate,(byte)128,width*height,slate.Length-width*height);}
+        else slate=Slate(width,height);
+        var send=new byte[slate.Length];
         using var workerStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var client=await listener.AcceptTcpClientAsync(ct);listener.Stop();
         var stream=client.GetStream();
         var connectedAt=Environment.TickCount64;
-        diagnostic?.Invoke($"Selected-app transport connected: {width}x{height} at {rate} source FPS.");
+        diagnostic?.Invoke($"Selected-app transport connected: {width}x{height} at {rate} source FPS ({(nativeEngine!=null?"native GPU I420":"BGRA")}).");
         // CaptureWorker may remain blocked inside PrintWindow after cancellation.
         // It never owns the network stream; the writer keeps sending privacy frames.
         var workerToken=workerStop.Token;
-        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers,borderless,diagnostic);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
+        var worker=new Thread(()=>{if(gpu)GpuWorker(approved,mailbox,workerToken,rate,width,height,swapBuffers,borderless,diagnostic,nativeEngine);else CaptureWorker(approved,mailbox,workerToken,rate);}){IsBackground=true,Name="Stream-sys32 approved window capture"};
         worker.Start();
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1.0/rate));
         try
