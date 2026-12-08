@@ -41,6 +41,28 @@ public partial class MainWindow
         return (process.ExitCode,(await stdout)+(await stderr));
     }
 
+    private async Task<bool> CheckRawEngineAsync()
+    {
+        ResetEngineSelection();
+        foreach(var binary in EngineCandidates())
+        {
+            try
+            {
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var probe=await ProbeEngine(binary,new[]{"-hide_banner","-nostdin","-loglevel","error","-f","lavfi","-i","color=s=320x240:r=30","-frames:v","1","-an","-vf","format=yuv420p","-c:v","rawvideo","-threads","1","-f","null","-"},timeout.Token);
+                if(probe.Code!=0)continue;
+                bool queue=await CaptureInputOptions.ProbeTcpAsync(binary,true,timeout.Token);
+                if(!queue&&!await CaptureInputOptions.ProbeTcpAsync(binary,false,CancellationToken.None))continue;
+                resolvedEngine=binary;resolvedEncoder="Android hardware H.264";resolvedInputQueue=queue;
+                EngineStatus.Text="Raw capture engine ready; H.264 hardware encoding will be tested on the phone.";
+                return true;
+            }
+            catch{}
+        }
+        EngineStatus.Text="No compatible FFmpeg raw capture engine found.";
+        return false;
+    }
+
     private async Task<bool> CheckEncoderAsync(bool horizontal=true,bool vertical=false,int fps=30,int bitrate=4500,bool videoControl=false,bool audioControl=false,int outputHeight=1080,IReadOnlyList<BitrateFeed>? rateGroups=null)
     {
         ResetEngineSelection();
