@@ -17,18 +17,35 @@ public partial class MainWindow
             var engine=NativeEngineExtension.Installed();
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
             EnableNativeExtension.IsEnabled=engine!=null;
-            EnableNativeGpuAudio.IsEnabled=engine?.Version=="0.1.1";
+            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
+            NativeCodecTest.IsEnabled=engine?.Version=="0.1.2";
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
             UninstallNativeExtension.IsEnabled=engine!=null;
             if(engine==null)EnableNativeExtension.IsChecked=false;
         }
         catch
         {
-            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;
             EnableNativeGpuAudio.IsChecked=false;EnableNativeGpuAudio.IsEnabled=false;
             NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
             UninstallNativeExtension.IsEnabled=true;
         }
+    }
+    private async void TestNativeCodecs(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        NativeCodecResult.Text="Running local synthetic codec test…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException("Import native engine v0.1.2 first.");
+                using var module=new NativeEngineModule(engine);return module.TestNativeCodecs();
+            });
+        }
+        catch{NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
     }
     private async void ImportNativeExtension(object sender,RoutedEventArgs e)
     {
