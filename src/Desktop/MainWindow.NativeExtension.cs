@@ -19,13 +19,15 @@ public partial class MainWindow
             EnableNativeExtension.IsEnabled=engine!=null;
             EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
             NativeCodecTest.IsEnabled=engine?.Version=="0.1.2";
+            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
+            if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
             UninstallNativeExtension.IsEnabled=engine!=null;
             if(engine==null)EnableNativeExtension.IsChecked=false;
         }
         catch
         {
-            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
             EnableNativeGpuAudio.IsChecked=false;EnableNativeGpuAudio.IsEnabled=false;
             NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
             UninstallNativeExtension.IsEnabled=true;
@@ -53,7 +55,7 @@ public partial class MainWindow
         var picker=new OpenFileDialog{Title="Import SYS32 Native Engine",Filter="Native engine ZIP (*.zip)|*.zip",CheckFileExists=true,Multiselect=false};
         if(picker.ShowDialog(this)!=true)return;
         if(MessageBox.Show(this,"A native DLL can execute with your Windows user permissions. Verify the ZIP SHA-256 against the private release and install only a package you trust. Installation does not execute it or enable it. Continue?","Trust native extension",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-        Config.IsEnabled=false;captureProbeBusy=true;StartButton.IsEnabled=false;EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;
+        Config.IsEnabled=false;captureProbeBusy=true;StartButton.IsEnabled=false;EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;EnableNativeWasapi.IsChecked=false;
         try
         {
             var installed=await Task.Run(()=>NativeEngineExtension.Install(picker.FileName));
@@ -66,7 +68,7 @@ public partial class MainWindow
     {
         if(session!=null||captureProbeBusy)return;
         if(MessageBox.Show(this,"Deactivate and uninstall the active native engine package?","Native engine",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-        EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;
+        EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;EnableNativeWasapi.IsChecked=false;
         try{NativeEngineExtension.Remove();Log("Native engine extension deactivated.");}
         catch(Exception ex){MessageBox.Show(this,ex.Message,"Native engine",MessageBoxButton.OK,MessageBoxImage.Warning);}
         RefreshNativeExtension();
