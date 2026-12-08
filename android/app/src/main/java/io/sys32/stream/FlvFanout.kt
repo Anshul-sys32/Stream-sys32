@@ -13,7 +13,8 @@ internal class FlvFanout(
     private val status: (Int, String) -> Unit,
     private val bytes: (Long) -> Unit,
     private val metrics: (Int, String, RecoveryQueue.Metrics, Long, Long, Long) -> Unit = { _,_,_,_,_,_ -> },
-    private val abortInput: () -> Unit = {}
+    private val abortInput: () -> Unit = {},
+    private val preview: (FlvTag) -> Unit = {}
 ) {
     private class Output {
         val queue = RecoveryQueue()
@@ -128,6 +129,7 @@ internal class FlvFanout(
             // Drain even if all outputs are permanently rejected, so recording and capture stay alive.
             while (!finished.get()) {
                 val tag = reader.next() ?: break
+                runCatching { preview(tag) }
                 if (tag.type==18) metadata=tag
                 if (tag.type==9 && tag.data[1].toInt()==0) videoConfig=tag
                 if (tag.type==8 && tag.data[1].toInt()==0) audioConfig=tag
