@@ -211,7 +211,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/RAWTEST/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -225,6 +225,16 @@ class RelayService : Service() {
                 val reply = if (uplinkNetwork != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
+                return
+            }
+            if (protocol == "SS32/RAWTEST/1") {
+                if(!rawEncoderPermit.tryAcquire())return
+                count.incrementAndGet();discardActive.incrementAndGet()
+                try {
+                    val w=line(input).toInt();val h=line(input).toInt();val fps=line(input).toInt();val kbps=line(input).toInt()
+                    client.soTimeout=10000
+                    RawPhoneEncoder.serve(input,client.outputStream,w,h,fps,kbps){ bytes -> discarded.addAndGet(bytes) }
+                } finally { discardActive.decrementAndGet();count.decrementAndGet();rawEncoderPermit.release() }
                 return
             }
             if (protocol == "SS32/DISCARD/1") {
@@ -330,6 +340,7 @@ class RelayService : Service() {
             permits.release()
         }
     }
+    private val rawEncoderPermit = Semaphore(1)
     private val discardPermits = Semaphore(4)
     private fun handleDiscard(client: SSLSocket,input: InputStream) {
         if(!discardPermits.tryAcquire())return
