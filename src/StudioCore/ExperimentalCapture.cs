@@ -2,10 +2,12 @@ namespace StreamSys32.Studio;
 
 public static class ExperimentalCapture
 {
-    public static int AppSourceFps(int outputFps,int limit)
+    public static bool ValidOutputFps(int fps)=>fps is >=15 and <=60;
+    public static bool ValidSourceLimit(int limit)=>limit==0||ValidOutputFps(limit);
+    public static int AppSourceFps(int outputFps,int limit,bool gpu=true)
     {
-        if(limit is not (15 or 20 or 30)||outputFps is not (30 or 60))throw new ArgumentException("Invalid capture FPS.");
-        return Math.Min(outputFps,limit);
+        if(!ValidSourceLimit(limit)||!ValidOutputFps(outputFps))throw new ArgumentException("Invalid capture FPS.");
+        return Math.Min(Math.Min(outputFps,limit==0?outputFps:limit),gpu?60:30);
     }
 
     // Resize and convert once per orientation, then split for distinct rate groups.
