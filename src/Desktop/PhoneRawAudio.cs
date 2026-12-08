@@ -29,12 +29,19 @@ internal static class PhoneRawAudio
         var block=new byte[4096]; // 1024 stereo PCM samples per AAC access unit
         async Task Send()
         {
+            bool first=true;
             while(!stop.IsCancellationRequested)
             {
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                deadline.CancelAfter(TimeSpan.FromSeconds(8));
-                await source.ReadExactlyAsync(block,deadline.Token);
-                await tls.WriteAsync(block,deadline.Token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(first?20:8));
+                try{await source.ReadExactlyAsync(block,deadline.Token);}
+                catch(OperationCanceledException) when(!stop.IsCancellationRequested){throw new TimeoutException("FFmpeg PCM output stalled before a complete audio block.");}
+                if(first)status("First complete PCM block received from FFmpeg.");
+                using var sendDeadline=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                sendDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+                try{await tls.WriteAsync(block,sendDeadline.Token);}
+                catch(OperationCanceledException) when(!stop.IsCancellationRequested){throw new TimeoutException("Raw audio TLS write stalled.");}
+                if(first){status("First complete PCM block sent to phone.");first=false;}
             }
         }
         async Task Monitor()
@@ -53,6 +60,7 @@ internal static class PhoneRawAudio
         }
         var sending=Send();var monitoring=Monitor();
         try{await await Task.WhenAny(sending,monitoring);}
+        catch(TimeoutException e) when(!ct.IsCancellationRequested){status(e.Message);throw;}
         finally{stop.Cancel();try{await Task.WhenAll(sending,monitoring);}catch when(stop.IsCancellationRequested){}}
     }
 }
