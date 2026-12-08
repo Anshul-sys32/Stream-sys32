@@ -11,13 +11,14 @@ import java.util.ArrayDeque
 
 /** A best-effort, bounded tap on one authenticated FLV feed. Never calls a codec on the relay thread. */
 internal object RelayPreview {
-    private data class Config(val lengthSize: Int, val sps: ByteArray, val pps: ByteArray)
+    internal data class Config(val lengthSize: Int, val sps: ByteArray, val pps: ByteArray)
     private data class Frame(val tag: FlvTag, val generation: Long)
     private data class State(val surface: Surface?, val config: Config?, val generation: Long, val frame: Frame?)
     private val lock = Any()
     private val queue = ArrayDeque<Frame>()
     private var queuedBytes = 0
     private var owner: Any? = null
+    private val sources = LinkedHashMap<Any,Config?>()
     private var config: Config? = null
     private var surface: Surface? = null
     private var generation = 0L
@@ -38,12 +39,14 @@ internal object RelayPreview {
 
     fun open(): Any = Any().also { id ->
         synchronized(lock) {
+            sources[id] = null
             if (owner == null) { owner = id; config = null; reset() }
         }
     }
     fun close(id: Any) {
         synchronized(lock) {
-            if (owner === id) { owner = null; config = null; reset(); if (surface != null) status = "Waiting for relay feed" }
+            sources.remove(id)
+            if (owner === id) { owner = sources.keys.firstOrNull(); config = sources[owner]; reset(); if (surface != null) status = "Waiting for relay feed" }
         }
     }
     private fun reset() { generation++; queue.clear(); queuedBytes = 0; needsKey = true }
@@ -51,13 +54,15 @@ internal object RelayPreview {
     fun offer(id: Any, tag: FlvTag) {
         if (tag.type != 9 || tag.data.size < 5 || (tag.data[0].toInt() and 15) != 7) return
         synchronized(lock) {
-            if (owner !== id) return
+            if (!sources.containsKey(id)) return
             val packet = tag.data[1].toInt()
             if (packet == 0) {
-                config = runCatching { configuration(tag.data) }.getOrNull()
-                reset()
+                val parsed = runCatching { configuration(tag.data) }.getOrNull()
+                sources[id] = parsed
+                if (owner === id) { config = parsed; reset() }
                 return
             }
+            if (owner !== id) return
             if (packet != 1 || surface == null || config == null) return
             val key = (tag.data[0].toInt() and 0xf0) == 0x10
             if (queue.size >= 24 || queuedBytes + tag.data.size > 8 * 1024 * 1024) reset()
@@ -67,7 +72,7 @@ internal object RelayPreview {
         }
     }
 
-    private fun configuration(data: ByteArray): Config {
+    internal fun configuration(data: ByteArray): Config {
         require(data.size >= 12 && data[5].toInt() == 1)
         var pos = 11
         fun parameterSets(count: Int): ByteArray {
@@ -89,7 +94,8 @@ internal object RelayPreview {
         return Config(length,sps,pps)
     }
 
-    private fun annexB(data: ByteArray, lengthSize: Int): ByteArray {
+    internal fun annexB(data: ByteArray, lengthSize: Int): ByteArray {
+        require(lengthSize in 1..4 && data.size >= 5)
         var pos = 5
         val out = ByteArrayOutputStream(data.size)
         while (pos < data.size) {
