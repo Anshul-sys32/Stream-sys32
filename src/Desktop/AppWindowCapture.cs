@@ -250,7 +250,7 @@ internal static class AppWindowCapture
                     try
                     {
                         int result=capture.Read(frame,out int age);
-                        if(result<0){Report($"WGC frame read failed (native code {result}); retrying approved window only.");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
+                        if(result<0){Report($"WGC frame read failed (native code {result}, HRESULT 0x{GpuWindowCapture.LastError():X8}); retrying approved window only.");Reset();identity=foreground;retryAt=Environment.TickCount64+2000;}
                         else if(result==1)
                         {
                             bool ok=age>=0&&age<=180&&Foreground(approved)==identity;
