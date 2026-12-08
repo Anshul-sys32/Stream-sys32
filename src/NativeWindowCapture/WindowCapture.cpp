@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <roapi.h>
 #include <d3d11.h>
+#include <d3d11_4.h>
 #include <dxgi.h>
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
@@ -33,6 +34,8 @@ struct Apartment {
 void HardwareDevice(com_ptr<ID3D11Device>& device, com_ptr<ID3D11DeviceContext>& context) {
     check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
         D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
+    // WGC owns a free-threaded frame pool; protect the immediate context shared with capture.
+    if(auto multithread=context.try_as<ID3D11Multithread>())multithread->SetMultithreadProtected(TRUE);
 }
 bool ValidSize(int w,int h) {return (w==1280&&h==720)||(w==1920&&h==1080);}
 bool SourceSize(int w,int h) {return w>=16&&h>=16&&w<=4096&&h<=4096;}
@@ -87,16 +90,31 @@ struct Capture {
         if(!item)throw hresult_error(E_POINTER);
         captureStage=14; sourceSize=item.Size();
         if(!SourceSize(sourceSize.Width,sourceSize.Height))throw hresult_error(E_INVALIDARG);
-        captureStage=15; pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,sourceSize);
-        captureStage=16; session=pool.CreateCaptureSession(item);
-        // Only a user-authorized, supported Windows API may suppress the border.
-        if(borderless)try{if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsBorderRequired"))session.IsBorderRequired(false);}catch(...){}
-        captureStage=17; session.StartCapture();
-        captureStage=0;
+        try {
+            captureStage=15; pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,sourceSize);
+            if(!pool)throw hresult_error(E_POINTER);
+            captureStage=16; session=pool.CreateCaptureSession(item);
+            if(!session)throw hresult_error(E_POINTER);
+            // Only a user-authorized, supported Windows API may suppress the border.
+            if(borderless)try{if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsBorderRequired"))session.IsBorderRequired(false);}catch(...){}
+            captureStage=17;
+            if(!IsWindow(hwnd)||IsIconic(hwnd))throw hresult_error(E_ABORT);
+            session.StartCapture();
+            captureStage=0;
+        } catch(...) {
+            // A throwing constructor does not call ~Capture. Explicitly close
+            // partially created WinRT resources before a fresh retry.
+            CloseCapture();
+            throw;
+        }
     }
-    ~Capture(){
+    void CloseCapture() noexcept {
         try{if(session)session.Close();}catch(...){}
         try{if(pool)pool.Close();}catch(...){}
+        session=nullptr;pool=nullptr;
+    }
+    ~Capture(){
+        CloseCapture();
         if(d2context)d2context->SetTarget(nullptr);
     }
     void PrepareSource(int sw,int sh) {
