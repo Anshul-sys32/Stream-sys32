@@ -76,6 +76,7 @@ class RelayService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        PhoneEventLog.init(this)
         if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
         if (running) return START_NOT_STICKY
         val address = intent?.getStringExtra("address") ?: run { stopSelf(); return START_NOT_STICKY }
@@ -96,7 +97,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 ${choice.label} relay").setContentText("Publishing uses only the selected validated uplink")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); discarded.set(0); state = "Starting relay"; stopReason = null
+        PhoneEventLog.add("Relay starting"); running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); discarded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -204,6 +205,7 @@ class RelayService : Service() {
                 client.startHandshake()
             } catch (ex: Exception) {
                 handshakeFailures.incrementAndGet()
+                PhoneEventLog.add("TLS handshake failed: "+ex.javaClass.simpleName)
                 val detail=RelayIdentity.describeFailure(ex)
                 tlsDiagnostic = "Last incomplete TLS attempt: $detail. Check PC pairing or event log for the client-side error."
                 android.util.Log.w("StreamSys32TLS", tlsDiagnostic)
@@ -211,7 +213,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/RAWTEST/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/RAWTEST/1","SS32/RAWAUDIO/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -220,11 +222,23 @@ class RelayService : Service() {
                 return
             }
             authenticated.incrementAndGet(); lastAuthenticatedProtocol=client.session.protocol
+            PhoneEventLog.add("Authenticated relay: "+protocol+" · "+client.session.protocol)
             tlsDiagnostic = "Relay authenticated ($protocol) · " + client.session.protocol
             if (protocol == "SS32/CHECK/1") {
                 val reply = if (uplinkNetwork != null) "OK\n" else "NC\n"
                 client.outputStream.write(reply.toByteArray(Charsets.US_ASCII))
                 client.outputStream.flush()
+                return
+            }
+            if (protocol == "SS32/RAWAUDIO/1") {
+                if(!rawAudioPermit.tryAcquire())return
+                count.incrementAndGet();discardActive.incrementAndGet()
+                try {
+                    client.soTimeout=15000
+                    RawPhoneAudio.serve(input,client.outputStream){ bytes -> discarded.addAndGet(bytes) }
+                } catch(e: EOFException){PhoneEventLog.add("Raw audio input ended")}
+                catch(e: Exception){PhoneEventLog.add("Raw audio failed: "+e.javaClass.simpleName)}
+                finally {discardActive.decrementAndGet();count.decrementAndGet();rawAudioPermit.release()}
                 return
             }
             if (protocol == "SS32/RAWTEST/1") {
@@ -233,8 +247,11 @@ class RelayService : Service() {
                 try {
                     val w=line(input).toInt();val h=line(input).toInt();val fps=line(input).toInt();val kbps=line(input).toInt()
                     client.soTimeout=10000
+                    PhoneEventLog.add("Raw video requested: "+w+"x"+h+" · "+fps+" FPS · "+kbps+" kbps")
                     RawPhoneEncoder.serve(input,client.outputStream,w,h,fps,kbps){ bytes -> discarded.addAndGet(bytes) }
-                } finally { discardActive.decrementAndGet();count.decrementAndGet();rawEncoderPermit.release() }
+                } catch(e: EOFException){PhoneEventLog.add("Raw video input ended")}
+                catch(e: Exception){PhoneEventLog.add("Raw video failed: "+e.javaClass.simpleName)}
+                finally { discardActive.decrementAndGet();count.decrementAndGet();rawEncoderPermit.release() }
                 return
             }
             if (protocol == "SS32/DISCARD/1") {
@@ -341,6 +358,7 @@ class RelayService : Service() {
         }
     }
     private val rawEncoderPermit = Semaphore(1)
+    private val rawAudioPermit = Semaphore(1)
     private val discardPermits = Semaphore(4)
     private fun handleDiscard(client: SSLSocket,input: InputStream) {
         if(!discardPermits.tryAcquire())return
@@ -428,6 +446,7 @@ class RelayService : Service() {
     private fun closeUplink() { uplinkSockets.forEach { runCatching { it.close() } } }
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
+        PhoneEventLog.add("Relay stopped")
         synchronized(lifecycleLock) {
             running = false; uplinkNetwork = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
         }
