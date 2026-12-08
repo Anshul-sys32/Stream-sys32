@@ -284,6 +284,40 @@ Reject(()=>NativeFlvMuxer.AacAccessUnit(Array.Empty<byte>(),0));
 Reject(()=>NativeFlvMuxer.AacAccessUnit(new byte[FlvStream.MaxTagSize],0));
 Console.WriteLine("Native FLV framing tests passed.");
 
+var mediaClock = new NativeMediaClock(100000,10000000);
+Check(mediaClock.VideoMilliseconds(100000+333333)==33,"Shared media clock video origin.");
+Check(mediaClock.AudioMilliseconds(100000+100000,48000)==1010,"Audio offset and exact sample counting.");
+Check(mediaClock.AudioMilliseconds(100000,48000L*3600)==3600000,"No cumulative audio timestamp rounding.");
+Reject(()=>mediaClock.VideoMilliseconds(99999));
+var interleave = new NativePacketInterleaver();
+FlvPacket V(uint t,bool key=false)=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [key?(byte)0x65:(byte)0x41,0x80] },t);
+FlvPacket A(uint t)=>NativeFlvMuxer.AacAccessUnit(new byte[]{0x21,0x10},t);
+Check(interleave.Offer(V(0,true)).Count==0,"Wait for initial audio watermark.");
+Check(interleave.Offer(A(0)).Select(p=>p.Type).SequenceEqual(new byte[]{9,8}),"Initial packets ordered.");
+Check(interleave.Offer(V(33)).Count==0,"Hold leading video until audio catches up.");
+Check(interleave.Offer(A(21)).Single().Timestamp==21,"Earlier audio released first.");
+Check(interleave.Offer(A(42)).Single().Timestamp==33,"Video released once audio advances.");
+Check(interleave.CompleteTrack(9).Single().Timestamp==42&&interleave.PendingBytes==0,"Normal video EOF flushes audio.");
+var videoOnly = new NativePacketInterleaver(false);
+Check(videoOnly.Offer(V(0,true)).Single().IsKeyframe,"Video-only does not wait for audio.");
+void RejectInterleave(Action run)
+{
+    try { run(); } catch(InvalidOperationException) { return; }
+    throw new Exception("Invalid native interleave accepted.");
+}
+RejectInterleave(()=>new NativePacketInterleaver().Offer(V(0)));
+videoOnly.Offer(V(10000,true));
+RejectInterleave(()=>videoOnly.Offer(V(1)));
+var tinyInterleave = new NativePacketInterleaver(maxPackets:1);
+tinyInterleave.Offer(V(0,true));
+RejectInterleave(()=>tinyInterleave.Offer(V(33)));
+Check(tinyInterleave.PendingPackets==0&&tinyInterleave.PendingBytes==0,"Overflow clears pending media.");
+RejectInterleave(()=>tinyInterleave.Offer(A(0)));
+var skewInterleave = new NativePacketInterleaver(maxSkewMilliseconds:100);
+RejectInterleave(()=>skewInterleave.Offer(V(101,true)));
+Console.WriteLine("Native media clock and DTS interleaving tests passed.");
+
+
 
 var cellularPlan = BandwidthPlan.Estimate(2,1,5840,160,true,false);
 Check(cellularPlan.PcUplinkMbps==12 && cellularPlan.CellularUplinkMbps==18 && cellularPlan.EncodedFeeds==2,"Phone fanout saves duplicate PC traffic only.");
