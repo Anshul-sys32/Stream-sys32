@@ -316,6 +316,11 @@ RejectInterleave(()=>tinyInterleave.Offer(A(0)));
 var skewInterleave = new NativePacketInterleaver(maxSkewMilliseconds:100);
 RejectInterleave(()=>skewInterleave.Offer(V(101,true)));
 Console.WriteLine("Native media clock and DTS interleaving tests passed.");
+var annex = NativeAnnexB.Parse(new byte[]{0,0,0,1,0x67,0x42,0x80,0,0,1,0x68,0x80,0,0,0,1,0x65,0x88,0x80,0,0});
+Check(annex.Length==3&&annex[0].SequenceEqual(new byte[]{0x67,0x42,0x80})&&annex[2].SequenceEqual(new byte[]{0x65,0x88,0x80}),"Native Annex B mixed start codes and trailing padding.");
+Reject(()=>NativeAnnexB.Parse(new byte[]{0,0,1,0,0,1,0x65}));
+Reject(()=>NativeAnnexB.Parse(new byte[]{1,2,3,4}));
+
 
 
 
