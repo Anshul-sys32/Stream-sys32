@@ -70,7 +70,7 @@ internal object RawPhoneEncoder {
     internal fun videoTag(units: List<ByteArray>,timestamp: Long,key: Boolean): FlvTag {
         val bytes=ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.write(byteArrayOf(if(key)0x17 else 0x27,1,0,0,0))
+            out.write(byteArrayOf((if(key)0x17 else 0x27).toByte(),1,0,0,0))
             units.forEach { out.writeInt(it.size);out.write(it) }
         }
         return FlvTag(9,timestamp,bytes.toByteArray())
@@ -160,7 +160,11 @@ internal object RawPhoneEncoder {
                         val format=codec.outputFormat
                         for(key in listOf("csd-0","csd-1")) {
                             val b=format.getByteBuffer(key)?.duplicate()?:continue
-                            val data=ByteArray(b.remaining());b.get(data);acceptConfig(nalUnits(data))
+                            val data=ByteArray(b.remaining());b.get(data)
+                            if(data.size>=7&&data[0]==1.toByte()&&(data[4].toInt() and 0xfc)==0xfc) {
+                                val avc=RelayPreview.configuration(byteArrayOf(0x17,0,0,0,0)+data)
+                                acceptConfig(nalUnits(avc.sps)+nalUnits(avc.pps))
+                            } else acceptConfig(nalUnits(data))
                         }
                         continue
                     }
