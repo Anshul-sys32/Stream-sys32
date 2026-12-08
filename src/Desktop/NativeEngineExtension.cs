@@ -112,7 +112,7 @@ internal static class NativeEngineExtension
     internal static void Validate(NativeEngineInstall install)=>CheckDll(ReadDll(install.Dll),install.Hash);
 }
 
-internal sealed class NativeEngineModule : IDisposable
+internal sealed partial class NativeEngineModule : IDisposable
 {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
     private static extern IntPtr LoadLibraryExW(string file,IntPtr reserved,uint flags);
