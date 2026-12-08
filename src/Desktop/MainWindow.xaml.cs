@@ -745,6 +745,8 @@ public partial class MainWindow : Window
                 long rawMbps=(outputHeight==720?1280L:1920L)*outputHeight*12*fps/1000000;
                 consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. PC capture, audio mixing and scene composition; phone H.264 and AAC encoding. No recording or internet publishing. A slow local link can hurt game performance. No fallback.";
             }
+            if(EnableNativeExtension.IsChecked==true)
+                consent+="\n\nUse the locally installed SYS32 Native Engine extension for approved-window GPU I420 capture. FFmpeg remains downstream; no automatic fallback to the built-in capture module.";
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
             bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
