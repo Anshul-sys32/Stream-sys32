@@ -656,9 +656,13 @@ public partial class MainWindow : Window
             if(gpuApp&&!await Task.Run(GpuWindowCapture.Supported))throw new ArgumentException("GPU window capture unavailable on this Windows build or driver. Uncheck GPU window capture in Display & apps to explicitly use compatibility mode.");
             bool hasScenes=UseCustomLayout.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true;
             var pipeline=await SelectVideoPipeline(approvedApps!=null,display,record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),hasScenes,fps,bitrate,outputHeight,gpuApp,experimental);
+            var probeSize=GpuVideoPipeline.Size(false,outputHeight);
+            var probeDisplay=display??DisplayCapture.Enumerate().FirstOrDefault();
+            int probeWidth=approvedApps!=null?(gpuApp?probeSize.W:AppWindowCapture.Width):probeDisplay?.Width??probeSize.W;
+            int probeHeight=approvedApps!=null?(gpuApp?probeSize.H:AppWindowCapture.Height):probeDisplay?.Height??probeSize.H;
             if(experimental&&!hasScenes)
             {
-                var gpuError=await VerifyExperimentalPipeline(pipeline,rateGroups,fps,outputHeight);
+                var gpuError=await VerifyExperimentalPipeline(pipeline,rateGroups,fps,outputHeight,probeWidth,probeHeight);
                 if(gpuError!=null)throw new ArgumentException(gpuError);
             }
             var inputError=await VerifyCaptureInputs(audio,mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
@@ -781,7 +785,7 @@ public partial class MainWindow : Window
                 {
                     var nextGroups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(next))));
                     SessionStatus.Text="Testing new encoder groups…";
-                    var probeError=experimental&&!hasScenes?await VerifyExperimentalPipeline(pipeline,nextGroups,fps,outputHeight):await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups,experimental);
+                    var probeError=experimental&&!hasScenes?await VerifyExperimentalPipeline(pipeline,nextGroups,fps,outputHeight,probeWidth,probeHeight):await VerifyOutputFormats(nextGroups.Any(g=>!g.Vertical),nextGroups.Any(g=>g.Vertical),fps,next,outputHeight,nextGroups,experimental);
                     if(captureStopRequested||closingAfterStop)break;
                     if(probeError!=null){Log("Bitrate change failed preflight; session stopped. "+probeError);break;}
                     if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display)||GpuVideoPipeline.Desktop(pipeline)&&DisplayCapture.Enumerate().Count!=1)

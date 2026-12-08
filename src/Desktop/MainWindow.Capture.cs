@@ -204,7 +204,7 @@ public partial class MainWindow
         }
         return VideoPipeline.Compatible;
     }
-    private async Task<string?> VerifyExperimentalPipeline(VideoPipeline pipeline,IReadOnlyList<BitrateFeed> groups,int fps,int height)
+    private async Task<string?> VerifyExperimentalPipeline(VideoPipeline pipeline,IReadOnlyList<BitrateFeed> groups,int fps,int height,int sourceWidth,int sourceHeight)
     {
         // Probe the selected graph with ALL concurrent encoder groups. Never broaden app capture.
         if(pipeline==VideoPipeline.Compatible)return await VerifyOutputFormats(groups.Any(g=>!g.Vertical),groups.Any(g=>g.Vertical),fps,groups[0].Kbps,height,groups,true);
@@ -212,10 +212,9 @@ public partial class MainWindow
         try
         {
             Directory.CreateDirectory(directory);
-            var size=GpuVideoPipeline.Size(false,height);
             var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
             args.AddRange(GpuVideoPipeline.Init(pipeline));
-            args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.Desktop(pipeline)?GpuVideoPipeline.DesktopSource(fps):$"testsrc=size={size.W}x{size.H}:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-filter_complex_threads","2","-filter_complex",ExperimentalCapture.SharedVideoGraph(groups,pipeline,height,ActualEncoder())});
+            args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.Desktop(pipeline)?GpuVideoPipeline.DesktopSource(fps):$"testsrc=size={sourceWidth}x{sourceHeight}:rate={fps},format=bgr0","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-filter_complex_threads","2","-filter_complex",ExperimentalCapture.SharedVideoGraph(groups,pipeline,height,ActualEncoder())});
             for(int i=0;i<groups.Count;i++)
             {
                 args.AddRange(new[]{"-map",$"[enc{i}]","-map","1:a:0","-t","0.5"});

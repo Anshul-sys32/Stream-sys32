@@ -87,6 +87,19 @@ try
     for(int i=0;i<groupedRates.Length;i++)
         Check(new FileInfo(Path.Combine(dir,$"group-{i}.flv")).Length>100,"Every distinct bitrate group must produce media.");
     Console.WriteLine("Independent grouped video/audio encoding passed.");
+    // Exercise the same no-scene shared graph on CI without requiring NVIDIA.
+    var sharedGraph=ExperimentalCapture.SharedVideoGraph(groupedRates,VideoPipeline.Compatible,720,"libx264");
+    var sharedArgs=new List<string>{"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=s=640x360:r=10","-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-filter_complex_threads","2","-filter_complex",sharedGraph};
+    for(int i=0;i<groupedRates.Length;i++)
+    {
+        sharedArgs.AddRange(new[]{"-map",$"[enc{i}]","-map","1:a:0","-t","0.5","-threads","2"});
+        sharedArgs.AddRange(CaptureEncoding.Output("libx264",10,groupedRates[i].Kbps));
+        sharedArgs.Add(Path.Combine(dir,$"shared-{i}.flv"));
+    }
+    await Run(sharedArgs.ToArray());
+    for(int i=0;i<groupedRates.Length;i++)
+        Check(new FileInfo(Path.Combine(dir,$"shared-{i}.flv")).Length>100,"Every shared resize output must produce media.");
+    Console.WriteLine("Experimental shared resize graph passed with software test encoder.");
     // Real FFmpeg graph: mute the mic tone while preserving the separate input.
     async Task<double> MicRms(bool muted,bool other,int feeds,int micGain=0,int gameGain=0)
     {
