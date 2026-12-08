@@ -232,7 +232,10 @@ internal sealed class StreamingSession
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
-        this.config = config; this.route = route; this.targets = targets; this.status = status;
+        this.config = config; this.route = route; this.targets = targets;
+        bool diagnostic=config.NativeEngine!=null;
+        this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
+        if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
@@ -274,6 +277,7 @@ internal sealed class StreamingSession
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
         try
         {
+            if(config.NativeEngine!=null)jobs.Add(SampleNativeProcessAsync(ct));
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
             if(config.PhoneRawEncoding&&(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null))
                 throw new ArgumentException("Phone encoding supports one horizontal local test feed without recording.");
@@ -533,6 +537,22 @@ internal sealed class StreamingSession
             lifetime.Dispose();
             status("Session ended.");
         }
+    }
+    private static async Task SampleNativeProcessAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var process=Process.GetCurrentProcess();using var timer=new PeriodicTimer(TimeSpan.FromSeconds(5));
+            var cpu=process.TotalProcessorTime;long at=Stopwatch.GetTimestamp();
+            while(await timer.WaitForNextTickAsync(ct))
+            {
+                process.Refresh();var now=process.TotalProcessorTime;long tick=Stopwatch.GetTimestamp();
+                double elapsed=Stopwatch.GetElapsedTime(at,tick).TotalMilliseconds;
+                if(elapsed>0)NativeDiagnosticLog.SampleProcess(Math.Max(0,(now-cpu).TotalMilliseconds/elapsed*100/Environment.ProcessorCount),process.WorkingSet64,process.Threads.Count);
+                cpu=now;at=tick;
+            }
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch{}
     }
     private static string FeedUrl(Feed feed) => $"tcp://127.0.0.1:{((IPEndPoint)feed.Listener.LocalEndpoint).Port}";
     private async Task DistributeAsync(Feed feed, CancellationToken ct)
