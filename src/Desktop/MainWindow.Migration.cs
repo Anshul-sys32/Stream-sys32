@@ -16,7 +16,7 @@ public partial class MainWindow
     private StreamingProfile MigrationBaseline()
     {
         int bitrate=int.TryParse(Bitrate.Text,out var b)&&b is >=500 and <=25000?b:4500;
-        int fps=Fps.SelectedIndex==0?30:60;
+        int fps=int.TryParse(FpsValue.Text,out int f)&&ExperimentalCapture.ValidOutputFps(f)?f:60;
         return new StreamingProfile(1,"desktop",ComboText(Encoder),bitrate,fps,AudioDevice.Text.Trim(),Array.Empty<ProfileOutput>());
     }
     private void ImportObsProfile(object sender,RoutedEventArgs e)
@@ -59,7 +59,7 @@ public partial class MainWindow
         for(int i=0;i<Encoder.Items.Count;i++)
             if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
         Bitrate.Text=profile.BitrateKbps.ToString();
-        Fps.SelectedIndex=profile.Fps==30?0:1;
+        FpsValue.Text=profile.Fps.ToString();
         foreach(var output in profile.Outputs)
         {
             AddRow(output.Label,output.Server);
