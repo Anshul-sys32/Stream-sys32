@@ -42,7 +42,7 @@ internal sealed class StreamingSession
     public bool IsStopping=>lifetime.IsCancellationRequested;
     public bool IsRelayTest=>route.RelayTest;
     public bool HasRecording=>config.Recording!=null;
-    public bool CanRestartBitrate=>!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
+    public bool CanRestartBitrate=>!config.NativeFull&&!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
     public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
     public IReadOnlyList<DestinationView> DestinationViews()
     {
