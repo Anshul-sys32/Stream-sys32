@@ -107,7 +107,7 @@ internal static class GpuAudioPipeline
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);
                     long now=Environment.TickCount64;
-                    if(now-last>=5000){status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max.");last=now;count=0;total=0;max=0;}
+                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max.");last=now;count=0;total=0;max=0;}
                 }while(await timer.WaitForNextTickAsync(token));
             }
             finally{Array.Clear(g);Array.Clear(m);Array.Clear(output);}
