@@ -39,3 +39,7 @@ The worker validates Kick's RSA signature over the exact event ID, timestamp and
 
 ## Validation
 Test preview enabled/disabled during streaming and Android page transitions; desktop and phone scene changes in both directions; duplicate/repeated commands; control disconnect/reconnect while publishing; both orientations; secondary monitor with mixed DPI; multiple account chat windows; rate limits, expired OAuth and canceled sends; real Kick signature verification and subscription delivery. Do not use a public broadcast for initial verification.
+
+## Icon-first dashboard navigation
+
+The nine large live tiles provide Capture, Bitrate, Destinations, Microphone, Break screen, Camera, Share stream link, Stream health and Ending screen. Capture opens the preview page (including comments); Destinations brings the real destination list into view. More controls opens audio levels, network telemetry, YouTube control room (when applicable), and event log. Use Back to return to the live dashboard. Existing session stop controls stay in the footer. Unavailable scene actions are visible but disabled.

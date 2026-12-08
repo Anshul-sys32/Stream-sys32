@@ -97,6 +97,12 @@ public partial class MainWindow : Window
         if (!Config.IsEnabled || sender is not Button b || !int.TryParse(b.Tag?.ToString(),out int index)) return;
         NavigateCard(index);
     }
+    private void FocusLiveDestinations(object sender,RoutedEventArgs e)
+    {
+        if(!monitoring)return;
+        LiveDestinationCard.BringIntoView();
+        LiveDestinationCard.Focus();
+    }
     private void OpenMonitorPage(object sender,RoutedEventArgs e)
     {
         if(monitoring && sender is Button b && int.TryParse(b.Tag?.ToString(),out int index)&&index>=0&&index<WorkflowMonitor.Items.Count)
