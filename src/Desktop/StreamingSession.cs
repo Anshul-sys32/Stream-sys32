@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -33,7 +33,7 @@ internal sealed class StreamingSession
     public int GroupCountAfterRate(int index,int kbps)
         =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
-    public string VideoPipelineLabel=>(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
+    public string VideoPipelineLabel=>config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
     private double captureCpu=-1;
     public double? CaptureCpuPercent=>Volatile.Read(ref captureCpu) is var value&&value>=0?value:null;
     private long lastVideoAt;
@@ -270,10 +270,51 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
-        TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null;
+        TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
         try
         {
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
+            if(config.PhoneRawEncoding)
+            {
+                if(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null||config.Layouts!=null||config.CameraDevice!=null||config.BreakImage!=null||config.EndingImage!=null||config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice)||config.MicrophoneDevice!=null)
+                    throw new ArgumentException("Raw encoding experiment supports a single video-only horizontal local test.");
+                int width=config.OutputHeight==720?1280:1920,height=config.OutputHeight;
+                var rawArgs=new List<string>{"-hide_banner","-nostdin","-loglevel","error"};
+                if(config.ApprovedApps is {} approvedRaw)
+                {
+                    var listener=new TcpListener(IPAddress.Loopback,0);appListener=listener;listener.Start(1);
+                    var rate=ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit,config.GpuAppCapture);
+                    var (w,h)=config.GpuAppCapture?GpuVideoPipeline.Size(false,height):(AppWindowCapture.Width,AppWindowCapture.Height);
+                    var port=((IPEndPoint)listener.LocalEndpoint).Port;
+                    rawArgs.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
+                    rawArgs.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,w,h,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
+                    jobs.Add(Task.Run(async ()=>{
+                        try{await AppWindowCapture.PublishAsync(approvedRaw,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,w,h,true,config.BorderlessCapture,status);}
+                        catch when(ct.IsCancellationRequested){}
+                        catch(Exception ex){status($"Raw selected-app capture failed ({ex.GetType().Name}); stopping.");Stop();}
+                    }));
+                }
+                else
+                {
+                    rawArgs.AddRange(CaptureInputOptions.Queue(config.InputQueueSupported,2));
+                    rawArgs.AddRange(new[]{"-f","gdigrab","-framerate",config.Fps.ToString()});
+                    if(config.Display!=null)rawArgs.AddRange(config.Display.Arguments());
+                    rawArgs.AddRange(new[]{"-i","desktop"});
+                }
+                var receiver=new TcpListener(IPAddress.Loopback,0);rawListener=receiver;receiver.Start(1);
+                var endpoint=$"tcp://127.0.0.1:{((IPEndPoint)receiver.LocalEndpoint).Port}";
+                rawArgs.AddRange(new[]{"-map","0:v:0","-an","-vf",$"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p","-r",config.Fps.ToString(),"-c:v","rawvideo","-threads","1","-f","rawvideo",endpoint});
+                status($"Raw phone encode target: {width}x{height} at {config.Fps} FPS; {width*height*12L*config.Fps/1000000} Mbps raw before overhead. Video only, no internet publishing.");
+                var sender=PhoneRawVideo.RunAsync(route,receiver,width,height,config.Fps,groups[0].Kbps,status,(raw,kbps,fps)=>{
+                    if(fps>0)Interlocked.Exchange(ref lastVideoAt,Environment.TickCount64);
+                    linkHealth["Phone hardware encoder"]=$"{fps} encoded FPS · raw input {raw/1000.0:F1} Mbps · encoded {kbps} kbps";
+                    ReportHealth(targets[0],new RelayMetrics("discarding",0,0,0,0,kbps,0,-1));
+                },ct);
+                var process=CaptureAsync(rawArgs,ct);
+                try{await await Task.WhenAny(sender,process);}
+                finally{Stop();try{await Task.WhenAll(sender,process);}catch when(ct.IsCancellationRequested){}}
+                return;
+            }
             foreach(var group in groups)
             {
                 bool vertical=group.Vertical;
@@ -482,7 +523,7 @@ internal sealed class StreamingSession
             audioControlReady=false;
             lifetime.Cancel();
             Preview.Dispose();
-            pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();appAudioListener?.Stop();
+            pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();appAudioListener?.Stop();rawListener?.Stop();
             config.PhoneEffects?.Dispose();
             foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
             // A broken recording must never leave the session waiting indefinitely.
