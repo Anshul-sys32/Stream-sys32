@@ -104,7 +104,8 @@ internal static class NativeEngineExtension
     internal static void Remove()
     {
         // Deactivate atomically before attempting cleanup; no arbitrary folder deletion.
-        var current=Installed();
+        NativeEngineInstall? current=null;
+        try{current=Installed();}catch{} // A damaged package must still be deactivatable.
         File.Delete(Active);
         if(current!=null)try{Directory.Delete(Path.GetDirectoryName(current.Dll)!,true);}catch{}
     }
