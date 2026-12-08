@@ -309,12 +309,14 @@ internal sealed class StreamingSession
                 int rate=config.ExperimentalGpu?ExperimentalCapture.AppSourceFps(config.Fps,config.AppSourceLimit):Math.Min(30,config.Fps);
                 var port=((IPEndPoint)listener.LocalEndpoint).Port;
                 var (appW,appH)=config.GpuAppCapture?GpuVideoPipeline.Size(false,config.OutputHeight):(AppWindowCapture.Width,AppWindowCapture.Height);
+                // Raw video already has known dimensions, format and rate. Avoid a long startup probe.
+                args.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
                 args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
-                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu,config.BorderlessCapture);}
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu,config.BorderlessCapture,status);}
                     catch when(ct.IsCancellationRequested){}
-                    catch{status("Selected-app capture failed; stopping rather than capturing the desktop.");Stop();}
+                    catch(Exception e){status($"Selected-app capture failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping rather than capturing the desktop.");Stop();}
                 }));
             }
             else if(GpuVideoPipeline.Desktop(config.VideoPipeline))args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.DesktopSource(config.Fps)});
