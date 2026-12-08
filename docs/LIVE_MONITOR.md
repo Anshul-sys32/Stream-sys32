@@ -7,6 +7,10 @@
 - YouTube requires a connected account and selected broadcast with an accessible live chat. Twitch requires reconnecting with chat:read and chat:edit. Kick requires reconnecting with chat:write; events:subscribe is requested only when official webhooks are enabled. Account tokens stay in PC memory and are not sent to Android. Chat is control-plane traffic from the PC, separate from the protected media routing; it can use the default internet route.
 - YouTube polling respects the API interval; Twitch uses authenticated TLS IRC. Twitch submission is not a guaranteed delivery acknowledgement. The UI enforces a per-room two-second send interval and 200-character limit.
 
+## Share stream link
+
+On the Windows live dashboard, open More controls → Share stream link. Copy or open an individual viewer URL, or use Copy all links. YouTube uses the matched event's watch URL (public/unlisted only); Twitch and Kick use their authorized channel login/slug. Only destinations included in the running session are considered. Unlisted links can be shared with anyone, and current visibility/live status should be verified in the provider dashboard. Unidentified manual RTMP destinations, private/unknown YouTube events and missing channel slugs are omitted rather than guessing from ingest credentials. No stream keys, OAuth tokens or ingest URLs are copied. The feature does not modify publishing or check playback. Android controls are unchanged.
+
 ## YouTube vertical stream
 
 Monitoring & Controls → YouTube control room → Enable vertical stream in YouTube Studio opens the appropriate Live Control Room in the system browser, with a general Studio fallback for manual streams or ambiguous selection. Choose Vertical canvas manually when available. No capture restart, API mutation, second encode or mode verification occurs. See [dual format](YOUTUBE_DUAL_FORMAT.md).

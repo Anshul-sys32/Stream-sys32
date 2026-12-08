@@ -18,6 +18,7 @@ public partial class MainWindow
         LiveElapsed.Text=$"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}";
         var views=active?.DestinationViews()??Array.Empty<StreamingSession.DestinationView>();
         int sending=views.Count(v=>v.Sending);
+        OpenShareStreamLinks.IsEnabled=running&&views.Count>0;
         bool fresh=running&&active!.CaptureFresh;
         string state=active==null?"Idle":active.IsStopping?"Stopping":active.Completion.IsCompleted?"Ended":fresh?"Capturing":active.CaptureHasFrames?"Video delayed":"Starting";
         LiveCaptureState.Text=state;

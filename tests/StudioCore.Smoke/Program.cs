@@ -5,6 +5,14 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+Check(StreamShareLinks.YouTube("aBcd_12-xyz","public")=="https://www.youtube.com/watch?v=aBcd_12-xyz","Public broadcast viewer URL.");
+Check(StreamShareLinks.YouTube("aBcd_12-xyz","unlisted")!=null&&StreamShareLinks.YouTube("aBcd_12-xyz","private")==null&&StreamShareLinks.YouTube("aBcd_12-xyz","unknown")==null,"Never construct a share link for private or unknown visibility.");
+Check(StreamShareLinks.YouTube("../evil.com","public")==null,"Reject invalid broadcast ID.");
+Check(StreamShareLinks.Channel("Twitch","channel_1")=="https://www.twitch.tv/channel_1"&&StreamShareLinks.Channel("Kick","channel-1")=="https://kick.com/channel-1","Canonical channel viewer URLs.");
+foreach(var invalidShareSlug in new[]{"","../other","a?key=secret","https://example.com","user/name","-bad"})
+    Check(StreamShareLinks.Channel("Kick",invalidShareSlug)==null&&StreamShareLinks.Channel("Twitch",invalidShareSlug)==null,"Reject unsafe channel URL segments.");
+Check(StreamShareLinks.Channel("Custom","channel")==null,"Unknown platform cannot create viewer links.");
+Console.WriteLine("Viewer share link validation passed.");
 var independent=new[]{new BitrateFeed(false,17000),new BitrateFeed(false,6000),new BitrateFeed(false,6000),new BitrateFeed(true,8000)};
 var independentGroups=BitrateGroups.Plan(independent);
 Check(independentGroups.Length==3&&independentGroups[0].Kbps==17000&&independentGroups[2].Vertical,"Group distinct orientation and rate.");

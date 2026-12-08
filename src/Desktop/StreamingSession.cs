@@ -59,7 +59,8 @@ internal sealed class StreamingSession
             return new DestinationView(target.Label,format,"Connecting","Waiting for publisher telemetry",false,false);
         }).ToArray();
     }
-    public bool HasYouTubeTarget(YouTubeStream stream)=>targets.Any(t=>t.Key==stream.Key&&Uri.TryCreate(stream.Server,UriKind.Absolute,out var uri)&&uri==t.Server);
+    public bool HasPublishingTarget(string server,string key)=>Uri.TryCreate(server,UriKind.Absolute,out var uri)&&targets.Any(t=>t.Key==key&&uri==t.Server);
+    public bool HasYouTubeTarget(YouTubeStream stream)=>HasPublishingTarget(stream.Server,stream.Key);
     private string appPrivacyStatus="Privacy screen · waiting for an approved app";
     public bool AppCaptureEnabled=>config.ApprovedApps!=null;
     public string AppPrivacyStatus=>Volatile.Read(ref appPrivacyStatus);
