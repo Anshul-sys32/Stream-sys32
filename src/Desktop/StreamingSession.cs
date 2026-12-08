@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -134,7 +134,7 @@ internal sealed class StreamingSession
     private int microphoneMuted,gameGainDb,micGainDb;
     private int gameGainConfirmed=1,micGainConfirmed=1;
     private readonly SemaphoreSlim microphoneGate=new(1,1);
-    private bool CanControlAudio=>audioControlReady&&microphonePort!=0&&!Completion.IsCompleted&&!lifetime.IsCancellationRequested;
+    private bool CanControlAudio=>audioControlReady&&(microphonePort!=0||config.NativeGpuAudio)&&!Completion.IsCompleted&&!lifetime.IsCancellationRequested;
     public bool CanToggleMicrophone=>config.MicrophoneDevice!=null&&CanControlAudio;
     public bool CanAdjustGameGain=>(config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice))&&CanControlAudio;
     public bool CanAdjustMicGain=>CanToggleMicrophone;
@@ -158,7 +158,7 @@ internal sealed class StreamingSession
         try
         {
             if(!CanToggleMicrophone)return false;
-            if(!await SendAudioCommand(MicrophoneMix.MuteCommand(muted)))
+            if(!config.NativeGpuAudio&&!await SendAudioCommand(MicrophoneMix.MuteCommand(muted)))
             {status("Microphone state could not be confirmed; stopping capture for privacy.");Stop();return false;}
             Volatile.Write(ref microphoneMuted,muted?1:0);
             status(muted?"Microphone muted.":"Microphone enabled.");
@@ -175,7 +175,7 @@ internal sealed class StreamingSession
         {
             if(!(microphone?CanAdjustMicGain:CanAdjustGameGain))return false;
             bool ok=false;
-            try{ok=await SendAudioCommand(MicrophoneMix.GainCommand(microphone,db));}catch{}
+            try{ok=config.NativeGpuAudio||await SendAudioCommand(MicrophoneMix.GainCommand(microphone,db));}catch{}
             if(microphone)
             {
                 Volatile.Write(ref micGainConfirmed,ok?1:0);
@@ -330,7 +330,20 @@ internal sealed class StreamingSession
                 if(config.Display!=null)args.AddRange(config.Display.Arguments());
                 args.AddRange(new[]{"-i","desktop"});
             }
-            if(config.SelectedAppAudioEnabled&&config.ApprovedApps is {} audioApps)
+            bool gpuAudio=config.NativeGpuAudio;
+            if(gpuAudio)
+            {
+                var listener=new TcpListener(IPAddress.Loopback,0);appAudioListener=listener;listener.Start(1);
+                int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                args.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
+                args.AddRange(PushToTalkGate.InputArguments(config.InputQueueSupported,$"tcp://127.0.0.1:{port}"));
+                jobs.Add(Task.Run(async ()=>{
+                    try{await GpuAudioPipeline.RunAsync(config,listener,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appAudioStatus,state),status,ct);}
+                    catch when(ct.IsCancellationRequested){}
+                    catch(Exception e){status($"GPU audio stopped ({e.GetType().Name}): {e.Message}; stopping session without fallback.");Stop();}
+                }));
+            }
+            else if(config.SelectedAppAudioEnabled&&config.ApprovedApps is {} audioApps)
             {
                 var listener=new TcpListener(IPAddress.Loopback,0);appAudioListener=listener;listener.Start(1);
                 int port=((IPEndPoint)listener.LocalEndpoint).Port;
@@ -351,10 +364,10 @@ internal sealed class StreamingSession
             }
             bool microphoneGraph=config.MicrophoneDevice!=null;
             bool gameAudio=config.SelectedAppAudioEnabled||!string.IsNullOrWhiteSpace(config.AudioDevice);
-            bool audioMixer=microphoneGraph||gameAudio;
+            bool audioMixer=!gpuAudio&&(microphoneGraph||gameAudio);
             int nextInput=2,micInput=-1;
             string audioGraph="";
-            if(microphoneGraph)
+            if(microphoneGraph&&!gpuAudio)
             {
                 if(pushToTalkGate!=null)
                 {
