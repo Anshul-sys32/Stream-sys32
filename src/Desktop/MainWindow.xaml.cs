@@ -495,7 +495,8 @@ public partial class MainWindow : Window
     }
     private void BrowseRecording(object sender, RoutedEventArgs e)
     {
-        var picker = new SaveFileDialog { Filter="Matroska recording (*.mkv)|*.mkv", DefaultExt=".mkv", AddExtension=true };
+        var native=EnableNativeFull.IsChecked==true;
+        var picker = new SaveFileDialog { Filter=native?"Native FLV recording (*.flv)|*.flv":"Matroska recording (*.mkv)|*.mkv", DefaultExt=native?".flv":".mkv", AddExtension=true };
         if (picker.ShowDialog(this) == true) RecordPath.Text = picker.FileName;
     }
     private static readonly string[] RatePresets={"1500","2500","3500","4500","6000","8000","10000","12000","17000","20000","25000"};
@@ -643,7 +644,9 @@ public partial class MainWindow : Window
                     token.Length < 40 || token.Length > 64 || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c!='-' && c!='_' && c!='='))
                     throw new ArgumentException("Enter the pairing fingerprint and token displayed by the phone.");
             }
+            bool nativeFull=EnableNativeFull.IsChecked==true;
             bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
+            if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
             if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
             if (!int.TryParse(phoneRaw?RawPhoneRateValue.Text:Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
                 throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
@@ -687,8 +690,8 @@ public partial class MainWindow : Window
             string? record = null;
             if (!relayTest && Record.IsChecked == true)
             {
-                if (!Path.IsPathFullyQualified(RecordPath.Text) || !RecordPath.Text.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase) ||
-                    File.Exists(RecordPath.Text)) throw new ArgumentException("Choose a new absolute .mkv recording file.");
+                if (!Path.IsPathFullyQualified(RecordPath.Text) || !RecordPath.Text.EndsWith(nativeFull?".flv":".mkv",StringComparison.OrdinalIgnoreCase) ||
+                    File.Exists(RecordPath.Text)) throw new ArgumentException(nativeFull?"Choose a new absolute .flv recording file.":"Choose a new absolute .mkv recording file.");
                 record = RecordPath.Text;
             }
             if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
@@ -726,7 +729,7 @@ public partial class MainWindow : Window
                 if(relayTest)consent+="\n\nLOCAL STRESS TEST ONLY: media will be discarded by the paired phone. No platform publishing, stream keys, recording or provider control.";
                 else {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify the selected phone uplink. Wi-Fi may share the gaming internet connection.":"Streaming will use the selected protected adapter. Verify network isolation.");
-                if(mode!=RouteMode.AndroidFanout)consent+=" FFmpeg receives stream keys in local process arguments.";
+                if(mode!=RouteMode.AndroidFanout&&!nativeFull&&EnableNativeRtmp.IsChecked!=true)consent+=" FFmpeg receives stream keys in local process arguments.";
                 consent+=" Verify the selected channels and their streaming eligibility."; }
 
                 consent+="\n\nEncoder groups: "+rateGroups.Length+".\n"+string.Join("\n",targets.Select(t=>$"{t.Label}: {t.EffectiveKbps(bitrate):N0} kbps"));
@@ -745,9 +748,9 @@ public partial class MainWindow : Window
                 long rawMbps=(outputHeight==720?1280L:1920L)*outputHeight*12*fps/1000000;
                 consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. PC capture, audio mixing and scene composition; phone H.264 and AAC encoding. No recording or internet publishing. A slow local link can hurt game performance. No fallback.";
             }
-            if(EnableNativeExtension.IsChecked==true)
+            if(!nativeFull&&EnableNativeExtension.IsChecked==true)
                 consent+="\n\nUse the locally installed SYS32 Native Engine extension for approved-window GPU I420 capture. FFmpeg remains downstream; no automatic fallback to the built-in capture module.";
-            bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
+            bool experimental=!nativeFull&&!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
             bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
             if(EnableNativeRtmp.IsChecked==true&&mode!=RouteMode.AndroidFanout)consent+="\n\nExperimental native RTMP publisher: sends encoded media over the existing selected route, with no FFmpeg publisher fallback. Capture and encoding may still use FFmpeg.";
@@ -755,11 +758,19 @@ public partial class MainWindow : Window
             if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
+            if(nativeFull)
+            {
+                if(approvedApps==null||approvedApps.Count!=1||UseGpuAppCapture.IsChecked!=true||EnableNativeExtension.IsChecked!=true||EnableNativeGpuAudio.IsChecked!=true||rateGroups.Length!=1||rateGroups[0].Vertical||fps is not (30 or 60)||usePtt||EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||UseCustomLayout.IsChecked==true||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
+                    throw new ArgumentException("Native end-to-end experiment: select one approved GPU-captured app, one horizontal 30/60 FPS bitrate group, native extension and GPU audio. Enable native WASAPI for a microphone; disable PTT, camera, break/ending and custom scenes. Preview and live bitrate changes are unavailable.");
+                if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
+                consent+="\n\nNative end-to-end experiment: no FFmpeg runtime, one approved foreground window. Switch to that app within 15 seconds; loss of focus or stale capture stops the session rather than streaming a different window. Native FLV recording only; no PC preview or live bitrate change.";
+            }
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
-            if (!(phoneRaw?await CheckRawEngineAsync():await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight,rateGroups))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
-            if(ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            if (!nativeFull&&!(phoneRaw?await CheckRawEngineAsync():await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight,rateGroups))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            if(!nativeFull&&ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            if(nativeFull)EngineStatus.Text="Native end-to-end experimental path; FFmpeg preflight bypassed.";
             Log(EngineStatus.Text);
             var audio=approvedApps!=null?"":AudioDevice.Text.Trim();var mic=MicrophoneDevice.Text.Trim();
             if(audio.Length>256||audio.Any(char.IsControl)||mic.Length>256||mic.Any(char.IsControl))throw new ArgumentException("Invalid audio device.");
@@ -783,6 +794,7 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp)throw new ArgumentException("Native engine ABI 1 requires GPU selected-app capture in Display & apps.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
+                if(nativeFull&&nativeEngine.Version!="0.1.2")throw new ArgumentException("Native end-to-end session requires v0.1.2.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
@@ -790,7 +802,7 @@ public partial class MainWindow : Window
                     await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
                     Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
                 }
-                Log($"SYS32 Native Engine v{nativeEngine.Version} · GPU I420 capture enabled; FFmpeg downstream retained.");
+                Log(nativeFull?$"SYS32 Native Engine v{nativeEngine.Version} · native zero-copy capture and encoding.":$"SYS32 Native Engine v{nativeEngine.Version} · GPU I420 capture enabled; FFmpeg downstream retained.");
             }
             bool borderless=false;
             if(gpuApp&&RequestBorderlessCapture.IsChecked==true)
@@ -810,7 +822,7 @@ public partial class MainWindow : Window
                 var gpuError=await VerifyExperimentalPipeline(pipeline,rateGroups,fps,outputHeight,probeWidth,probeHeight);
                 if(gpuError!=null)throw new ArgumentException(gpuError);
             }
-            var inputError=await VerifyCaptureInputs(nativeGame!=null?"":audio,nativeMic!=null?"":mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
+            var inputError=nativeFull?null:await VerifyCaptureInputs(nativeGame!=null?"":audio,nativeMic!=null?"":mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
             if(inputError!=null){Log(inputError);MessageBox.Show(this,inputError,"Capture input",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
 
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
@@ -871,14 +883,14 @@ public partial class MainWindow : Window
             }
             pendingBreakImage=PrepareBreakImage();pendingEndingImage=PrepareEndingImage();
 
-            if(mic.Length>0||audio.Length>0||appAudio)
+            if(!nativeFull&&(mic.Length>0||audio.Length>0||appAudio))
             {
                 using var micTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:EnableNativeRtmp.IsChecked==true&&mode!=RouteMode.AndroidFanout);
-            bool autoAdapt=!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull);
+            bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
@@ -887,7 +899,8 @@ public partial class MainWindow : Window
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
             ShowWorkflowMonitor();
-            if(phoneRaw)Log($"Video pipeline: raw I420 + PCM → Android H.264 + AAC · {outputHeight}p · {fps} fps.");
+            if(nativeFull)Log($"Video pipeline: native WGC texture → NVENC + native AAC → FLV · {outputHeight}p · {fps} fps.");
+            else if(phoneRaw)Log($"Video pipeline: raw I420 + PCM → Android H.264 + AAC · {outputHeight}p · {fps} fps.");
             else Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
             if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit,gpuApp)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.
@@ -915,7 +928,7 @@ public partial class MainWindow : Window
                 await active.Completion;
                 var request=pendingBitrate;pendingBitrate=null;
                 if(request!=null)next=request.Index<0?request.Kbps:capture.Bitrate;
-                if(next==0||captureStopRequested||closingAfterStop)break;
+                if(nativeFull||next==0||captureStopRequested||closingAfterStop)break;
                 if((mode!=RouteMode.Default&&targets.Count>0&&(game==null||adapter==null||!GameProtection.IsSampleDefaultRoute(game)||!GameProtection.Read(adapter).Up))||display!=null&&!DisplayCapture.Enumerate().Contains(display)||GpuVideoPipeline.Desktop(pipeline)&&DisplayCapture.Enumerate().Count!=1)
                 {Log("Bitrate restart canceled: route or display changed. No fallback.");break;}
                 if(request!=null)
