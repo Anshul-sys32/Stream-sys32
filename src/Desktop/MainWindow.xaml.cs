@@ -750,6 +750,7 @@ public partial class MainWindow : Window
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
             bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
+            if(EnableNativeWasapi.IsChecked==true)consent+="\n\nExperimental WASAPI: resolve selected capture devices by exact unique name or endpoint ID; no default device or fallback. Push to talk is unsupported with this option.";
             if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
@@ -766,6 +767,16 @@ public partial class MainWindow : Window
             bool gpuApp=approvedApps!=null&&UseGpuAppCapture.IsChecked==true;
             NativeEngineInstall? nativeEngine=null;
             bool gpuAudio=EnableNativeGpuAudio.IsChecked==true;
+            bool nativeWasapi=EnableNativeWasapi.IsChecked==true;
+            string? nativeGame=null,nativeMic=null;
+            if(nativeWasapi)
+            {
+                if(!gpuAudio||EnableNativeExtension.IsChecked!=true)throw new ArgumentException("Experimental WASAPI requires native GPU audio processing.");
+                if(usePtt)throw new ArgumentException("Disable experimental WASAPI for push to talk until privacy validation is complete.");
+                if(audio.Length>0)nativeGame=await Task.Run(()=>NativeWasapiInput.ResolveCaptureEndpoint(audio));
+                if(mic.Length>0)nativeMic=await Task.Run(()=>NativeWasapiInput.ResolveCaptureEndpoint(mic));
+                if(nativeGame!=null&&nativeGame==nativeMic)throw new ArgumentException("Game and microphone must use distinct WASAPI endpoints.");
+            }
             if(gpuAudio&&EnableNativeExtension.IsChecked!=true)throw new ArgumentException("Enable native GPU capture before selecting GPU audio processing.");
             if(EnableNativeExtension.IsChecked==true)
             {
@@ -798,7 +809,7 @@ public partial class MainWindow : Window
                 var gpuError=await VerifyExperimentalPipeline(pipeline,rateGroups,fps,outputHeight,probeWidth,probeHeight);
                 if(gpuError!=null)throw new ArgumentException(gpuError);
             }
-            var inputError=await VerifyCaptureInputs(audio,mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
+            var inputError=await VerifyCaptureInputs(nativeGame!=null?"":audio,nativeMic!=null?"":mic,display,approvedApps!=null,fps,GpuVideoPipeline.Desktop(pipeline));
             if(inputError!=null){Log(inputError);MessageBox.Show(this,inputError,"Capture input",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
 
             string? cameraDevice=EnableCamera.IsChecked==true?CameraDevice.Text.Trim():null;
@@ -865,7 +876,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio);
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic);
             bool autoAdapt=!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
