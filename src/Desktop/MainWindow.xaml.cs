@@ -764,11 +764,19 @@ public partial class MainWindow : Window
             SessionStatus.Text="Testing selected capture inputs…";
             bool gpuApp=approvedApps!=null&&UseGpuAppCapture.IsChecked==true;
             NativeEngineInstall? nativeEngine=null;
+            bool gpuAudio=EnableNativeGpuAudio.IsChecked==true;
+            if(gpuAudio&&EnableNativeExtension.IsChecked!=true)throw new ArgumentException("Enable native GPU capture before selecting GPU audio processing.");
             if(EnableNativeExtension.IsChecked==true)
             {
                 if(!gpuApp)throw new ArgumentException("Native engine ABI 1 requires GPU selected-app capture in Display & apps.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
+                if(gpuAudio)
+                {
+                    if(nativeEngine.Version!="0.1.1")throw new ArgumentException("GPU audio requires native engine v0.1.1.");
+                    await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
+                    Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
+                }
                 Log($"SYS32 Native Engine v{nativeEngine.Version} · GPU I420 capture enabled; FFmpeg downstream retained.");
             }
             bool borderless=false;
@@ -856,7 +864,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine);
+            var capture = new CaptureConfig(EnginePath(),ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio);
             bool autoAdapt=!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
