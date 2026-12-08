@@ -232,7 +232,7 @@ public partial class MainWindow
     private void UseCompetitiveProfile(object sender,RoutedEventArgs e)
     {
         if(session!=null||captureProbeBusy)return;
-        Encoder.SelectedIndex=0;OutputResolution.SelectedIndex=1;Fps.SelectedIndex=0;PreferGpuPipeline.IsChecked=true;UseGpuAppCapture.IsChecked=true;
+        Encoder.SelectedIndex=0;OutputResolution.SelectedIndex=1;FpsValue.Text="30";PreferGpuPipeline.IsChecked=true;UseGpuAppCapture.IsChecked=true;
         EngineStatus.Text="Competitive profile: 720p30, automatic hardware encoder, GPU pipeline preferred. Existing scenes, bitrate and routes retained.";
     }
     private int SelectedOutputHeight=>OutputResolution?.SelectedIndex==1?720:1080;
@@ -241,7 +241,7 @@ public partial class MainWindow
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
         EngineStatus.Text="Testing capture engine…";
-        try { await CheckEncoderAsync(true,false,int.TryParse(ComboText(Fps),out int fps)?fps:30,int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0),SelectedOutputHeight); }
+        try { await CheckEncoderAsync(true,false,ReadOutputFps(),int.TryParse(Bitrate.Text,out int bitrate)&&bitrate is >=500 and <=25000?bitrate:4500,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||UseSelectedAppAudio||(!appCaptureSelected&&AudioDevice.Text.Trim().Length>0),SelectedOutputHeight); }
         finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; SessionStatus.Text="Idle"; }
     }
 
