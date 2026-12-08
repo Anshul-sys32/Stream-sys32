@@ -335,27 +335,36 @@ class RelayService : Service() {
         if(!discardPermits.tryAcquire())return
         count.incrementAndGet();discardActive.incrementAndGet()
         val previewId = RelayPreview.open()
+        val telemetry = Executors.newSingleThreadScheduledExecutor()
         try {
             val output=client.outputStream
             output.write("OK\n".toByteArray(Charsets.US_ASCII));output.flush()
-            var last=System.nanoTime()/1_000_000;var bytes=0L
-            client.soTimeout=6000
+            var last=System.nanoTime()/1_000_000
+            val bytes=AtomicLong()
+            // Keep control heartbeat independent of the first FLV header and media reads.
+            // Capture can be opening several local devices before producing media.
+            client.soTimeout=30000
+            telemetry.scheduleAtFixedRate({
+                try {
+                    val now=System.nanoTime()/1_000_000
+                    val rate=bytes.getAndSet(0)*8/(now-last).coerceAtLeast(1)
+                    last=now
+                    output.write("M 0 discarding 0 0 0 0 $rate 0 -1\n".toByteArray(Charsets.US_ASCII));output.flush()
+                } catch (_: Exception) { runCatching { client.close() } }
+            },0,1000,TimeUnit.MILLISECONDS)
             val counted = object : FilterInputStream(input) {
-                override fun read(): Int = super.read().also { if(it >= 0) { discarded.incrementAndGet(); bytes++ } }
-                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b,off,len).also { if(it > 0) { discarded.addAndGet(it.toLong()); bytes += it } }
+                override fun read(): Int = super.read().also { if(it >= 0) { discarded.incrementAndGet(); bytes.incrementAndGet() } }
+                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b,off,len).also { if(it > 0) { discarded.addAndGet(it.toLong()); bytes.addAndGet(it.toLong()) } }
             }
             val reader = FlvReader(counted)
             while(running) {
                 val tag = reader.next() ?: break
                 runCatching { RelayPreview.offer(previewId,tag) }
-                val now=System.nanoTime()/1_000_000
-                if(now-last>=1000) {
-                    val rate=bytes*8/(now-last)
-                    output.write("M 0 discarding 0 0 0 0 $rate 0 -1\n".toByteArray(Charsets.US_ASCII));output.flush()
-                    last=now;bytes=0
-                }
             }
-        } finally { RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release() }
+        } finally {
+            runCatching { client.close() };telemetry.shutdownNow()
+            RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
+        }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {
         val n = line(input).toIntOrNull() ?: throw IOException("Invalid output count")
