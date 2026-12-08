@@ -5,6 +5,31 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+static double RelativeLuminance(string hex)
+{
+    double Linear(int offset)
+    {
+        double c=Convert.ToInt32(hex.Substring(offset,2),16)/255.0;
+        return c<=0.04045?c/12.92:Math.Pow((c+0.055)/1.055,2.4);
+    }
+    return 0.2126*Linear(1)+0.7152*Linear(3)+0.0722*Linear(5);
+}
+static double PaletteContrast(string a,string b)
+{
+    var x=RelativeLuminance(a);var y=RelativeLuminance(b);
+    return (Math.Max(x,y)+0.05)/(Math.Min(x,y)+0.05);
+}
+foreach(var themeId in new[]{"studio","teal","light","midnight","graphite"})
+{
+    var palette=StudioPalette.Get(themeId);
+    Check(palette.Count==16,"All semantic palette tokens present.");
+    foreach(var pair in new[]{("InkBrush","CanvasBrush"),("InkBrush","SurfaceBrush"),("InkBrush","FieldBrush"),("MutedBrush","SurfaceBrush"),("MutedBrush","FieldBrush"),("AccentBrush","SurfaceBrush"),("OnPrimaryBrush","PrimaryBrush"),("OnAccentBrush","AccentBrush"),("OnDangerBrush","DangerBrush"),("WarningBrush","SurfaceBrush"),("SuccessBrush","SurfaceBrush")})
+        Check(PaletteContrast(palette[pair.Item1],palette[pair.Item2])>=4.5,$"{themeId}: contrast for {pair.Item1}/{pair.Item2}.");
+}
+var defaultPalette=StudioPalette.Get(StudioPalette.DefaultId);
+Check(defaultPalette["PrimaryBrush"]=="#7043D8"&&StudioPalette.Get("teal")["AccentBrush"]=="#5EEAD4","Violet default and classic teal preserved.");
+Check(PaletteContrast(defaultPalette["BorderBrush"],defaultPalette["SurfaceBrush"])>=3,"Default control borders distinguish surfaces.");
+Console.WriteLine("Studio palette contrast passed.");
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","public")=="https://www.youtube.com/watch?v=aBcd_12-xyz","Public broadcast viewer URL.");
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","unlisted")!=null&&StreamShareLinks.YouTube("aBcd_12-xyz","private")==null&&StreamShareLinks.YouTube("aBcd_12-xyz","unknown")==null,"Never construct a share link for private or unknown visibility.");
 Check(StreamShareLinks.YouTube("../evil.com","public")==null,"Reject invalid broadcast ID.");

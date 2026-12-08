@@ -41,6 +41,10 @@ These are starting targets, not measured performance guarantees. Each destinatio
 
 [Full streaming quality, bandwidth calculations and troubleshooting guide](docs/STREAMING_GUIDE.md)
 
+## Appearance
+
+Studio violet is the default purple/navy theme on Windows and Android. Windows also offers the original Studio teal, Daylight, Midnight blue and Warm graphite under Settings → Appearance & themes. See [Studio appearance](docs/STUDIO_APPEARANCE.md).
+
 ## Documentation
 
 | Guide | Contents |

@@ -1,7 +1,25 @@
 # Studio appearance
 
-Settings → Appearance & themes provides four immediately applied, locally persisted workspace palettes: Studio dark (teal), Daylight (deep teal), Midnight blue (cool blue), and Warm graphite (copper). The default remains Studio dark. Palette roles distinguish canvas, surface, field, borders, body text, muted text, accent, on-accent, warning, success and stop/danger. Color associations are design intent rather than universal psychological effects. Status retains text labels; color is supplementary. The captured preview and brand artwork retain their own colors.
+## Studio violet (default)
 
-Vector stroke icons supplement labels on setup, settings, destination controls, and monitoring; no external font or icon package. Existing setup navigation and streaming functions are unchanged. Secondary desktop windows resolve the selected palette when opened. Android UI is unchanged in this iteration.
+The purple/navy concept design informs the default visual system on Windows and the Android relay. The existing brand artwork, navigation structure, streaming behavior and Android Start relay / Stop relay footer layout remain unchanged.
 
-Calculated WCAG relative-luminance checks for the principal foreground/background pairs, including primary and destructive button text, meet 4.5:1 in every theme. Visual rendering, Windows high-contrast mode, popup and keyboard navigation, persistence across restart, and live screen checks still require manual verification.
+| Token | Color | Purpose |
+| --- | --- | --- |
+| Canvas | #0C0E19 | Main workspace |
+| Surface | #151827 | Navigation and status cards |
+| Field | #101321 | Inputs and recessed controls |
+| Border | #626A86 | Control and card boundaries |
+| Ink | #F4F3FF | Primary text |
+| Muted | #B3B9D0 | Secondary text |
+| Accent | #B79AFF | Focus, icons and progress |
+| Primary | #7043D8 | Primary actions, with white text |
+| Success | #79E0AA | Ready/protected states |
+| Warning | #F4C36F | Attention |
+| Danger | #B93E49 | Destructive/stop actions |
+
+Hierarchical cards, back navigation, rounded inputs, restrained violet accents and consistent typography are shared across setup, settings, destinations and monitoring. Cards use solid surfaces instead of GPU-heavy blur, bloom or animated backgrounds. Status colors always accompany text. The original logo, actual video preview and black composition canvas keep their own colors.
+
+Windows: Settings → Appearance & themes provides Studio violet, Studio teal (the previous default), Daylight, Midnight blue and Warm graphite. The saved `studio` selection now means violet, and users can choose Studio teal to restore the former look. Previously selected light, midnight and graphite themes retain their palettes. The Android relay uses the violet default; theme selection remains a Windows feature.
+
+Desktop palettes are centralized in StudioCore; Android resources mirror the default colors and style native controls/dialogs. Primary actions and focus indicators use separate tokens for contrast. Automated checks cover palette contrast; real Windows/Android rendering, keyboard focus, small displays, DPI scaling and high-contrast behavior require manual verification. This is a theme implementation, not a claim that every feature or layout shown in the conceptual mockups exists.

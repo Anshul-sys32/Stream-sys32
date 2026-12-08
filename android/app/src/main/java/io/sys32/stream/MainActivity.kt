@@ -32,14 +32,17 @@ import kotlin.math.max
  */
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private val bg = Color.rgb(13, 20, 30)
-    private val surface = Color.rgb(22, 32, 45)
-    private val field = Color.rgb(13, 24, 36)
-    private val border = Color.rgb(44, 60, 77)
-    private val ink = Color.rgb(239, 246, 251)
-    private val muted = Color.rgb(163, 181, 198)
-    private val accent = Color.rgb(94, 234, 212)
-    private val warning = Color.rgb(253, 203, 110)
+    private val bg by lazy { getColor(R.color.studio_canvas) }
+    private val surface by lazy { getColor(R.color.studio_surface) }
+    private val field by lazy { getColor(R.color.studio_field) }
+    private val border by lazy { getColor(R.color.studio_border) }
+    private val ink by lazy { getColor(R.color.studio_ink) }
+    private val muted by lazy { getColor(R.color.studio_muted) }
+    private val accent by lazy { getColor(R.color.studio_accent) }
+    private val warning by lazy { getColor(R.color.studio_warning) }
+    private val success by lazy { getColor(R.color.studio_success) }
+    private val primary by lazy { getColor(R.color.studio_primary) }
+    private val onPrimary by lazy { getColor(R.color.studio_on_primary) }
     private lateinit var statusTitle: TextView
     private lateinit var statusDetail: TextView
     private lateinit var connections: TextView
@@ -108,7 +111,7 @@ class MainActivity : Activity() {
             stroke?.let { setStroke(dp(1), it) }
         }
     private fun ripple(color: Int, radius: Int = 12, stroke: Int? = null) =
-        RippleDrawable(ColorStateList.valueOf(0x227FFFFF), shape(color, radius, stroke), shape(Color.WHITE, radius))
+        RippleDrawable(ColorStateList.valueOf(0x26B79AFF), shape(color, radius, stroke), shape(Color.WHITE, radius))
     private fun vertical() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun horizontal() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -131,7 +134,7 @@ class MainActivity : Activity() {
     private fun heading(value: String) = text(value, 17f, ink, true)
     private fun caption(value: String) = text(value, 13f, muted)
     private fun card() = vertical().apply {
-        background = shape(surface, 20, border)
+        background = shape(surface, 16, border)
         setPadding(dp(18), dp(18), dp(18), dp(18))
     }
     private fun button(value: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
@@ -141,7 +144,7 @@ class MainActivity : Activity() {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(muted, if (primary) bg else ink)
+            intArrayOf(muted, if (primary) onPrimary else ink)
         ))
         minHeight = dp(48)
         minimumHeight = dp(48)
@@ -151,14 +154,20 @@ class MainActivity : Activity() {
         backgroundTintList = null
         stateListAnimator = null
         background = RippleDrawable(
-            ColorStateList.valueOf(0x227FFFFF),
+            ColorStateList.valueOf(0x26B79AFF),
             android.graphics.drawable.StateListDrawable().apply {
                 addState(intArrayOf(-android.R.attr.state_enabled), shape(field, 12, border))
-                addState(intArrayOf(), shape(if (primary) accent else field, 12, if (primary) null else border))
+                addState(intArrayOf(), shape(if (primary) this@MainActivity.primary else field, 12, if (primary) null else border))
             },
             shape(Color.WHITE, 12)
         )
         setOnClickListener { action() }
+    }
+    private fun navigationCard(value: String, action: () -> Unit) = button(value, action = action).apply {
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        minimumHeight = dp(54)
+        background = ripple(surface, 12, border)
     }
     private fun input(hintText: String, multi: Boolean = false) = EditText(this).apply {
         hint = hintText
@@ -293,13 +302,13 @@ class MainActivity : Activity() {
             block(pairActions, 8)
             visibility = View.GONE
         }
-        manualPairingButton = button("Manual pairing  ›") { showPage(9) }
+        manualPairingButton = navigationCard("Manual pairing  ›") { showPage(9) }
         pairing.block(manualPairingButton, 8)
         manualPairingPage=scroll(page().apply { block(button("‹ Back") { showPage(8) }); block(heading("Manual pairing"),12); block(manualPairingPanel,12) })
         val setupMenu=card()
         setupMenu.block(heading("Setup"))
-        setupMenu.block(button("Phone connection  ›") { showPage(7) },8)
-        setupMenu.block(button("Pair your PC  ›") { showPage(8) },6)
+        setupMenu.block(navigationCard("Phone connection  ›") { showPage(7) },8)
+        setupMenu.block(navigationCard("Pair your PC  ›") { showPage(8) },6)
         home.block(setupMenu,14)
         connectionPage=scroll(page().apply {
             block(button("‹ Back") { showPage(0) })
@@ -316,8 +325,8 @@ class MainActivity : Activity() {
         liveMenu.block(caption("Monitor your outgoing stream and control scenes from the paired PC."),6)
         recoveryHealth=caption("Recovery telemetry: waiting for desktop")
         liveMenu.block(recoveryHealth,8)
-        liveMenu.block(button("Preview and scene controls") { showPage(2) },10)
-        liveMenu.block(button("Show comments") { showPage(3) },6)
+        liveMenu.block(navigationCard("Preview and scene controls  ›") { showPage(2) },10)
+        liveMenu.block(navigationCard("Show comments  ›") { showPage(3) },6)
         home.block(liveMenu,14)
         overview = scroll(home)
 
@@ -330,7 +339,7 @@ class MainActivity : Activity() {
         manual = input("192.168.x.x").apply { contentDescription = "Manual phone IPv4 address" }
         addressCard.block(manual, 12)
         addressSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(addressCard,12) })
-        preferences.block(button("Manual address  ›") { showPage(4) },16)
+        preferences.block(navigationCard("Manual address  ›") { showPage(4) },16)
         val hostsCard = card()
         hostsCard.block(heading("Allowed publishing hosts"))
         hostsCard.block(caption("Exact hostnames only, separated by spaces. This allowlist limits which servers the relay can reach."), 6)
@@ -340,7 +349,7 @@ class MainActivity : Activity() {
         }
         hostsCard.block(hosts, 12)
         hostsSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(hostsCard,12) })
-        preferences.block(button("Allowed publishing hosts  ›") { showPage(5) },8)
+        preferences.block(navigationCard("Allowed publishing hosts  ›") { showPage(5) },8)
         val about = card()
         about.block(heading("About Stream-sys32"))
         about.block(caption("Developed by Anshul Chauhan"), 5)
@@ -349,7 +358,7 @@ class MainActivity : Activity() {
         about.block(caption("Installed version · v" + BuildConfig.VERSION_NAME), 12)
         about.block(button("Check for updates") { checkForUpdates() }, 8)
         aboutSettings=scroll(page().apply { block(button("‹ Back") { showPage(1) }); block(about,12) })
-        preferences.block(button("About & updates  ›") { showPage(6) },8)
+        preferences.block(navigationCard("About & updates  ›") { showPage(6) },8)
         settings = scroll(preferences)
 
         val live=page()
@@ -461,8 +470,8 @@ class MainActivity : Activity() {
         listOf(overviewTab, settingsTab).forEachIndexed { i, view ->
             val selected = if(i==1) selectedPage==1 || selectedPage in 4..6 else selectedPage==0 || selectedPage in 2..3 || selectedPage in 7..9
             view.isSelected = selected
-            view.background = ripple(if (selected) accent else surface, 10)
-            view.setTextColor(if (selected) bg else muted)
+            view.background = ripple(if (selected) primary else surface, 10)
+            view.setTextColor(if (selected) onPrimary else muted)
         }
         currentFocus?.clearFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -615,7 +624,7 @@ class MainActivity : Activity() {
             else -> "Relay offline"
         }
         if (statusTitle.text.toString() != title) statusTitle.text = title
-        statusTitle.setTextColor(if (ready) accent else if (waiting || problem) warning else ink)
+        statusTitle.setTextColor(if (ready) success else if (waiting || problem) warning else ink)
         fun updateText(view: TextView, value: String) {
             if (view.text.toString() != value) view.text = value
         }

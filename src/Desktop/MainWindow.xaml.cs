@@ -267,9 +267,9 @@ public partial class MainWindow : Window
     private void AddRow(string name, string server)
     {
         var panel = new StackPanel();
-        var card = new Border { Child = panel, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
+        var card = new Border { Child = panel, CornerRadius = new CornerRadius(12), Padding = new Thickness(14), Margin = new Thickness(0,12,0,4),
             BorderThickness = new Thickness(1) };
-        card.SetResourceReference(Border.BackgroundProperty,"FieldBrush");card.SetResourceReference(Border.BorderBrushProperty,"BorderBrush");
+        card.SetResourceReference(Border.BackgroundProperty,"SurfaceBrush");card.SetResourceReference(Border.BorderBrushProperty,"BorderBrush");
         var header = new DockPanel();
         var remove = new Button { Content="Remove", HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(8,0,0,0) };
         StudioIcon.SetData(remove,System.Windows.Media.Geometry.Parse("M5,5 L19,19 M19,5 L5,19"));

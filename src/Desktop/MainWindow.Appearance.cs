@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Automation;
+using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
@@ -20,19 +21,11 @@ public partial class MainWindow
 {
     private bool themeReady;
     private static string ThemePath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","appearance.txt");
-    private static readonly string[] ThemeKeys={"CanvasBrush","SurfaceBrush","FieldBrush","BorderBrush","InkBrush","MutedBrush","AccentBrush","HoverBrush","OnAccentBrush","WarningBrush","SuccessBrush","DangerBrush","OnDangerBrush","DangerBorderBrush"};
-    private static readonly Dictionary<string,string[]> Palettes=new(StringComparer.Ordinal)
-    {
-        ["studio"]=new[]{"#0D141E","#16202D","#101B28","#526477","#EFF6FB","#A3B5C6","#5EEAD4","#26394A","#0D2523","#F0BA66","#8BE3A8","#B93E49","#FFFFFF","#F38B92"},
-        ["light"]=new[]{"#F4F7FA","#FFFFFF","#EAF0F4","#8192A2","#182735","#465A6B","#096C61","#DDE9EF","#FFFFFF","#92520A","#166C41","#AD2838","#FFFFFF","#AD2838"},
-        ["midnight"]=new[]{"#0B1224","#152039","#101A30","#586D91","#F0F4FF","#B3C2DD","#91B8FF","#243656","#101D36","#FFD08A","#8FE0B0","#B93E49","#FFFFFF","#F38B92"},
-        ["graphite"]=new[]{"#171615","#24221F","#1D1B19","#73675C","#F5F0E9","#C7BAAC","#E5BA8C","#39322B","#302117","#F4C76D","#A8E4B0","#B93E49","#FFFFFF","#F38B92"},
-    };
     private void LoadTheme()
     {
-        string id="studio";
-        try{if(File.Exists(ThemePath)&&new FileInfo(ThemePath).Length<=64){var saved=File.ReadAllText(ThemePath).Trim();if(Palettes.ContainsKey(saved))id=saved;}}catch{}
-        var choice=id switch{"light"=>Theme_light,"midnight"=>Theme_midnight,"graphite"=>Theme_graphite,_=>Theme_studio};
+        string id=StudioPalette.DefaultId;
+        try{if(File.Exists(ThemePath)&&new FileInfo(ThemePath).Length<=64){var saved=File.ReadAllText(ThemePath).Trim();if(StudioPalette.Contains(saved))id=saved;}}catch{}
+        var choice=id switch{"teal"=>Theme_teal,"light"=>Theme_light,"midnight"=>Theme_midnight,"graphite"=>Theme_graphite,_=>Theme_studio};
         choice.IsChecked=true;
         ApplyTheme(id);
         ThemeStatus.Text="Selected: "+AutomationProperties.GetName(choice);
@@ -40,16 +33,16 @@ public partial class MainWindow
     }
     private void ApplyTheme(string id)
     {
-        if(!Palettes.TryGetValue(id,out var colors))return;
-        for(int i=0;i<ThemeKeys.Length;i++)
+        if(!StudioPalette.Contains(id))return;
+        foreach(var token in StudioPalette.Get(id))
         {
-            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i]));brush.Freeze();
-            Resources[ThemeKeys[i]]=brush;
+            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(token.Value));brush.Freeze();
+            Resources[token.Key]=brush;
         }
     }
     private void ThemeChanged(object sender,RoutedEventArgs e)
     {
-        if(!themeReady||sender is not RadioButton choice||choice.Tag is not string id||!Palettes.ContainsKey(id))return;
+        if(!themeReady||sender is not RadioButton choice||choice.Tag is not string id||!StudioPalette.Contains(id))return;
         ApplyTheme(id);
         ThemeStatus.Text="Selected: "+AutomationProperties.GetName(choice);
         string? temp=null;
