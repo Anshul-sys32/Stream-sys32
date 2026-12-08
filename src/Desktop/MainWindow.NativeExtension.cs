@@ -1,0 +1,54 @@
+using Microsoft.Win32;
+using System.Windows;
+
+namespace StreamSys32.Desktop;
+
+public partial class MainWindow
+{
+    private void OpenNativeExtension(object sender,RoutedEventArgs e)
+    {
+        RefreshNativeExtension();
+        NavigateCard(Config.Items.IndexOf(NativeExtensionPage));
+    }
+    private void RefreshNativeExtension()
+    {
+        try
+        {
+            var engine=NativeEngineExtension.Installed();
+            NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
+            EnableNativeExtension.IsEnabled=engine!=null;
+            UninstallNativeExtension.IsEnabled=engine!=null;
+            if(engine==null)EnableNativeExtension.IsChecked=false;
+        }
+        catch
+        {
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;
+            NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
+            UninstallNativeExtension.IsEnabled=true;
+        }
+    }
+    private async void ImportNativeExtension(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var picker=new OpenFileDialog{Title="Import SYS32 Native Engine",Filter="Native engine ZIP (*.zip)|*.zip",CheckFileExists=true,Multiselect=false};
+        if(picker.ShowDialog(this)!=true)return;
+        if(MessageBox.Show(this,"A native DLL can execute with your Windows user permissions. Verify the ZIP SHA-256 against the private release and install only a package you trust. Installation does not execute it or enable it. Continue?","Trust native extension",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        Config.IsEnabled=false;captureProbeBusy=true;StartButton.IsEnabled=false;EnableNativeExtension.IsChecked=false;
+        try
+        {
+            var installed=await Task.Run(()=>NativeEngineExtension.Install(picker.FileName));
+            Log($"Native engine v{installed.Version} installed; explicitly enable for the next session.");
+        }
+        catch(Exception ex){MessageBox.Show(this,"Extension import failed: "+ex.Message,"Native engine",MessageBoxButton.OK,MessageBoxImage.Warning);}
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private void RemoveNativeExtension(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy)return;
+        if(MessageBox.Show(this,"Deactivate and uninstall the active native engine package?","Native engine",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        EnableNativeExtension.IsChecked=false;
+        try{NativeEngineExtension.Remove();Log("Native engine extension deactivated.");}
+        catch(Exception ex){MessageBox.Show(this,ex.Message,"Native engine",MessageBoxButton.OK,MessageBoxImage.Warning);}
+        RefreshNativeExtension();
+    }
+}
