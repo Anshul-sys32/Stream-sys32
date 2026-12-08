@@ -43,6 +43,12 @@ public partial class MainWindow : Window
         WireNumericPresets(ExperimentalCaptureLimit,AppFpsValue,new[]{"15","20","24","25","30","45","50","60"},matchOutput:true);
         WireNumericPresets(BitratePreset,Bitrate,RatePresets);
         WireNumericPresets(LiveRatePreset,LiveRateInput,RatePresets);
+        WireNumericPresets(RawPhoneFps,RawPhoneFpsValue,new[]{"15","24","25","30","45","50","60"});
+        WireNumericPresets(RawPhoneRate,RawPhoneRateValue,RatePresets);
+        RawPhoneResolution.SelectionChanged+=(_,_)=>RefreshRawPhoneBandwidth();
+        RawPhoneFpsValue.TextChanged+=(_,_)=>RefreshRawPhoneBandwidth();
+        RawPhoneRateValue.TextChanged+=(_,_)=>RefreshRawPhoneBandwidth();
+        RefreshRawPhoneBandwidth();
         Ffmpeg.TextChanged+=(_,_)=>ResetEngineSelection();Encoder.SelectionChanged+=(_,_)=>ResetEngineSelection();
         LoadTheme();
         LoadShortcutSettings();
@@ -532,6 +538,14 @@ public partial class MainWindow : Window
         value.TextChanged+=(_,_)=>{if(!value.IsKeyboardFocusWithin)Sync();};
         Sync();
     }
+    private void RefreshRawPhoneBandwidth()
+    {
+        if(!int.TryParse(RawPhoneFpsValue.Text,out int fps)||!ExperimentalCapture.ValidOutputFps(fps)||
+            !int.TryParse(RawPhoneRateValue.Text,out int rate)||!BitrateGroups.Valid(rate))
+        {RawPhoneBandwidth.Text="Choose 15–60 FPS and 500–25000 kbps.";return;}
+        long w=RawPhoneResolution.SelectedIndex==1?1920:1280,h=RawPhoneResolution.SelectedIndex==1?1080:720;
+        RawPhoneBandwidth.Text=$"Raw local link: {w*h*12*fps/1000000.0:F0} Mbps minimum before overhead. Encoded target: {rate:N0} kbps. Settings apply next test only.";
+    }
     private int ReadOutputFps()
     {
         if(!int.TryParse(FpsValue.Text,out int fps)||!ExperimentalCapture.ValidOutputFps(fps))
@@ -628,13 +642,22 @@ public partial class MainWindow : Window
                     token.Length < 40 || token.Length > 64 || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c!='-' && c!='_' && c!='='))
                     throw new ArgumentException("Enter the pairing fingerprint and token displayed by the phone.");
             }
-            if (!int.TryParse(Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
+            bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
+            if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
+            if (!int.TryParse(phoneRaw?RawPhoneRateValue.Text:Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
                 throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
-            int fps = ReadOutputFps();
-            int outputHeight=SelectedOutputHeight;
+            int fps;
+            if(phoneRaw)
+            {
+                if(!int.TryParse(RawPhoneFpsValue.Text,out fps)||!ExperimentalCapture.ValidOutputFps(fps))
+                    throw new ArgumentException("Choose phone encode FPS from 15 to 60.");
+            }
+            else fps=ReadOutputFps();
+            int outputHeight=phoneRaw?(RawPhoneResolution.SelectedIndex==1?1080:720):SelectedOutputHeight;
             var targets = new List<Target>();
             var keys = new HashSet<(string,string)>();
-            if(relayTest)
+            if(phoneRaw)targets.Add(Target.LocalTest(new BitrateFeed(false,bitrate)));
+            else if(relayTest)
             {
                 var rates=rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray();
                 if(rates.Length==0)rates=new[]{new BitrateFeed(false,bitrate)};
@@ -714,7 +737,6 @@ public partial class MainWindow : Window
             var managedSelected=relayTest?Array.Empty<ManagedYouTube>():SelectedManagedYouTube();
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
-            bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
             if(phoneRaw)
             {
                 if(mode!=RouteMode.AndroidFanout||!relayTest||rateGroups.Length!=1||rateGroups[0].Vertical||Record.IsChecked==true||
@@ -722,7 +744,7 @@ public partial class MainWindow : Window
                     EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||UseCustomLayout.IsChecked==true)
                     throw new ArgumentException("Phone hardware encoding is a video-only experiment. Enable local relay stress test with one horizontal bitrate group; disable recording, audio, microphone, camera and custom scenes.");
                 long rawMbps=(outputHeight==720?1280L:1920L)*outputHeight*12*fps/1000000;
-                consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. No PC H.264 encoder, audio, recording or internet publishing. A slow local link can hurt game performance. No fallback.";
+                consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. No PC H.264 encoder, audio, recording or internet publishing. A slow local link can hurt game performance. No fallback.";
             }
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:ReadAppFpsLimit();
