@@ -334,15 +334,20 @@ class RelayService : Service() {
     private fun handleDiscard(client: SSLSocket,input: InputStream) {
         if(!discardPermits.tryAcquire())return
         count.incrementAndGet();discardActive.incrementAndGet()
+        val previewId = RelayPreview.open()
         try {
             val output=client.outputStream
             output.write("OK\n".toByteArray(Charsets.US_ASCII));output.flush()
-            val buffer=ByteArray(32768)
             var last=System.nanoTime()/1_000_000;var bytes=0L
             client.soTimeout=6000
+            val counted = object : FilterInputStream(input) {
+                override fun read(): Int = super.read().also { if(it >= 0) { discarded.incrementAndGet(); bytes++ } }
+                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b,off,len).also { if(it > 0) { discarded.addAndGet(it.toLong()); bytes += it } }
+            }
+            val reader = FlvReader(counted)
             while(running) {
-                val n=input.read(buffer);if(n<0)break
-                discarded.addAndGet(n.toLong());bytes+=n
+                val tag = reader.next() ?: break
+                runCatching { RelayPreview.offer(previewId,tag) }
                 val now=System.nanoTime()/1_000_000
                 if(now-last>=1000) {
                     val rate=bytes*8/(now-last)
@@ -350,7 +355,7 @@ class RelayService : Service() {
                     last=now;bytes=0
                 }
             }
-        } finally { discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release() }
+        } finally { RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release() }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {
         val n = line(input).toIntOrNull() ?: throw IOException("Invalid output count")
@@ -372,6 +377,7 @@ class RelayService : Service() {
         }
         if(!publisherPermits.tryAcquire(n))throw IOException("Publisher limit")
         count.incrementAndGet()
+        val previewId = RelayPreview.open()
         try {
             send("OK")
             client.soTimeout = 15000
@@ -381,8 +387,8 @@ class RelayService : Service() {
             }, { socket -> active.remove(socket); uplinkSockets.remove(socket); runCatching { socket.close() } },
                 { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
                 { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
-                { runCatching { client.close() } }).run(input)
-        } finally { count.decrementAndGet();publisherPermits.release(n) }
+                { runCatching { client.close() } }, { tag -> RelayPreview.offer(previewId,tag) }).run(input)
+        } finally { RelayPreview.close(previewId);count.decrementAndGet();publisherPermits.release(n) }
     }
     private fun openUplink(network: Network, host: String, port: Int): Socket {
         for (ip in network.getAllByName(host).filter(::publicAddress).take(4)) {
