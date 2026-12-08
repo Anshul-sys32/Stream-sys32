@@ -211,7 +211,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1",""SS32/FANOUT/2","SS32/DISCARD/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
