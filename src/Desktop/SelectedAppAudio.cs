@@ -124,14 +124,25 @@ internal static class SelectedAppAudio
     }
     internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,Action<string> state,CancellationToken ct,Action<string>? diagnostic=null)
     {
-        if(!Supported)throw new PlatformNotSupportedException("Process loopback requires Windows build 20348 or newer.");
-        var approved=AppWindowCapture.CreateApproval(choices);
         using var peer=await listener.AcceptTcpClientAsync(ct);listener.Stop();
         using var close=ct.Register(peer.Dispose);
-        using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         var stream=peer.GetStream();
         long connectedAt=Environment.TickCount64;
         diagnostic?.Invoke("Selected-app audio transport connected (44100 Hz stereo PCM).");
+        await CaptureBlocksAsync(choices,state,ct,async (block,_)=>{
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bool starting=Environment.TickCount64-connectedAt<15000;
+            bool silent=Array.TrueForAll(block,b=>b==0);
+            deadline.CancelAfter(TimeSpan.FromSeconds(starting&&silent?15:3));
+            try{await stream.WriteAsync(block,deadline.Token);}
+            catch(OperationCanceledException) when(!ct.IsCancellationRequested){diagnostic?.Invoke(starting?"Selected-app audio FFmpeg startup write timed out.":"Selected-app audio FFmpeg runtime write timed out.");throw new TimeoutException("Selected-app audio input backpressure.");}
+        },diagnostic);
+    }
+    internal static async Task CaptureBlocksAsync(IReadOnlyList<AppWindowChoice> choices,Action<string> state,CancellationToken ct,Func<byte[],AppWindowIdentity?,Task> consume,Action<string>? diagnostic=null)
+    {
+        if(!Supported)throw new PlatformNotSupportedException("Process loopback requires Windows build 20348 or newer.");
+        var approved=AppWindowCapture.CreateApproval(choices);
+        using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         var block=new byte[AppAudioPolicy.BlockBytes];
         AppWindowIdentity? identity=null,pendingIdentity=null;
         SafeProcessHandle? process=null,pendingProcess=null;
@@ -191,13 +202,9 @@ internal static class SelectedAppAudio
                 else if(pending!=null)Report(Environment.TickCount64-pendingAt>5000?"App audio activation delayed · silence":"Connecting to selected app audio…");
                 else Report("App audio unavailable · retrying; silence");
                 // Check again immediately before handing off the block.
-                if(!AppAudioPolicy.MayForward(identity,foreground,AppWindowCapture.Foreground(approved)))Array.Clear(block);
-                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
-                bool starting=Environment.TickCount64-connectedAt<15000;
-                bool silent=Array.TrueForAll(block,b=>b==0);
-                deadline.CancelAfter(TimeSpan.FromSeconds(starting&&silent?15:3));
-                try{await stream.WriteAsync(block,deadline.Token);}
-                catch(OperationCanceledException) when(!ct.IsCancellationRequested){diagnostic?.Invoke(starting?"Selected-app audio FFmpeg startup write timed out.":"Selected-app audio FFmpeg runtime write timed out.");throw new TimeoutException("Selected-app audio input backpressure.");}
+                bool permitted=AppAudioPolicy.MayForward(identity,foreground,AppWindowCapture.Foreground(approved));
+                if(!permitted)Array.Clear(block);
+                await consume(block,permitted?identity:null);
             }while(await timer.WaitForNextTickAsync(ct));
         }
         finally
