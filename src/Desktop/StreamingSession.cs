@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -226,6 +226,7 @@ internal sealed class StreamingSession
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
         finally {sceneGate.Release();}
     }
+    public bool NativeFull=>config.NativeFull;
     public StreamPreview Preview {get;}
     private Feed? previewFeed;
     public Task Completion { get; }
@@ -244,7 +245,7 @@ internal sealed class StreamingSession
         }
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
-        Preview=new StreamPreview(config.Ffmpeg);
+        Preview=new StreamPreview(config.Ffmpeg,config.NativeFull);
         Completion = Task.Run(RunAsync);
     }
     public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
@@ -305,6 +306,13 @@ internal sealed class StreamingSession
                 listener.Start(1);
                 var feed = new Feed(vertical,group.Kbps,listener,sinks);
                 feeds.Add(feed); previewFeed??=feed; if(!config.PhoneRawEncoding)jobs.Add(DistributeAsync(feed, ct));
+            }
+            if(config.NativeFull)
+            {
+                if(feeds.Count!=1||feeds[0].Vertical||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PushToTalkKey!=0||config.PhoneRawEncoding||config.CameraDevice!=null||config.Layouts!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
+                    throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
+                await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,ct);
+                return;
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
             args.AddRange(GpuVideoPipeline.Init(config.VideoPipeline));
@@ -521,7 +529,7 @@ internal sealed class StreamingSession
             await Task.WhenAll(capture);
         }
         catch (Exception) when (ct.IsCancellationRequested) {}
-        catch (Exception e) { status("Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
+        catch (Exception e) { status(config.NativeFull?"Session failed: native experimental path stopped ("+e.GetType().Name+"); export native diagnostics. No FFmpeg fallback.":"Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
         finally
         {
             audioControlReady=false;
@@ -760,7 +768,13 @@ internal sealed class StreamingSession
     private async Task RecordAsync(Sink sink)
     {
         try {
-            await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
+            if(config.NativeFull)
+            {
+                using var output=new FileStream(config.Recording!,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+                await foreach(var bytes in sink.Queue.Reader.ReadAllAsync(sink.Cancel.Token))await output.WriteAsync(bytes,sink.Cancel.Token);
+                await output.FlushAsync(sink.Cancel.Token);
+            }
+            else await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
             status("Recording ended.");
         } catch when (sink.Cancel.IsCancellationRequested) {}
         catch { status("Recording failed; verify output file and disk space."); }
