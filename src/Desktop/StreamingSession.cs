@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -33,7 +33,7 @@ internal sealed class StreamingSession
     public int GroupCountAfterRate(int index,int kbps)
         =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
-    public string VideoPipelineLabel=>config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
+    public string VideoPipelineLabel=>config.NativeEngine!=null?"SYS32 Native Engine · GPU I420 + "+(config.PhoneRawEncoding?"Android H.264/AAC":config.Encoder):config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
     private double captureCpu=-1;
     public double? CaptureCpuPercent=>Volatile.Read(ref captureCpu) is var value&&value>=0?value:null;
     private long lastVideoAt;
@@ -314,10 +314,10 @@ internal sealed class StreamingSession
                 var (appW,appH)=config.GpuAppCapture?GpuVideoPipeline.Size(false,config.OutputHeight):(AppWindowCapture.Width,AppWindowCapture.Height);
                 // Raw video already has known dimensions, format and rate. Avoid a long startup probe.
                 args.AddRange(new[]{"-probesize","32","-analyzeduration","100000"});
-                args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,"bgr0",$"tcp://127.0.0.1:{port}"));
+                args.AddRange(CaptureInputOptions.RawVideo(config.InputQueueSupported,2,appW,appH,rate,config.NativeEngine!=null?"yuv420p":"bgr0",$"tcp://127.0.0.1:{port}"));
                 jobs.Add(Task.Run(async ()=>
                 {
-                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu||config.PhoneRawEncoding,config.BorderlessCapture,status);}
+                    try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu||config.PhoneRawEncoding||config.NativeEngine!=null,config.BorderlessCapture,status,config.NativeEngine);}
                     catch when(ct.IsCancellationRequested){}
                     catch(Exception e){status($"Selected-app capture failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping rather than capturing the desktop.");Stop();}
                 }));
