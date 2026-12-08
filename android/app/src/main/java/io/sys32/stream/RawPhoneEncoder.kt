@@ -190,6 +190,7 @@ internal object RawPhoneEncoder {
             var sequence=0L
             while(true) {
                 source.readFully(frame)
+                if(sequence==0L)PhoneEventLog.add("First complete raw I420 frame received")
                 raw+=size;received(size.toLong())
                 val deadline=System.nanoTime()+2_000_000_000L
                 var index=codec.dequeueInputBuffer(0)
