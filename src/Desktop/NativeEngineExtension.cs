@@ -125,6 +125,7 @@ internal sealed class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioOpen();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioMix(IntPtr mixer,[In]byte[] game,[In]byte[] mic,[Out]byte[] output,int frames,float gg,float mg);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencApiCall(out uint major,out uint minor);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
@@ -153,8 +154,20 @@ internal sealed class NativeEngineModule : IDisposable
     {
         int driver=Export<NvencApiCall>("ss32_nvenc_max_api")(out uint major,out uint minor);
         string nvenc=driver==1?$"NVIDIA driver API {major}.{minor} (API query only; hardware encode not tested)":driver==0?"NVIDIA driver API not found":"NVIDIA driver API query failed";
+        NativeDiagnosticLog.Write("codec.nvenc.api",driver,major,minor);
+        string hardware="NVENC synthetic test export unavailable in this package.";
+        if(NativeLibrary.TryGetExport(module,"ss32_nvenc_test",out var address))
+        {
+            var test=Marshal.GetDelegateForFunctionPointer<NvencTestCall>(address);
+            var bytes=new byte[4*1024*1024];
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            int result=test(1920,1080,60,4500,bytes,bytes.Length,out int length,out int stage,out int error);
+            timer.Stop();NativeDiagnosticLog.Write("codec.nvenc.encode",result,length,stage,error,timer.Elapsed.TotalMilliseconds);
+            hardware=result==1&&length>0?$"NVENC 1080p60 synthetic GPU texture: {length} encoded bytes; {timer.Elapsed.TotalMilliseconds:F1} ms including initialization.":$"NVENC hardware test failed: stage {stage}, status {error}.";
+        }
         bool aac=Export<IntCall>("ss32_aac_self_test")()==1;
-        return nvenc+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
+        NativeDiagnosticLog.Write("codec.aac.test",aac?1:0);
+        return nvenc.Replace(" (API query only; hardware encode not tested)","")+"\n"+hardware+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
     }
     internal void OpenAudio()
     {
