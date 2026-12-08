@@ -69,8 +69,14 @@ internal static class GpuAudioPipeline
         var approved=selected?AppWindowCapture.CreateApproval(config.ApprovedApps!):null;
         var workers=new List<Task>();
         if(selected)workers.Add(Task.Run(()=>SelectedAppAudio.CaptureBlocksAsync(config.ApprovedApps!,appState,token,(block,id)=>{gameBox.Offer(block,id);return Task.CompletedTask;},status)));
+        else if(config.NativeGameEndpoint!=null)workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeGameEndpoint,block=>gameBox.Offer(block),token)));
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
-        if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token)));
+        if(config.NativeMicEndpoint!=null)
+        {
+            if(ptt!=null)throw new InvalidOperationException("Native WASAPI microphone is not validated for push to talk.");
+            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token)));
+        }
+        else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token)));
         bool MicAllowed()=>ptt!=null?ptt.IsOpen&&ptt.Armed&&Held(config.PushToTalkKey)&&ready():!muted();
         bool GameAllowed(AppWindowIdentity? id)=>!selected||id.HasValue&&AppWindowCapture.Foreground(approved!)==id;
         async Task Output()
