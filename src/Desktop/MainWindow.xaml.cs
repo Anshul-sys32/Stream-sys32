@@ -739,12 +739,10 @@ public partial class MainWindow : Window
             consent+=ManagedYouTubeConsent(managedSelected);
             if(phoneRaw)
             {
-                if(mode!=RouteMode.AndroidFanout||!relayTest||rateGroups.Length!=1||rateGroups[0].Vertical||Record.IsChecked==true||
-                    appAudio||(!appCaptureSelected&&!string.IsNullOrWhiteSpace(AudioDevice.Text))||!string.IsNullOrWhiteSpace(MicrophoneDevice.Text)||
-                    EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||UseCustomLayout.IsChecked==true)
-                    throw new ArgumentException("Phone hardware encoding is a video-only experiment. Enable local relay stress test with one horizontal bitrate group; disable recording, audio, microphone, camera and custom scenes.");
+                if(mode!=RouteMode.AndroidFanout||!relayTest||rateGroups.Length!=1||rateGroups[0].Vertical||Record.IsChecked==true)
+                    throw new ArgumentException("Phone encoding requires one horizontal local test feed without recording.");
                 long rawMbps=(outputHeight==720?1280L:1920L)*outputHeight*12*fps/1000000;
-                consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. No PC H.264 encoder, audio, recording or internet publishing. A slow local link can hurt game performance. No fallback.";
+                consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. PC capture, audio mixing and scene composition; phone H.264 and AAC encoding. No recording or internet publishing. A slow local link can hurt game performance. No fallback.";
             }
             bool experimental=!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
@@ -857,7 +855,7 @@ public partial class MainWindow : Window
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
             ShowWorkflowMonitor();
-            if(phoneRaw)Log($"Video pipeline: raw I420 capture → Android hardware H.264 · {outputHeight}p · {fps} fps.");
+            if(phoneRaw)Log($"Video pipeline: raw I420 + PCM → Android H.264 + AAC · {outputHeight}p · {fps} fps.");
             else Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
             if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit,gpuApp)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.
