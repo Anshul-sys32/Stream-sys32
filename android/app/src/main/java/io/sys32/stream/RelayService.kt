@@ -105,6 +105,7 @@ class RelayService : Service() {
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 val power = getSystemService(PowerManager::class.java)
                 val listener = PowerManager.OnThermalStatusChangedListener { thermal ->
+                    PhoneEventLog.add("Phone thermal status: $thermal")
                     if (thermal >= PowerManager.THERMAL_STATUS_CRITICAL && running) {
                         stopReason = "Stopped: phone temperature critical"
                         stopSelf()
@@ -364,6 +365,7 @@ class RelayService : Service() {
         if(!discardPermits.tryAcquire())return
         count.incrementAndGet();discardActive.incrementAndGet()
         val previewId = RelayPreview.open()
+        PhoneEventLog.add("Local encoded relay test started")
         val telemetry = Executors.newSingleThreadScheduledExecutor()
         try {
             val output=client.outputStream
@@ -393,6 +395,7 @@ class RelayService : Service() {
         } finally {
             runCatching { client.close() };telemetry.shutdownNow()
             RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
+            PhoneEventLog.add("Local encoded relay test ended")
         }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {
@@ -416,6 +419,7 @@ class RelayService : Service() {
         if(!publisherPermits.tryAcquire(n))throw IOException("Publisher limit")
         count.incrementAndGet()
         val previewId = RelayPreview.open()
+        PhoneEventLog.add("Publishing relay started: $n destination(s)")
         try {
             send("OK")
             client.soTimeout = 15000
@@ -426,7 +430,7 @@ class RelayService : Service() {
                 { i,status -> if(!telemetry) send("S $i $status") }, { bytes -> uploaded.addAndGet(bytes) },
                 { i,status,m,rate,reconnects,ackAge -> if(telemetry) send("M $i $status ${m.bytes} ${m.tags} ${m.ageMs} ${m.dropped} $rate $reconnects $ackAge") },
                 { runCatching { client.close() } }, { tag -> RelayPreview.offer(previewId,tag) }).run(input)
-        } finally { RelayPreview.close(previewId);count.decrementAndGet();publisherPermits.release(n) }
+        } finally { RelayPreview.close(previewId);count.decrementAndGet();publisherPermits.release(n);PhoneEventLog.add("Publishing relay ended") }
     }
     private fun openUplink(network: Network, host: String, port: Int): Socket {
         for (ip in network.getAllByName(host).filter(::publicAddress).take(4)) {
