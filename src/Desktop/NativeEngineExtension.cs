@@ -25,7 +25,7 @@ internal static class NativeEngineExtension
             throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
         var version=m.GetProperty("version").GetString()??"";
         var hash=m.GetProperty("sha256").GetString()??"";
-        if(version is not ("0.1.0" or "0.1.1")||!Hex(hash))
+        if(version is not ("0.1.0" or "0.1.1" or "0.1.2")||!Hex(hash))
             throw new InvalidDataException("Unsupported native engine version or hash.");
         return(version,hash.ToLowerInvariant());
     }
@@ -124,6 +124,7 @@ internal sealed class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void CloseCall(IntPtr capture);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioOpen();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioMix(IntPtr mixer,[In]byte[] game,[In]byte[] mic,[Out]byte[] output,int frames,float gg,float mg);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencApiCall(out uint major,out uint minor);
     private IntPtr module,capture,audio;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
@@ -140,13 +141,20 @@ internal sealed class NativeEngineModule : IDisposable
         if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
         try
         {
-            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version=="0.1.1"?101:100))
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version switch {"0.1.2"=>102,"0.1.1"=>101,_=>100}))
                 throw new InvalidDataException("Native extension ABI/version mismatch.");
             probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
             borderless=Export<IntCall>("ss32_gpu_request_borderless");
             open=Export<OpenCall>("ss32_native_open_i420");read=Export<ReadCall>("ss32_gpu_read");close=Export<CloseCall>("ss32_gpu_close");
         }
         catch{FreeLibrary(module);module=IntPtr.Zero;throw;}
+    }
+    internal string TestNativeCodecs()
+    {
+        int driver=Export<NvencApiCall>("ss32_nvenc_max_api")(out uint major,out uint minor);
+        string nvenc=driver==1?$"NVIDIA driver API {major}.{minor} (API query only; hardware encode not tested)":driver==0?"NVIDIA driver API not found":"NVIDIA driver API query failed";
+        bool aac=Export<IntCall>("ss32_aac_self_test")()==1;
+        return nvenc+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
     }
     internal void OpenAudio()
     {
