@@ -25,8 +25,9 @@ using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 
 namespace {
 thread_local HRESULT lastCaptureError=S_OK;
+thread_local int captureStage=0;
 struct Apartment {
-    Apartment() { check_hresult(RoInitialize(RO_INIT_MULTITHREADED)); }
+    Apartment() { captureStage=1; check_hresult(RoInitialize(RO_INIT_MULTITHREADED)); }
     ~Apartment() { RoUninitialize(); }
 };
 void HardwareDevice(com_ptr<ID3D11Device>& device, com_ptr<ID3D11DeviceContext>& context) {
@@ -60,36 +61,38 @@ struct Capture {
     winrt::Windows::Graphics::SizeInt32 sourceSize{};
     Capture(HWND window,int width,int height,bool borderless=false):hwnd(window),w(width),h(height) {
         if(!ValidSize(w,h)||!IsWindow(hwnd)||!GraphicsCaptureSession::IsSupported())throw hresult_error(E_INVALIDARG);
-        HardwareDevice(device,context);
-        auto dxgi=device.as<IDXGIDevice>();
+        captureStage=2; HardwareDevice(device,context);
+        captureStage=3; auto dxgi=device.as<IDXGIDevice>();
         com_ptr<::IInspectable> inspect;
-        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspect.put()));
-        runtime=inspect.as<IDirect3DDevice>();
-        check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.put()));
-        check_hresult(factory->CreateDevice(dxgi.get(),d2device.put()));
-        check_hresult(d2device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,d2context.put()));
+        captureStage=4; check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspect.put()));
+        captureStage=5; runtime=inspect.as<IDirect3DDevice>();
+        captureStage=6; check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.put()));
+        captureStage=7; check_hresult(factory->CreateDevice(dxgi.get(),d2device.put()));
+        captureStage=8; check_hresult(d2device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,d2context.put()));
         d2context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width=w;desc.Height=h;desc.MipLevels=1;desc.ArraySize=1;
         desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
         desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
-        check_hresult(device->CreateTexture2D(&desc,nullptr,target.put()));
+        captureStage=9; check_hresult(device->CreateTexture2D(&desc,nullptr,target.put()));
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-        check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
-        auto targetSurface=target.as<IDXGISurface>();
+        captureStage=10; check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
+        captureStage=11; auto targetSurface=target.as<IDXGISurface>();
         auto props=D2D1::BitmapProperties1(static_cast<D2D1_BITMAP_OPTIONS>(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW),
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
         check_hresult(d2context->CreateBitmapFromDxgiSurface(targetSurface.get(),&props,targetBitmap.put()));
         d2context->SetTarget(targetBitmap.get());
-        auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
-        check_hresult(interop->CreateForWindow(hwnd,guid_of<IGraphicsCaptureItem>(),put_abi(item)));
-        sourceSize=item.Size();
+        captureStage=12; auto interop=get_activation_factory<GraphicsCaptureItem>().as<IGraphicsCaptureItemInterop>();
+        captureStage=13; check_hresult(interop->CreateForWindow(hwnd,guid_of<GraphicsCaptureItem>(),put_abi(item)));
+        if(!item)throw hresult_error(E_POINTER);
+        captureStage=14; sourceSize=item.Size();
         if(!SourceSize(sourceSize.Width,sourceSize.Height))throw hresult_error(E_INVALIDARG);
-        pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,sourceSize);
-        session=pool.CreateCaptureSession(item);
+        captureStage=15; pool=Direct3D11CaptureFramePool::CreateFreeThreaded(runtime,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,sourceSize);
+        captureStage=16; session=pool.CreateCaptureSession(item);
         // Only a user-authorized, supported Windows API may suppress the border.
         if(borderless)try{if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsBorderRequired"))session.IsBorderRequired(false);}catch(...){}
-        session.StartCapture();
+        captureStage=17; session.StartCapture();
+        captureStage=0;
     }
     ~Capture(){
         try{if(session)session.Close();}catch(...){}
@@ -169,4 +172,5 @@ extern "C" __declspec(dllexport) int __cdecl ss32_gpu_read(void* handle,unsigned
     try{lastCaptureError=S_OK;int result=handle?static_cast<Capture*>(handle)->Read(bytes,length,age):-1;if(result<0)lastCaptureError=E_FAIL;return result;}catch(winrt::hresult_error const& e){lastCaptureError=e.code();return -1;}catch(...){lastCaptureError=E_FAIL;return -1;}
 }
 extern "C" __declspec(dllexport) HRESULT __cdecl ss32_gpu_last_error() noexcept {return lastCaptureError;}
+extern "C" __declspec(dllexport) int __cdecl ss32_gpu_last_stage() noexcept {return captureStage;}
 extern "C" __declspec(dllexport) void __cdecl ss32_gpu_close(void* handle) noexcept {delete static_cast<Capture*>(handle);}
