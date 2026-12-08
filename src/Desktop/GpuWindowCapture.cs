@@ -36,6 +36,7 @@ internal sealed class GpuWindowCapture : IDisposable
         catch(EntryPointNotFoundException){return "unavailable";}
     }
     private IntPtr handle;
+    private NativeEngineModule? extension;
     // Run on a background thread; all open/read/close operations for a
     // capture instance must remain on its dedicated native worker thread.
     internal static bool Supported()
@@ -48,11 +49,18 @@ internal sealed class GpuWindowCapture : IDisposable
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return false;
         try{return ss32_gpu_request_borderless()==1;}catch{return false;}
     }
-    internal GpuWindowCapture(IntPtr hwnd,int width,int height,bool borderless=false)
+    internal GpuWindowCapture(IntPtr hwnd,int width,int height,bool borderless=false,NativeEngineInstall? nativeEngine=null)
     {
+        if(nativeEngine!=null)
+        {
+            var module=new NativeEngineModule(nativeEngine);
+            try{module.Open(hwnd,width,height,borderless);extension=module;return;}
+            catch{module.Dispose();throw;}
+        }
         handle=borderless?ss32_gpu_open_borderless(hwnd,width,height):ss32_gpu_open(hwnd,width,height);
         if(handle==IntPtr.Zero)throw new COMException("GPU window capture unavailable.",LastError());
     }
-    internal int Read(byte[] bytes,out int age)=>ss32_gpu_read(handle,bytes,bytes.Length,out age);
-    public void Dispose(){if(handle!=IntPtr.Zero){ss32_gpu_close(handle);handle=IntPtr.Zero;}}
+    internal int Read(byte[] bytes,out int age)=>extension!=null?extension.Read(bytes,out age):ss32_gpu_read(handle,bytes,bytes.Length,out age);
+    internal int ReadError()=>extension?.Error()??LastError();
+    public void Dispose(){extension?.Dispose();extension=null;if(handle!=IntPtr.Zero){ss32_gpu_close(handle);handle=IntPtr.Zero;}}
 }
