@@ -37,7 +37,7 @@ Sources: [YouTube live encoder settings](https://support.google.com/youtube/answ
 
 The app sets H.264 video target/max rate and a two-second rate-control buffer, GOP size of two seconds, AAC stereo 160 kbps at 48 kHz. It does not expose independent NVENC P1–P7, look-ahead, multipass or strict CBR controls; do not assume a provider-specific encoder preset or guaranteed strict CBR. Check actual provider acceptance. Enhanced Broadcasting and independent per-platform encoding are not implied by ordinary multistream.
 
-720p vertical is 720×1280, 1080p vertical is 1080×1920. Each orientation is a separate encode. Selected-app source capture is capped at up to 30 FPS even if output is configured at 60 FPS; repeated frames do not improve motion.
+720p vertical is 720×1280, 1080p vertical is 1080×1920. Each orientation is a separate encode. Video quality offers FPS presets (15, 24, 25, 30, 45, 50, 60) or custom integer 15–60. Default, per-destination and live bitrate controls offer presets or custom 500–25000 kbps; per-destination Use default inherits the shared bitrate. Selected-app GPU capture supports up to 60 source FPS via Settings → Experimental → Selected-app source FPS limit; compatible capture stays capped at 30. Repeated frames do not improve motion. Higher settings require actual encoder and platform acceptance; live bitrate changes still reconnect publishers.
 
 ## Calculate upload before going live
 
