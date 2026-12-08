@@ -33,7 +33,7 @@ internal object RawPhoneAudio {
                 }
             }
             while(true) {
-                source.readFully(block);received(block.size.toLong())
+                source.readFully(block);if(samples==0L)PhoneEventLog.add("First complete raw PCM block received");received(block.size.toLong())
                 for(i in block.indices step 2) {
                     val sample=((block[i].toInt() and 255) or (block[i+1].toInt() shl 8)).toShort().toInt()
                     peak=maxOf(peak,abs(sample))
