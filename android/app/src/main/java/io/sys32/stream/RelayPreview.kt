@@ -33,8 +33,8 @@ internal object RelayPreview {
             surface = target
             reset()
             status = if (target == null) "Preview paused" else "Waiting for relay keyframe"
-            PhoneEventLog.add(if(target==null) "Phone preview paused" else "Phone preview requested")
         }
+        PhoneEventLog.add(if(target==null) "Phone preview paused" else "Phone preview requested")
         if (target != null) { worker }
     }
 
