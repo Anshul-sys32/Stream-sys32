@@ -7,7 +7,7 @@ using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
-public static class StudioIcon
+public static partial class StudioIcon
 {
     public static readonly DependencyProperty DataProperty=DependencyProperty.RegisterAttached("Data",typeof(Geometry),typeof(StudioIcon),new PropertyMetadata(null));
     public static Geometry? GetData(DependencyObject obj)=>(Geometry?)obj.GetValue(DataProperty);

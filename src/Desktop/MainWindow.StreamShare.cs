@@ -65,13 +65,13 @@ public partial class MainWindow
         foreach(var link in links)
         {
             var panel=new StackPanel();
-            panel.Children.Add(new TextBlock{Text=link.Label,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
+            var heading=new DockPanel();var mark=StudioIcon.PlatformMark(new Uri(link.Url).Host switch{"www.youtube.com"=>"YouTube","www.twitch.tv"=>"Twitch","kick.com"=>"Kick",_=>null});DockPanel.SetDock(mark,Dock.Left);heading.Children.Add(mark);heading.Children.Add(new TextBlock{Text=link.Label,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center});panel.Children.Add(heading);
             var address=new TextBox{Text=link.Url,IsReadOnly=true,TextWrapping=TextWrapping.Wrap};
             System.Windows.Automation.AutomationProperties.SetName(address,"Viewer link");
             panel.Children.Add(address);
             var actions=new WrapPanel();
-            var copy=new Button{Content="Copy link"};copy.Click+=(_,_)=>CopyViewerLink(link);
-            var open=new Button{Content="Open stream"};open.Click+=(_,_)=>{
+            var copy=new Button{Content="Copy link"};StudioIcon.Apply(copy,StudioIcon.Copy);copy.Click+=(_,_)=>CopyViewerLink(link);
+            var open=new Button{Content="Open stream"};StudioIcon.Apply(open,StudioIcon.External);open.Click+=(_,_)=>{
                 if(CurrentStreamLinks().Any(x=>x.Url==link.Url))OpenFixedUrl(link.Url);
                 else RefreshStreamShareLinks();
             };

@@ -289,6 +289,7 @@ public partial class MainWindow : Window
         void VaultButton(string title, Action action)
         {
             var button = new Button { Content=title };
+            StudioIcon.Apply(button,title=="Save key"?StudioIcon.Save:title=="Load key"?StudioIcon.Download:StudioIcon.Trash);
             button.Click += (_,_) =>
             {
                 try { action(); }
@@ -343,7 +344,9 @@ public partial class MainWindow : Window
         StudioIcon.SetData(summary,System.Windows.Media.Geometry.Parse("M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8 M12,2 L14,5 17,5 20,8 19,11 22,12 19,14 20,17 17,20 14,19 12,22 10,19 7,20 4,17 5,14 2,12 5,10 4,7 7,4 10,5 Z"));
         var title=new TextBlock {FontSize=17,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center};
         title.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Text"){Source=label});
-        var titleRow=new DockPanel();DockPanel.SetDock(summary,Dock.Right);titleRow.Children.Add(summary);titleRow.Children.Add(title);
+        var titleRow=new DockPanel();DockPanel.SetDock(summary,Dock.Right);titleRow.Children.Add(summary);
+        var markHost=new ContentControl{Content=StudioIcon.PlatformMark(StudioIcon.PlatformFromServer(url.Text))};DockPanel.SetDock(markHost,Dock.Left);titleRow.Children.Add(markHost);titleRow.Children.Add(title);
+        url.TextChanged+=(_,_)=>markHost.Content=StudioIcon.PlatformMark(StudioIcon.PlatformFromServer(url.Text));
         panel.Children.Insert(0,titleRow);
         details.Children.Remove(format);
         panel.Children.Add(new TextBlock{Text="Video format",Margin=new Thickness(0,8,0,0)});

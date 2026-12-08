@@ -258,6 +258,7 @@ public partial class MainWindow
         var bottom=new StackPanel();var row=new DockPanel();
         var input=new TextBox{MaxLength=200,Background=field,Foreground=ink,Padding=new Thickness(8),MinHeight=38,Margin=new Thickness(0)};
         var send=new Button{Content="Send",Padding=new Thickness(12,8,12,8),Margin=new Thickness(6,0,0,0)};
+        StudioIcon.Apply(send,StudioIcon.Send);
         send.SetResourceReference(Control.BackgroundProperty,"PrimaryBrush");send.SetResourceReference(Control.ForegroundProperty,"OnPrimaryBrush");send.SetResourceReference(Control.BorderBrushProperty,"PrimaryBrush");
         DockPanel.SetDock(send,Dock.Right);row.Children.Add(send);row.Children.Add(input);bottom.Children.Add(row);
         var result=new TextBlock{Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)};bottom.Children.Add(result);

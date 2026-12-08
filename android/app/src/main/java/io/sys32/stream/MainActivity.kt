@@ -137,6 +137,36 @@ class MainActivity : Activity() {
         background = shape(surface, 16, border)
         setPadding(dp(18), dp(18), dp(18), dp(18))
     }
+    private fun iconFor(value: String): Int = when {
+        value.startsWith("‹ Back") -> R.drawable.studio_ic_back
+        value == "Overview" -> R.drawable.studio_ic_home
+        value == "Settings" -> R.drawable.studio_ic_settings
+        value.startsWith("Refresh") || value.startsWith("Check for updates") -> R.drawable.studio_ic_refresh
+        value.startsWith("Show details") || value.startsWith("Hide details") || value.contains("preview", true) -> R.drawable.studio_ic_eye
+        value.startsWith("Copy") -> R.drawable.studio_ic_copy
+        value.contains("QR") -> R.drawable.studio_ic_qr
+        value.startsWith("Phone connection") -> R.drawable.studio_ic_phone
+        value.startsWith("Pair") || value.startsWith("Manual pairing") -> R.drawable.studio_ic_link
+        value.startsWith("Continue") -> R.drawable.studio_ic_arrow
+        value.contains("comments", true) -> R.drawable.studio_ic_chat
+        value.startsWith("Manual address") -> R.drawable.studio_ic_network
+        value.startsWith("Allowed publishing") -> R.drawable.studio_ic_shield
+        value.startsWith("About") -> R.drawable.studio_ic_info
+        value.startsWith("Developer") -> R.drawable.studio_ic_external
+        value.startsWith("Buy me") -> R.drawable.studio_ic_heart
+        value.contains("camera", true) || value.startsWith("Return to desktop") -> R.drawable.studio_ic_camera
+        value.startsWith("Show break") -> R.drawable.studio_ic_pause
+        value.startsWith("Resume") || value.startsWith("Start relay") -> R.drawable.studio_ic_play
+        value.startsWith("Stop relay") -> R.drawable.studio_ic_stop
+        value == "Send" -> R.drawable.studio_ic_send
+        else -> 0
+    }
+    private fun updateButtonIcon(button: Button, value: String) {
+        val icon = iconFor(value)
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+        button.compoundDrawablePadding = dp(8)
+        button.compoundDrawableTintList = button.textColors
+    }
     private fun button(value: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
@@ -161,6 +191,7 @@ class MainActivity : Activity() {
             },
             shape(Color.WHITE, 12)
         )
+        updateButtonIcon(this, value)
         setOnClickListener { action() }
     }
     private fun navigationCard(value: String, action: () -> Unit) = button(value, action = action).apply {
@@ -472,6 +503,7 @@ class MainActivity : Activity() {
             view.isSelected = selected
             view.background = ripple(if (selected) primary else surface, 10)
             view.setTextColor(if (selected) onPrimary else muted)
+            updateButtonIcon(view, view.text.toString())
         }
         currentFocus?.clearFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -489,10 +521,13 @@ class MainActivity : Activity() {
         val cam=active&&snap?.optBoolean("cameraActive")==true
         liveStatus.text=if(!active)"Waiting for paired desktop session." else if(brk)"Break screen active" else if(cam)"Full-screen camera active" else "Desktop scene active"
         previewButton.text=if(preview)"Hide preview" else "Show preview"
+        updateButtonIcon(previewButton, previewButton.text.toString())
         previewButton.isEnabled=active
         breakButton.text=if(brk)"Resume previous scene" else "Show break screen"
+        updateButtonIcon(breakButton, breakButton.text.toString())
         breakButton.isEnabled=active&&snap?.optBoolean("canBreak")==true
         cameraButton.text=if(cam)"Return to desktop" else "Full-screen camera"
+        updateButtonIcon(cameraButton, cameraButton.text.toString())
         cameraButton.isEnabled=active&&snap?.optBoolean("canCamera")==true
         liveImage.visibility=if(preview&&selectedPage==2)View.VISIBLE else View.GONE
         val image=if(preview&&selectedPage==2)snap?.optString("image","")?.takeIf{it.isNotEmpty()&&it!="null"} else null

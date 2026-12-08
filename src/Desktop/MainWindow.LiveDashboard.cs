@@ -45,7 +45,8 @@ public partial class MainWindow
                 row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
                 var label=new TextBlock{Text=view.Label,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
                 var format=new TextBlock{Text=view.Format,FontSize=11};format.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
-                var left=new StackPanel();left.Children.Add(label);left.Children.Add(format);row.Children.Add(left);
+                var left=new StackPanel();left.Children.Add(label);left.Children.Add(format);
+                var identity=new DockPanel();var mark=StudioIcon.PlatformMark(active?.DestinationPlatform(dashboardRows.Count));DockPanel.SetDock(mark,Dock.Left);identity.Children.Add(mark);identity.Children.Add(left);row.Children.Add(identity);
                 var status=new TextBlock{Text=view.State,FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Right};
                 var detail=new TextBlock{Text=view.Detail,FontSize=12,TextAlignment=TextAlignment.Right,TextWrapping=TextWrapping.Wrap,MaxWidth=480};
                 detail.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");

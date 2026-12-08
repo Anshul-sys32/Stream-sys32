@@ -1,5 +1,9 @@
 # Studio appearance
 
+## Icon system
+
+Native vector icons supplement readable labels on Windows and Android. The concept designs inform action icons, platform marks, live metrics, destination cards, editor tools, navigation, sharing and chat. Recognized ingest hosts and viewer-link domains determine platform marks; ambiguous or custom hosts use a generic link mark. No additional UI library, icon font or animation loop is needed. Icons do not introduce unimplemented pause/restart controls.
+
 ## Studio violet (default)
 
 The purple/navy concept design informs the default visual system on Windows and the Android relay. The existing brand artwork, navigation structure, streaming behavior and Android Start relay / Stop relay footer layout remain unchanged.

@@ -103,6 +103,7 @@ internal sealed class LayoutEditorWindow : Window
     private Button Button(string text,Action action)
     {
         var b=new Button{Content=text,Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,3,6,3),Background=field,Foreground=ink};
+        StudioIcon.Apply(b,text switch{"Cancel"=>StudioIcon.Close,"Save both layouts"=>StudioIcon.Save,"Capture screen sample"=>StudioIcon.Monitor,"Reset this layout"=>StudioIcon.Refresh,"Add image / GIF"=>StudioIcon.Image,"Remove"=>StudioIcon.Trash,"Move up"=>StudioIcon.Up,"Move down"=>StudioIcon.Down,_=>StudioIcon.Crop});
         b.Click+=(_,_)=>action();return b;
     }
     private static int Even(int value)=>value&~1;
