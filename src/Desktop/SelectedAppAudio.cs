@@ -122,7 +122,7 @@ internal static class SelectedAppAudio
             signal.Dispose();buffer.ClearBuffer();Array.Clear(packet);
         }
     }
-    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,Action<string> state,CancellationToken ct)
+    internal static async Task PublishAsync(IReadOnlyList<AppWindowChoice> choices,TcpListener listener,Action<string> state,CancellationToken ct,Action<string>? diagnostic=null)
     {
         if(!Supported)throw new PlatformNotSupportedException("Process loopback requires Windows build 20348 or newer.");
         var approved=AppWindowCapture.CreateApproval(choices);
@@ -130,6 +130,8 @@ internal static class SelectedAppAudio
         using var close=ct.Register(peer.Dispose);
         using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         var stream=peer.GetStream();
+        long connectedAt=Environment.TickCount64;
+        diagnostic?.Invoke("Selected-app audio transport connected (44100 Hz stereo PCM).");
         var block=new byte[AppAudioPolicy.BlockBytes];
         AppWindowIdentity? identity=null,pendingIdentity=null;
         SafeProcessHandle? process=null,pendingProcess=null;
@@ -156,7 +158,7 @@ internal static class SelectedAppAudio
                         }
                         else Marshal.ReleaseComObject(client);
                     }
-                    catch{retryAt=Environment.TickCount64+2000;Report("App audio unavailable · retrying; silence");}
+                    catch(Exception e){retryAt=Environment.TickCount64+2000;diagnostic?.Invoke($"Selected-app audio activation or initialization failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); retrying with silence.");Report("App audio unavailable · retrying; silence");}
                     finally{pending=null;pendingIdentity=null;pendingProcess?.Dispose();pendingProcess=null;}
                 }
                 if(foreground.HasValue&&capture==null&&pending==null&&Environment.TickCount64>=retryAt)
@@ -190,8 +192,12 @@ internal static class SelectedAppAudio
                 else Report("App audio unavailable · retrying; silence");
                 // Check again immediately before handing off the block.
                 if(!AppAudioPolicy.MayForward(identity,foreground,AppWindowCapture.Foreground(approved)))Array.Clear(block);
-                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(3));
-                await stream.WriteAsync(block,deadline.Token);
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                bool starting=Environment.TickCount64-connectedAt<15000;
+                bool silent=Array.TrueForAll(block,b=>b==0);
+                deadline.CancelAfter(TimeSpan.FromSeconds(starting&&silent?15:3));
+                try{await stream.WriteAsync(block,deadline.Token);}
+                catch(OperationCanceledException) when(!ct.IsCancellationRequested){diagnostic?.Invoke(starting?"Selected-app audio FFmpeg startup write timed out.":"Selected-app audio FFmpeg runtime write timed out.");throw new TimeoutException("Selected-app audio input backpressure.");}
             }while(await timer.WaitForNextTickAsync(ct));
         }
         finally
