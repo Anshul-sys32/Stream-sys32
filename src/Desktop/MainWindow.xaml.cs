@@ -39,6 +39,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        WireNumericPresets(Fps,FpsValue,new[]{"15","24","25","30","45","50","60"});
+        WireNumericPresets(ExperimentalCaptureLimit,AppFpsValue,new[]{"15","20","24","25","30","45","50","60"},matchOutput:true);
+        WireNumericPresets(BitratePreset,Bitrate,RatePresets);
+        WireNumericPresets(LiveRatePreset,LiveRateInput,RatePresets);
         Ffmpeg.TextChanged+=(_,_)=>ResetEngineSelection();Encoder.SelectionChanged+=(_,_)=>ResetEngineSelection();
         LoadTheme();
         LoadShortcutSettings();
@@ -226,7 +230,7 @@ public partial class MainWindow : Window
         StopButton.Content=(session?.IsRelayTest==true||RelayStressTest?.IsChecked==true)?"Stop stress test":"Stop stream";
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing or recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {ComboText(Fps)} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing or recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {FpsValue.Text} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -419,7 +423,11 @@ public partial class MainWindow : Window
         panel.Children.Add(new TextBlock{Text="Video bitrate (kbps) · blank uses default",Margin=new Thickness(0,8,0,0)});
         var rate=new TextBox{MaxLength=5,ToolTip="500–25000 kbps. Example: YouTube 17000, Twitch 6000, Kick 8000. Check channel limits."};
         System.Windows.Automation.AutomationProperties.SetName(rate,"Destination video bitrate");
+        var ratePreset=new ComboBox();
+        System.Windows.Automation.AutomationProperties.SetName(ratePreset,"Destination bitrate preset");
+        panel.Children.Add(ratePreset);
         panel.Children.Add(rate);
+        WireNumericPresets(ratePreset,rate,RatePresets,allowDefault:true);
         var readiness=new TextBlock();readiness.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
         void UpdateReadiness(){readiness.Text=key.Password.Length==0?"Not connected · manage this destination":"Ready to select · stream credentials available";}
         key.PasswordChanged+=(_,_)=>UpdateReadiness();UpdateReadiness();panel.Children.Add(readiness);
@@ -448,7 +456,7 @@ public partial class MainWindow : Window
         {
             if(!int.TryParse(Bitrate.Text,out var bitrate)) throw new ArgumentException("Invalid bitrate.");
             var profile = new StreamingProfile(1,"desktop",
-                ComboText(Encoder),bitrate,int.Parse(ComboText(Fps)),AudioDevice.Text.Trim(),
+                ComboText(Encoder),bitrate,ReadOutputFps(),AudioDevice.Text.Trim(),
                 rows.Select(r=>new ProfileOutput(r.Label.Text.Trim(),r.Server.Text.Trim(),r.Format.SelectedIndex==1,r.Enabled.IsChecked==true,BitrateGroups.ParseOverride(r.Rate.Text))).ToArray());
             var content=ProfileCodec.Encode(profile);
             var picker=new SaveFileDialog { Filter="Stream-sys32 profile (*.json)|*.json", DefaultExt=".json", AddExtension=true };
@@ -466,7 +474,7 @@ public partial class MainWindow : Window
             var profile=ProfileCodec.Decode(File.ReadAllText(picker.FileName));
             if(MessageBox.Show(this,"Replace current capture settings and destination rows? Existing session keys will be cleared. Network and FFmpeg paths are not imported.","Import profile",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             for(int i=0;i<Encoder.Items.Count;i++) if((Encoder.Items[i] as ComboBoxItem)?.Content?.ToString()==profile.Encoder) Encoder.SelectedIndex=i;
-            Bitrate.Text=profile.BitrateKbps.ToString(); Fps.SelectedIndex=profile.Fps==30?0:1; AudioDevice.Text=profile.AudioDevice;
+            Bitrate.Text=profile.BitrateKbps.ToString(); FpsValue.Text=profile.Fps.ToString(); AudioDevice.Text=profile.AudioDevice;
             foreach(var r in rows) r.Key.Clear();
             foreach(var old in rows) { old.Key.Clear(); old.DetailPage.Content=null; old.KeyPage.Content=null; Config.Items.Remove(old.DetailPage); Config.Items.Remove(old.KeyPage); }
             rows.Clear(); Destinations.Children.Clear(); RefreshDestinationEmpty(); RefreshPlatformAccounts();
@@ -482,6 +490,60 @@ public partial class MainWindow : Window
     {
         var picker = new SaveFileDialog { Filter="Matroska recording (*.mkv)|*.mkv", DefaultExt=".mkv", AddExtension=true };
         if (picker.ShowDialog(this) == true) RecordPath.Text = picker.FileName;
+    }
+    private static readonly string[] RatePresets={"1500","2500","3500","4500","6000","8000","10000","12000","17000","20000","25000"};
+    private static void WireNumericPresets(ComboBox selector,TextBox value,IEnumerable<string> presets,bool allowDefault=false,bool matchOutput=false)
+    {
+        var choices=presets.ToList();
+        if(allowDefault)choices.Insert(0,"Use default");
+        if(matchOutput)choices.Insert(0,"Match output FPS");
+        choices.Add("Custom");
+        selector.ItemsSource=choices;
+        bool syncing=false;
+        void Sync()
+        {
+            if(syncing)return;
+            syncing=true;
+            try
+            {
+                string choice=allowDefault&&string.IsNullOrWhiteSpace(value.Text)?"Use default":
+                    matchOutput&&value.Text=="0"?"Match output FPS":
+                    choices.Contains(value.Text)&&value.Text!="Custom"?value.Text:"Custom";
+                selector.SelectedItem=choice;
+                value.Visibility=choice=="Custom"?Visibility.Visible:Visibility.Collapsed;
+            }
+            finally{syncing=false;}
+        }
+        selector.SelectionChanged+=(_,_)=>{
+            if(syncing||selector.SelectedItem is not string choice)return;
+            syncing=true;
+            try
+            {
+                value.Visibility=choice=="Custom"?Visibility.Visible:Visibility.Collapsed;
+                if(choice=="Custom")
+                {
+                    if(string.IsNullOrWhiteSpace(value.Text)||value.Text=="0")value.Text=matchOutput?"30":"";
+                    value.Focus();value.SelectAll();
+                }
+                else value.Text=choice=="Use default"?"":choice=="Match output FPS"?"0":choice;
+            }
+            finally{syncing=false;}
+        };
+        value.TextChanged+=(_,_)=>{if(!value.IsKeyboardFocusWithin)Sync();};
+        Sync();
+    }
+    private int ReadOutputFps()
+    {
+        if(!int.TryParse(FpsValue.Text,out int fps)||!ExperimentalCapture.ValidOutputFps(fps))
+            throw new ArgumentException("Choose an output FPS from 15 to 60.");
+        return fps;
+    }
+    private int ReadAppFpsLimit()
+    {
+        if(!int.TryParse(AppFpsValue.Text,out int limit)||!ExperimentalCapture.ValidSourceLimit(limit)||
+            limit==0&&!Equals(ExperimentalCaptureLimit.SelectedItem,"Match output FPS"))
+            throw new ArgumentException("Choose a selected-app FPS from 15 to 60, or Match output FPS.");
+        return limit;
     }
     private static string ComboText(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
     private static bool IsPrivateV4(IPAddress address) {
@@ -568,7 +630,7 @@ public partial class MainWindow : Window
             }
             if (!int.TryParse(Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
                 throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
-            int fps = int.Parse(ComboText(Fps));
+            int fps = ReadOutputFps();
             int outputHeight=SelectedOutputHeight;
             var targets = new List<Target>();
             var keys = new HashSet<(string,string)>();
@@ -653,9 +715,10 @@ public partial class MainWindow : Window
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
             bool experimental=ExperimentalGpuEngine.IsChecked==true;
-            int sourceLimit=int.TryParse(ComboText(ExperimentalCaptureLimit),out int limit)?limit:30;
+            int sourceLimit=approvedApps==null?30:ReadAppFpsLimit();
             bool gamePriority=experimental&&ExperimentalGamePriority.IsChecked==true;
-            if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize, selected-app source limit "+sourceLimit+" fps. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
+            if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
+            if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
@@ -763,7 +826,7 @@ public partial class MainWindow : Window
             session=active;
             ShowWorkflowMonitor();
             Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
-            if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
+            if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit,gpuApp)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.
             breakActive=false; cameraActive=false;endingActive=false; RenderSceneControls();
             RegisterSessionHotkey();
