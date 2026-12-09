@@ -14,6 +14,25 @@ internal static class NativeStartupTests
             throw new Exception("Both encoded tracks must release relay output exactly once.");
         var reverse=new NativeStartupBarrier();
         if(reverse.MarkWritten(8)||!reverse.MarkWritten(9))throw new Exception("Either encoded track may be written first.");
+        var scene=new NativeSceneControl(2);
+        var show=scene.Request(false,true);var state=scene.Snapshot;
+        if(state.Mode!=1||show.IsCompleted)throw new Exception("Native break request must await both groups.");
+        scene.Confirm(0,state.Generation);if(show.IsCompleted)throw new Exception("One group must not confirm a multi-group scene.");
+        scene.Confirm(1,state.Generation);if(!await show)throw new Exception("Scene confirmation failed.");
+        var ending=scene.Request(true,true);state=scene.Snapshot;
+        if(state.Mode!=2)throw new Exception("Ending must supersede break.");
+        scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await ending)throw new Exception();
+        var resume=scene.Request(true,false);state=scene.Snapshot;
+        if(state.Mode!=1)throw new Exception("Ending disable must restore previous break.");
+        scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await resume)throw new Exception();
+        using(var flv=new MemoryStream())
+        {
+            flv.Write(NativeFlvMuxer.Header());flv.Write(NativeFlvMuxer.AvcConfig(new byte[]{0x67,0x42,0,0x1f},new byte[]{0x68,0xce}).Raw);
+            flv.Write(NativeFlvMuxer.AacConfig().Raw);flv.Write(NativeFlvMuxer.AvcAccessUnit(new[]{new byte[]{0x65,1}},0).Raw);
+            flv.Write(NativeFlvMuxer.AacAccessUnit(new byte[]{1,2},0).Raw);flv.Write(NativeFlvMuxer.AvcAccessUnit(new[]{new byte[]{0x41,3}},33).Raw);
+            flv.Position=0;using var mkv=new MemoryStream();var written=await NativeMatroskaMuxer.WriteAsync(flv,mkv,1280,720,CancellationToken.None);
+            var bytes=mkv.ToArray();if(written.Video!=2||written.Audio!=1||!bytes.AsSpan().StartsWith(new byte[]{0x1a,0x45,0xdf,0xa3})||!System.Text.Encoding.ASCII.GetString(bytes).Contains("V_MPEG4/ISO/AVC"))throw new Exception("Native MKV mux framing failed.");
+        }
         var rate=new NativeRateControl(4500);
         if(!rate.Request(6000)||rate.Applied!=4500||rate.Requested!=6000||rate.Request(0))throw new Exception("Native bitrate request must be separate from confirmation.");
         rate.Confirm(6000);if(rate.Applied!=6000)throw new Exception("Native bitrate confirmation failed.");

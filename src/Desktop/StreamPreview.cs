@@ -19,8 +19,11 @@ internal sealed class StreamPreview : IDisposable
     public byte[]? Image=>Volatile.Read(ref image);
     public void Enable(bool value)
     {
-        lock(gate){if(closed||nativeOnly)return;wanted=value;if(!value)Reset();}
+        lock(gate){if(closed)return;wanted=value;if(!value)Reset();}
     }
+    public bool NativeWanted{get{lock(gate)return nativeOnly&&wanted&&!closed;}}
+    public void OfferNative(byte[] jpeg){lock(gate){if(nativeOnly&&wanted&&!closed)Volatile.Write(ref image,jpeg);}}
+    public void ClearNative(){lock(gate){if(nativeOnly)Volatile.Write(ref image,null);}}
     private void Reset()
     {
         stop?.Cancel();queue?.Writer.TryComplete();queue=null;stop=null;

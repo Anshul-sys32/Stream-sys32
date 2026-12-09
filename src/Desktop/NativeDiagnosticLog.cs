@@ -27,7 +27,7 @@ internal static class NativeDiagnosticLog
         "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity",
         "native.worker.failure","native.queue.failure","native.queue.sample","native.mux.failure","native.session.ready","native.session.stop",
         "native.group.capture.ready","native.group.encoder.ready","native.group.first","native.group.failure","native.group.timing","native.group.mux.failure","native.group.queue",
-        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure"
+        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure"
     };
     internal static void Write(string code,params double[] values)
     {

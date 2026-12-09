@@ -81,7 +81,7 @@ public partial class MainWindow
             }
             catch{LivePreviewImage.Source=null;}
         }
-        PreviewToggle.IsEnabled=active!=null&&!active.NativeFull&&!active.Completion.IsCompleted;
+        PreviewToggle.IsEnabled=active!=null&&(!active.NativeFull||active.NativePreviewAvailable)&&!active.Completion.IsCompleted;
         PreviewToggle.Content=desktopPreview?"Pause preview":"Enable preview";
         StudioIcon.SetData(PreviewToggle,desktopPreview?StudioIcon.EyeOff:StudioIcon.Eye);
         bool hasPreview=desktopPreview&&bytes!=null&&active?.CaptureFresh==true&&LivePreviewImage.Source!=null;
@@ -89,9 +89,9 @@ public partial class MainWindow
         PreviewPlaceholder.Visibility=hasPreview?Visibility.Collapsed:Visibility.Visible;
         PreviewPlaceholderTitle.Text=!desktopPreview?"Preview paused":active==null?"No active capture":"Waiting for video";
         PreviewPlaceholderHint.Text=!desktopPreview?"Enable to inspect outgoing video. Leave paused to reduce overhead.":active==null?"Start a session from setup.":"Preview appears when fresh capture arrives.";
-        PreviewStatus.Text=active?.NativeFull==true?"PC preview unavailable in native end-to-end experiment":!desktopPreview?"Preview disabled · saves processing resources":hasPreview?"Local outgoing video · 2 fps":"No fresh preview available";
+        PreviewStatus.Text=active?.NativeFull==true&&!active.NativePreviewAvailable?"PC preview requires native v0.1.4":!desktopPreview?"Preview disabled · saves processing resources":hasPreview?(active?.NativePreviewAvailable==true?"Native GPU composition preview · up to 2 fps":"Local outgoing video · 2 fps"):"No fresh preview available";
     }
-    private void TogglePreview(object sender,RoutedEventArgs e){if(session?.NativeFull==true)return;desktopPreview=!desktopPreview;RefreshLivePreview();}
+    private void TogglePreview(object sender,RoutedEventArgs e){if(session?.NativeFull==true&&!session.NativePreviewAvailable)return;desktopPreview=!desktopPreview;RefreshLivePreview();}
     private void StartPhoneControls(RouteConfig route,bool publishing)
     {
         if(!publishing||route.Mode is not (RouteMode.Android or RouteMode.AndroidFanout))return;

@@ -25,7 +25,7 @@ internal static class NativeEngineExtension
             throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
         var version=m.GetProperty("version").GetString()??"";
         var hash=m.GetProperty("sha256").GetString()??"";
-        if(version is not ("0.1.0" or "0.1.1" or "0.1.2" or "0.1.3")||!Hex(hash))
+        if(version is not ("0.1.0" or "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4")||!Hex(hash))
             throw new InvalidDataException("Unsupported native engine version or hash.");
         return(version,hash.ToLowerInvariant());
     }
@@ -142,7 +142,7 @@ internal sealed partial class NativeEngineModule : IDisposable
         if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
         try
         {
-            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version switch {"0.1.3"=>103,"0.1.2"=>102,"0.1.1"=>101,_=>100}))
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version switch {"0.1.4"=>104,"0.1.3"=>103,"0.1.2"=>102,"0.1.1"=>101,_=>100}))
                 throw new InvalidDataException("Native extension ABI/version mismatch.");
             probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
             borderless=Export<IntCall>("ss32_gpu_request_borderless");

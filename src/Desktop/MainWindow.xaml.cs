@@ -496,7 +496,7 @@ public partial class MainWindow : Window
     private void BrowseRecording(object sender, RoutedEventArgs e)
     {
         var native=EnableNativeFull.IsChecked==true;
-        var picker = new SaveFileDialog { Filter=native?"Native FLV recording (*.flv)|*.flv":"Matroska recording (*.mkv)|*.mkv", DefaultExt=native?".flv":".mkv", AddExtension=true };
+        var picker = new SaveFileDialog { Filter=native?"Native Matroska recording (*.mkv)|*.mkv|Native FLV recording (*.flv)|*.flv":"Matroska recording (*.mkv)|*.mkv", DefaultExt=".mkv", AddExtension=true };
         if (picker.ShowDialog(this) == true) RecordPath.Text = picker.FileName;
     }
     private static readonly string[] RatePresets={"1500","2500","3500","4500","6000","8000","10000","12000","17000","20000","25000"};
@@ -645,7 +645,8 @@ public partial class MainWindow : Window
                     throw new ArgumentException("Enter the pairing fingerprint and token displayed by the phone.");
             }
             bool nativeFull=EnableNativeFull.IsChecked==true;
-            bool nativeV3=nativeFull&&NativeEngineExtension.Installed()?.Version=="0.1.3";
+            var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
+            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4",nativeV4=nativeVersion=="0.1.4";
             bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
             if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
             if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
@@ -691,8 +692,8 @@ public partial class MainWindow : Window
             string? record = null;
             if (!relayTest && Record.IsChecked == true)
             {
-                if (!Path.IsPathFullyQualified(RecordPath.Text) || !RecordPath.Text.EndsWith(nativeFull?".flv":".mkv",StringComparison.OrdinalIgnoreCase) ||
-                    File.Exists(RecordPath.Text)) throw new ArgumentException(nativeFull?"Choose a new absolute .flv recording file.":"Choose a new absolute .mkv recording file.");
+                if (!Path.IsPathFullyQualified(RecordPath.Text) || !(RecordPath.Text.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase)||nativeFull&&RecordPath.Text.EndsWith(".flv",StringComparison.OrdinalIgnoreCase)) ||
+                    File.Exists(RecordPath.Text)) throw new ArgumentException(nativeFull?"Choose a new absolute .mkv or .flv recording file.":"Choose a new absolute .mkv recording file.");
                 record = RecordPath.Text;
             }
             if (targets.Count==0 && record==null) throw new ArgumentException("Select a destination or recording.");
@@ -763,11 +764,11 @@ public partial class MainWindow : Window
             {
                 if(approvedApps==null||approvedApps.Count!=1||UseGpuAppCapture.IsChecked!=true||EnableNativeExtension.IsChecked!=true||EnableNativeGpuAudio.IsChecked!=true||
                     (nativeV3?rateGroups.Length is <1 or >2:rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)||
-                    fps is not (30 or 60)||EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
-                    throw new ArgumentException("Native end-to-end: select one approved GPU-captured app, native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI microphone PTT and screen-only layouts. Disable camera and custom break/ending media. v0.1.2 requires one horizontal feed without PTT/layouts.");
-                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen)||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen))throw new ArgumentException("Native GPU layout supports only the visible screen layer. Disable image, GIF and camera layers.");}
+                    fps is not (30 or 60)||EnableCamera.IsChecked==true||!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true)||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
+                    throw new ArgumentException("Native end-to-end: select one approved GPU-captured app, native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI PTT and screen-only layouts. v0.1.4 adds static PNG/JPEG overlays and break/ending scenes. Disable camera/GIF. v0.1.2 retains one horizontal feed.");
+                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source!=LayoutSource.Image))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen))throw new ArgumentException("Native GPU layout requires the visible screen layer. v0.1.4 supports static image layers; disable GIF and camera.");}
                 if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
-                consent+=nativeV3?"\n\nNative v0.1.3: switch to the approved app within 15 seconds. Black GPU privacy slate on lost focus/stale capture; resume only the same approved window identity. Already-approved encoded packets may drain. Up to two independent GPU capture/encode groups share AAC. Native FLV recording, live bitrate control; no desktop preview.":"\n\nNative v0.1.2: switch to the approved app within 15 seconds; lost focus or stale capture stops the session. Native FLV only; no desktop preview or live bitrate changes.";
+                consent+=nativeV3?"\n\nNative v0.1.3+: switch to the approved app within 15 seconds. Black GPU privacy slate on lost focus/stale capture; resume only the same approved window identity. Already-approved encoded packets may drain. Up to two independent GPU capture/encode groups share AAC. Native FLV/MKV recording and live bitrate control. v0.1.4 additionally enables static scenes and optional low-resolution preview.":"\n\nNative v0.1.2: switch to the approved app within 15 seconds; lost focus or stale capture stops the session. Native FLV/MKV recording; no desktop preview or live bitrate changes.";
             }
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
@@ -798,11 +799,11 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp)throw new ArgumentException("Native engine ABI 1 requires GPU selected-app capture in Display & apps.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
-                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3"))throw new ArgumentException("Native end-to-end session requires v0.1.2 or v0.1.3.");
+                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4"))throw new ArgumentException("Native end-to-end session requires v0.1.2–0.1.4.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
-                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
+                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
                     await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
                     Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
                 }
@@ -870,7 +871,7 @@ public partial class MainWindow : Window
                     Log("Continuing without camera by user choice.");
                 }
             }
-            if(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||cameraDevice!=null)
+            if(!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||cameraDevice!=null))
             {
                 using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},sceneTimeout.Token);

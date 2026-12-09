@@ -25,6 +25,8 @@ internal sealed class StreamingSession
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     private readonly Dictionary<(bool Vertical,int Kbps),NativeRateControl> nativeRates=new();
+    private readonly NativeSceneControl? nativeScenes;
+    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version=="0.1.4";
     public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;
     private int ActiveRate(Target t)=>nativeRates.TryGetValue((t.Vertical,t.EffectiveKbps(config.Bitrate)),out var rate)?rate.Applied:t.EffectiveKbps(config.Bitrate);
     public bool CanChangeNativeBitrate=>nativeRates.Count>0&&!IsStopping&&!Completion.IsCompleted&&CaptureFresh;
@@ -205,8 +207,8 @@ internal sealed class StreamingSession
     private readonly SemaphoreSlim sceneGate=new(1,1);
     public bool HasBreakScene=>config.BreakImage!=null;
     public bool HasCameraScene=>config.CameraDevice!=null;
-    public bool CanSwitchScene=>config.BreakImage!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
-    public bool CanSwitchEnding=>config.EndingImage!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
+    public bool CanSwitchScene=>config.BreakImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
+    public bool CanSwitchEnding=>config.EndingImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
     public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
     public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
@@ -216,6 +218,12 @@ internal sealed class StreamingSession
         if(!available||!await sceneGate.WaitAsync(0))return false;
         try
         {
+            if(nativeScenes!=null&&overlay is "break" or "ending")
+            {
+                bool confirmed=await nativeScenes.Request(overlay=="ending",enabled).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
+                if(!confirmed){status("Native scene not confirmed; stopping capture.");Stop();return false;}
+                status("Native scene change confirmed on all encoder groups.");return true;
+            }
             int port=breakPort,count=breakFeeds;
             bool ok=await Task.Run(()=>{
                 using var socket=new RequestSocket();
@@ -247,12 +255,13 @@ internal sealed class StreamingSession
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
-        if(config.NativeFull&&config.NativeEngine?.Version=="0.1.3")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
+        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
             pushToTalkGate=new PushToTalkGate();pushToTalkGate.SetArmed(config.InitialPttArmed);
         }
+        if(NativePreviewAvailable)nativeScenes=new NativeSceneControl(nativeRates.Count,config.InitialBreak,config.InitialEnding);
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
         Preview=new StreamPreview(config.Ffmpeg,config.NativeFull);
@@ -325,13 +334,13 @@ internal sealed class StreamingSession
             }
             if(config.NativeFull)
             {
-                bool v3=config.NativeEngine?.Version=="0.1.3";
-                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PhoneRawEncoding||config.CameraDevice!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
+                bool v4=config.NativeEngine?.Version=="0.1.4",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4";
+                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PhoneRawEncoding||config.CameraDevice!=null||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
                 if(v3)
                 {
                     var specs=feeds.Select(f=>new NativeOutputSpec(((IPEndPoint)f.Listener.LocalEndpoint).Port,f.Vertical,nativeRates[(f.Vertical,f.Kbps)])).ToArray();
-                    await NativeLivePipeline.RunV3Async(config,specs,pushToTalkGate,()=>audioControlReady,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
+                    await NativeLivePipeline.RunV3Async(config,specs,pushToTalkGate,()=>audioControlReady,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),nativeScenes,Preview,ct);
                 }
                 else await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
                 return;
@@ -794,13 +803,23 @@ internal sealed class StreamingSession
             if(config.NativeFull)
             {
                 using var output=new FileStream(config.Recording!,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
-                await foreach(var bytes in sink.Queue.Reader.ReadAllAsync(sink.Cancel.Token))await output.WriteAsync(bytes,sink.Cancel.Token);
-                await output.FlushAsync(sink.Cancel.Token);
+                if(config.Recording!.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase))
+                {
+                    using var input=new ChannelReadStream(sink.Queue.Reader);
+                    var (w,h)=GpuVideoPipeline.Size(false,config.OutputHeight);
+                    var result=await NativeMatroskaMuxer.WriteAsync(input,output,w,h,sink.Cancel.Token);
+                    NativeDiagnosticLog.Write("native.record.complete",1,result.Video,result.Audio,output.Length);
+                }
+                else
+                {
+                    await foreach(var bytes in sink.Queue.Reader.ReadAllAsync(sink.Cancel.Token))await output.WriteAsync(bytes,sink.Cancel.Token);
+                    await output.FlushAsync(sink.Cancel.Token);NativeDiagnosticLog.Write("native.record.complete",0,output.Length);
+                }
             }
             else await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
             status("Recording ended.");
         } catch when (sink.Cancel.IsCancellationRequested) {}
-        catch { status("Recording failed; verify output file and disk space."); }
+        catch (Exception ex) { if(config.NativeFull)NativeDiagnosticLog.Write("native.record.failure",ex.HResult);status("Recording failed; verify output file and disk space."); }
         finally { sink.Cancel.Cancel(); sink.Queue.Writer.TryComplete(); }
     }
     private Process Launch(IEnumerable<string> args, bool input, Action<string>? captureDiagnostic=null)
