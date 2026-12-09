@@ -26,6 +26,7 @@ internal sealed class LayoutEditorWindow : Window
     private readonly string ffmpeg;
     private readonly DisplayCapture? display;
     private readonly bool appPrivacy;
+    private readonly bool staticScene;
     private readonly bool cameraEnabled;
     private BitmapSource? screenPreview;
     private int sceneIndex,selected;
@@ -38,15 +39,16 @@ internal sealed class LayoutEditorWindow : Window
     private List<LayoutLayer> Layers=>scenes[sceneIndex];
     private int W=>sceneIndex==0?1920:1080;
     private int H=>sceneIndex==0?1080:1920;
-    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled,bool appPrivacy=false)
+    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled,bool appPrivacy=false,bool staticScene=false)
     {
-        Owner=owner;Title="Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
+        Owner=owner;Title=staticScene?"Stream-sys32 · Scene editor":"Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         MainWindow.ApplySecondaryTheme(this,owner);
         ink=(Brush)owner.FindResource("InkBrush");
         accent=(Brush)owner.FindResource("AccentBrush");muted=(Brush)owner.FindResource("MutedBrush");field=(Brush)owner.FindResource("FieldBrush");
-        this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;this.appPrivacy=appPrivacy;
+        this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;this.appPrivacy=appPrivacy;this.staticScene=staticScene;
         scenes=new[]{layouts.Horizontal.Layers.ToList(),layouts.Vertical.Layers.ToList()};
+        if(staticScene)for(int i=0;i<2;i++)scenes[i]=scenes[i].Where(l=>l.Source!=LayoutSource.Gif).Select(l=>l.Source is LayoutSource.Screen or LayoutSource.Camera?l with {Visible=false}:l).ToList();
         var root=new DockPanel{Margin=new Thickness(16)};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
         footer.Children.Add(Button("Cancel",()=>Close()));
@@ -58,17 +60,17 @@ internal sealed class LayoutEditorWindow : Window
         orientation.Items.Add("Horizontal · 16:9");orientation.Items.Add("Vertical · 9:16");orientation.Width=190;
         orientation.SelectionChanged+=(_,_)=>{if(updating)return;if(dirty&&!ApplyFields()){updating=true;orientation.SelectedIndex=sceneIndex;updating=false;return;}sceneIndex=Math.Max(0,orientation.SelectedIndex);selected=0;Refresh();};
         toolbar.Children.Add(orientation);
-        if(!appPrivacy)toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
+        if(!appPrivacy&&!staticScene)toolbar.Children.Add(Button("Capture screen sample",()=>_ = CaptureSample()));
         var clean=new CheckBox{Content="Hide guides",Foreground=ink,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
         clean.Checked+=(_,_)=>{if(ApplyFields()){cleanPreview=true;Refresh();}else clean.IsChecked=false;};clean.Unchecked+=(_,_)=>{if(!ApplyFields())return;cleanPreview=false;Refresh();};toolbar.Children.Add(clean);
-        toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.ToList();selected=0;Refresh();}}));
+        toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.Select(l=>staticScene?l with {Visible=false}:l).ToList();selected=0;Refresh();}}));
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
         var grid=new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300)});
         var left=new DockPanel{Margin=new Thickness(0,0,16,0)};
         sizeLabel.Foreground=muted;sizeLabel.Margin=new Thickness(0,0,0,8);DockPanel.SetDock(sizeLabel,Dock.Top);left.Children.Add(sizeLabel);
-        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
+        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(staticScene?"Image-only scene. Add images and compose both orientations; live capture sources are excluded.":appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
         note.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
         var view=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=canvas,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         left.Children.Add(view);grid.Children.Add(left);
@@ -81,7 +83,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button(staticScene?"Add image":"Add image / GIF",AddMedia));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -124,6 +126,7 @@ internal sealed class LayoutEditorWindow : Window
     {
         bool was=updating;updating=true;
         var layer=Layers[selected];selectionLabel.Text=layer.Name;
+        visible.IsEnabled=!staticScene||layer.Source==LayoutSource.Image;
         visible.IsChecked=layer.Visible;
         int[] v={layer.X,layer.Y,layer.Width,layer.Height,layer.Crop.Left,layer.Crop.Top,layer.Crop.Right,layer.Crop.Bottom};
         for(int i=0;i<v.Length;i++)values[i].Text=v[i].ToString(CultureInfo.InvariantCulture);
@@ -140,7 +143,7 @@ internal sealed class LayoutEditorWindow : Window
     }
     private void VisibilityChanged()
     {
-        if(updating)return;
+        if(updating||staticScene&&Layers[selected].Source!=LayoutSource.Image)return;
         if(!ApplyFields()){updating=true;visible.IsChecked=Layers[selected].Visible;updating=false;return;}
         if(Layers[selected].Source==LayoutSource.Gif&&visible.IsChecked==true&&Layers.Count(x=>x.Source==LayoutSource.Gif&&x.Visible)>=2&&!Layers[selected].Visible)
         {message.Text="At most two visible GIFs per orientation.";Refresh();return;}
@@ -150,11 +153,12 @@ internal sealed class LayoutEditorWindow : Window
     {
         if(!ApplyFields())return;
         if(Layers.Count>=10){message.Text="Maximum eight media layers per orientation.";return;}
-        var picker=new OpenFileDialog{Title="Add local media layer",Filter="Images and GIFs|*.png;*.jpg;*.jpeg;*.gif"};
+        var picker=new OpenFileDialog{Title="Add local media layer",Filter=staticScene?"Images|*.png;*.jpg;*.jpeg":"Images and GIFs|*.png;*.jpg;*.jpeg;*.gif"};
         if(picker.ShowDialog(this)!=true)return;
         var kind=Path.GetExtension(picker.FileName).Equals(".gif",StringComparison.OrdinalIgnoreCase)?LayoutSource.Gif:LayoutSource.Image;
         try
         {
+            if(staticScene&&kind!=LayoutSource.Image)throw new ArgumentException("Custom static scenes support PNG/JPEG only.");
             var image=LayoutMedia.Preview(picker.FileName,kind);media[picker.FileName]=image;
             int w=Even(Math.Min(W/2,480)),h=Even(Math.Clamp((int)(w*image.PixelHeight/(double)image.PixelWidth),32,H/2));
             string name=Path.GetFileName(picker.FileName);if(name.Length>100)name=name[..100];
@@ -200,6 +204,7 @@ internal sealed class LayoutEditorWindow : Window
         for(int i=0;i<Layers.Count;i++)
         {
             var l=Layers[i];int index=i;
+            if(staticScene&&l.Source!=LayoutSource.Image)continue;
             if(cleanPreview&&(!l.Visible||l.Source==LayoutSource.Camera&&!cameraEnabled))continue;
             var content=new Grid{ClipToBounds=true,Background=l.Source==LayoutSource.Screen?new SolidColorBrush(Color.FromRgb(31,48,65)):l.Source==LayoutSource.Camera?new SolidColorBrush(Color.FromRgb(63,52,91)):Brushes.Transparent};
             var img=Thumbnail(l);
@@ -209,12 +214,12 @@ internal sealed class LayoutEditorWindow : Window
             if(!cleanPreview)content.Children.Add(tag);
             var handle=new Border{Width=32,Height=32,Background=accent,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNWSE};
             if(!cleanPreview)content.Children.Add(handle);
-            var box=new Border{Width=l.Width,Height=l.Height,BorderBrush=i==selected?accent:Brushes.Gray,BorderThickness=new Thickness(cleanPreview?0:i==selected?4:2),Child=content,Opacity=l.Visible?1:0.35,Cursor=Cursors.SizeAll};
+            var box=new Border{Tag=index,Width=l.Width,Height=l.Height,BorderBrush=i==selected?accent:Brushes.Gray,BorderThickness=new Thickness(cleanPreview?0:i==selected?4:2),Child=content,Opacity=l.Visible?1:0.35,Cursor=Cursors.SizeAll};
             Canvas.SetLeft(box,l.X);Canvas.SetTop(box,l.Y);canvas.Children.Add(box);
             box.MouseLeftButtonDown+=(_,e)=>{
                 if(cleanPreview||!ApplyFields())return;
                 selected=index;updating=true;sources.SelectedIndex=index;updating=false;LoadFields();
-                for(int j=0;j<canvas.Children.Count;j++)if(canvas.Children[j] is Border b){b.BorderBrush=j==selected?accent:Brushes.Gray;b.BorderThickness=new Thickness(j==selected?4:2);}
+                for(int j=0;j<canvas.Children.Count;j++)if(canvas.Children[j] is Border b){bool chosen=b.Tag is int layerIndex&&layerIndex==selected;b.BorderBrush=chosen?accent:Brushes.Gray;b.BorderThickness=new Thickness(chosen?4:2);}
                 start=e.GetPosition(canvas);original=Layers[index];resizing=handle.IsMouseOver;dragging=true;activeBorder=box;box.CaptureMouse();e.Handled=true;
             };
             box.MouseMove+=(_,e)=>{
@@ -266,6 +271,7 @@ internal sealed class LayoutEditorWindow : Window
         try
         {
             var result=new SceneLayouts(new(false,scenes[0].ToArray()),new(true,scenes[1].ToArray()));result.Validate();
+            if(staticScene)CustomSceneLibrary.ValidateLayouts(result);
             Result=result;DialogResult=true;
         }
         catch(ArgumentException ex){message.Text=ex.Message;}

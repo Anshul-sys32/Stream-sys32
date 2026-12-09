@@ -54,6 +54,8 @@ internal sealed partial class NativeEngineModule
         uint? previous=null;byte[]? sps=null,pps=null;
         int cameraUploads=0;double cameraUploadMs=0,cameraUploadMax=0;
         Action? updateCamera=null;bool cameraLayerFresh=false;long cameraSeen=0;int cameraSlot=-1;byte[]? cameraPixels=null,cameraMask=null;
+        var customImages=new List<(byte[] Pixels,int Width,int Height)>();
+        int slotTenMode=1;
         NativeSceneMedia.Animation? animation=null;Action<int>? uploadAnimation=null;int animationFrame=-1;
         try
         {
@@ -87,6 +89,8 @@ internal sealed partial class NativeEngineModule
             {
                 if(config.BreakImage!=null)Upload(10,config.BreakImage,0,0,1,1,0,0,1,1);
                 if(config.EndingImage!=null)Upload(11,config.EndingImage,0,0,1,1,0,0,1,1);
+                foreach(var custom in config.CustomScenes??Array.Empty<PreparedCustomScene>())
+                    customImages.Add(NativeSceneMedia.Decode((spec.Vertical?custom.Vertical:custom.Horizontal)??throw new IOException("Custom scene orientation missing.")));
             }
             if(config.Layouts!=null)
             {
@@ -202,7 +206,17 @@ internal sealed partial class NativeEngineModule
                 if(scene!=0)
                 {
                     stage=13;needFresh=true;lastFresh=0;
-                    if((scene==3?clear(source):sceneRender!(source,scene))!=1){error=Error();throw new IOException("Native scene rendering failed.");}
+                    if(scene>=4&&slotTenMode!=scene)
+                    {
+                        var image=customImages[scene-4];
+                        UploadPixels(10,image.Pixels,image.Width,image.Height,0,0,1,1,0,0,1,1);
+                        slotTenMode=scene;NativeDiagnosticLog.Write("native.custom.scene",index,scene-4,request.Generation);
+                    }
+                    else if(scene==1&&slotTenMode!=1)
+                    {
+                        Upload(10,config.BreakImage??throw new IOException("Break scene unavailable."),0,0,1,1,0,0,1,1);slotTenMode=1;
+                    }
+                    if((scene==3?clear(source):sceneRender!(source,scene>=4?1:scene))!=1){error=Error();throw new IOException("Native scene rendering failed.");}
                 }
                 if(scene==0&&!Approved()){forceIdr=true;lastFresh=0;needFresh=true;if(index==0)preview.ClearNative();continue;}
                 int requested=spec.Rate.Requested;
@@ -249,7 +263,7 @@ internal sealed partial class NativeEngineModule
                     if(index==0)
                     {
                         preview.ClearNative();
-                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?"Native privacy slate active; approved source has no fresh frame.":"Native privacy slate active; waiting for approved window.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
+                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?"Native privacy slate active; approved source has no fresh frame.":"Native privacy slate active; waiting for approved window.",>=4=>"Native custom scene active.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
                         state(label);status(label);
                     }
                 }
@@ -278,7 +292,7 @@ internal sealed partial class NativeEngineModule
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){NativeDiagnosticLog.Write("native.group.failure",index,stage,error,ex.HResult);throw;}
-        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();if(cameraPixels!=null)Array.Clear(cameraPixels);if(cameraMask!=null)Array.Clear(cameraMask);Array.Clear(encoded);}
+        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();foreach(var image in customImages)Array.Clear(image.Pixels);if(cameraPixels!=null)Array.Clear(cameraPixels);if(cameraMask!=null)Array.Clear(cameraMask);Array.Clear(encoded);}
     }
 }
 

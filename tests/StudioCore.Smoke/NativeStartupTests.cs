@@ -25,6 +25,12 @@ internal static class NativeStartupTests
         var resume=scene.Request(true,false);state=scene.Snapshot;
         if(state.Mode!=1)throw new Exception("Ending disable must restore previous break.");
         scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await resume)throw new Exception();
+        var custom=scene.RequestCustom(2);state=scene.Snapshot;
+        if(state.Mode!=6||custom.IsCompleted)throw new Exception("Custom scene request must wait for both groups.");
+        scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await custom)throw new Exception();
+        var cover=scene.Request(true,true);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await cover||state.Mode!=2)throw new Exception();
+        var uncover=scene.Request(true,false);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await uncover||state.Mode!=6)throw new Exception("Ending must restore custom scene.");
+        var reset=scene.RequestCustom(-1);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await reset||state.Mode!=0)throw new Exception();
         using(var flv=new MemoryStream())
         {
             flv.Write(NativeFlvMuxer.Header());flv.Write(NativeFlvMuxer.AvcConfig(new byte[]{0x67,0x42,0,0x1f},new byte[]{0x68,0xce}).Raw);

@@ -134,3 +134,6 @@ Remove only the local-relay restriction on optional native v0.2.0 NVENC completi
 
 ## v0.4.47 extensions and comments
 Private SYS32-Extensions catalog initialized; first data-only video enhancement package, SHA-256-pinned store download and bounded manual import. Engine v0.2.1 adds optional GPU filter host. UI adjusts before next stream; no arbitrary code execution or dynamic shader imports. YouTube comments resolve actual running ingest/broadcast bindings and refresh metadata without changing publishing; multiple matches are explicit choices. Expired authorization/manual RTMP are explained. No provider hardware validation yet.
+
+## Custom scenes and scene cue
+Reused the layout editor in image-only static scene mode with persistent named compositions, independent horizontal/vertical canvases and bounded four-scene library. Native live selection reuses existing break-layer GPU slot and forces IDR on scene change; ending restores previous custom scene. FFmpeg can assign a custom scene to existing break/ending slots (landscape composition fitted to output). Added validated short PCM WAV cue, local notification on both engines or outgoing native mixer insertion after capture privacy checks. No new native DLL required. Hardware and UI validation pending.

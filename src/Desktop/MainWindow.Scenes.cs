@@ -17,17 +17,17 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog {Title="Choose break screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        customBreakPath=picker.FileName;
+        breakCustomId=null;SaveCustomScenes();customBreakPath=picker.FileName;
         BreakImageLabel.Text=Path.GetFileName(customBreakPath);
         EnableBreak.IsChecked=true;
     }
     private void ResetBreakImage(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        customBreakPath=null;BreakImageLabel.Text="Built-in break screen";
+        breakCustomId=null;SaveCustomScenes();customBreakPath=null;BreakImageLabel.Text="Built-in break screen";
     }
-    private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?PrepareSceneImage(customBreakPath,false):null;
-    private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?PrepareSceneImage(customEndingPath,true):null;
+    private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?(FindCustom(breakCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customBreakPath,false)):null;
+    private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?(FindCustom(endingCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customEndingPath,true)):null;
     private string PrepareSceneImage(string? customPath,bool ending)
     {
         const int w=1920,h=1080;
@@ -65,10 +65,10 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog{Title="Choose ending screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;
+        endingCustomId=null;SaveCustomScenes();customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;
     }
     private void ResetEndingImage(object sender,RoutedEventArgs e)
-    {if(session!=null)return;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
+    {if(session!=null)return;endingCustomId=null;SaveCustomScenes();customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
     private async void ToggleEndingScene(object sender,RoutedEventArgs e)
     {
         var active=session;if(active?.CanSwitchEnding!=true||sceneBusy||bitrateRestarting)return;
@@ -187,12 +187,13 @@ public partial class MainWindow
         bool available=session?.CanSwitchScene==true;
         bool cameraAvailable=session?.CanSwitchCamera==true;
         SceneToggle.IsEnabled=available&&!sceneBusy&&!endingActive&&!bitrateRestarting;
+        CustomSceneToggle.IsEnabled=session?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting;
         CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting;
         EndingToggle.IsEnabled=session?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting;
         EndingToggle.Content=endingActive?"Resume previous scene":"Show ending screen";
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
         CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";
-        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
+        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":customActive>=0?"Custom scene · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
     }
     private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
     private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);
@@ -206,7 +207,7 @@ public partial class MainWindow
         {
             bool requested=camera?!cameraActive:!breakActive;
             bool ok=camera?await active.SetCameraAsync(requested):await active.SetBreakAsync(requested);
-            if(ok&&session==active){if(camera)cameraActive=requested;else breakActive=requested;}
+            if(ok&&session==active){if(camera)cameraActive=requested;else{breakActive=requested;customActive=-1;}}
         }
         finally {sceneBusy=false;RenderSceneControls();}
     }

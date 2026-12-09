@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -230,6 +230,19 @@ internal sealed class StreamingSession
     public bool CanSwitchEnding=>config.EndingImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
     public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
+    public bool CanSwitchCustomScene=>nativeScenes!=null&&config.CustomScenes is {Count:>0}&&CaptureFresh&&!IsStopping;
+    internal IReadOnlyList<PreparedCustomScene> CustomScenes=>config.CustomScenes??Array.Empty<PreparedCustomScene>();
+    internal async Task<bool> SetCustomSceneAsync(int index)
+    {
+        if(!CanSwitchCustomScene||index< -1||index>=CustomScenes.Count||!await sceneGate.WaitAsync(0))return false;
+        try{
+            bool ok=await nativeScenes!.RequestCustom(index).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
+            if(!ok){status("Custom scene not confirmed; stopping capture.");Stop();return false;}
+            status("Native custom scene change confirmed on all encoder groups.");PlaySceneCue();return true;
+        }catch{status("Custom scene switch failed; stopping capture.");Stop();return false;}
+        finally{sceneGate.Release();}
+    }
+    private void PlaySceneCue(){try{config.TransitionCue?.Trigger();}catch{status("Scene switching sound unavailable; video continues.");}}
     public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
     public Task<bool> SetCameraAsync(bool enabled)=>SetOverlayAsync("camera",enabled,CanSwitchCamera);
     private async Task<bool> SetOverlayAsync(string overlay,bool enabled,bool available)
@@ -241,7 +254,7 @@ internal sealed class StreamingSession
             {
                 bool confirmed=await nativeScenes.Request(overlay=="ending",enabled).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
                 if(!confirmed){status("Native scene not confirmed; stopping capture.");Stop();return false;}
-                status("Native scene change confirmed on all encoder groups.");return true;
+                status("Native scene change confirmed on all encoder groups.");PlaySceneCue();return true;
             }
             int port=breakPort,count=breakFeeds;
             bool ok=await Task.Run(()=>{
@@ -257,7 +270,7 @@ internal sealed class StreamingSession
             });
             if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
             else status((overlay=="ending"?"Ending screen":overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
-            return ok;
+            if(ok)PlaySceneCue();return ok;
         }
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
         finally {sceneGate.Release();}

@@ -104,6 +104,8 @@ internal static class GpuAudioPipeline
                     if(config.NativeFull&&elapsed>60){Array.Clear(output);NativeDiagnosticLog.Write("native.audio.mixer.stall",elapsed);}
                     // Fail closed if approval or mute changes while the GPU is processing.
                     if(gameAllowed&&!GameAllowed(id)||micAllowed&&!MicAllowed())Array.Clear(output);
+                    // The independently authorized short cue contains no captured audio.
+                    config.TransitionCue?.Mix(output);
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);

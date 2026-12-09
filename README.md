@@ -76,3 +76,5 @@ Optional experimental GPU-first engine (NVIDIA NVENC) reduces redundant processi
 Test performance without going live: select standard Phone relay, pair Android, then enable Phone relay stress test at Go live. The phone receives and discards media locally. See [getting started](docs/GETTING_STARTED.md) and the [local native relay validation harness](docs/LOCAL_RELAY_VALIDATION.md).
 
 Optional **Settings → Extensions** includes a store, manual JSON integration and installed Video Enhancement settings. v1.0.0 requires native engine v0.2.1 for GPU high-quality cubic scaling and bounded sharpening/color correction; settings take effect at the next stream. Private catalog downloads require manual browser access until public. FFmpeg remains unchanged.
+
+**Scenes → Scene editor & library** saves named static image compositions with drag/resize/crop/layer ordering. Native users can switch saved scenes live; FFmpeg users can assign saved scenes to break/ending. Optional short PCM WAV sound plays on confirmed user scene changes, locally or in the native outgoing audio mix. No automatic privacy-slate sound.
