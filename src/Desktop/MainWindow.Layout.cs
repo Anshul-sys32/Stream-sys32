@@ -10,7 +10,7 @@ public partial class MainWindow
     private SceneLayouts layouts=SceneLayouts.Default();
     private static string LayoutPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","layouts.json");
     private sealed record StoredLayout(bool Enabled,SceneLayouts Layouts);
-    private bool layoutLoadFailed;
+    private bool layoutLoadFailed,layoutAssetIncomplete;
     private void LoadLayoutSettings()
     {
         try
@@ -28,9 +28,11 @@ public partial class MainWindow
     private void RefreshLayoutStatus()
     {
         if(LayoutStatus==null||UseCustomLayout==null)return;
+        if(layoutLoadFailed){LayoutStatus.Text="Saved layout file is unreadable; original retained.";return;}
         LayoutStatus.Text=UseCustomLayout.IsChecked==true
             ?$"Custom layout enabled · horizontal {layouts.Horizontal.Layers.Count(x=>x.Visible)} visible layers · vertical {layouts.Vertical.Layers.Count(x=>x.Visible)} visible layers."
             :"Default full-canvas screen fit · custom layouts are retained.";
+        if(layoutAssetIncomplete)LayoutStatus.Text+=" Some media could not be copied to AppData; reselect missing assets.";
     }
     private void SaveLayoutSettings()
     {
@@ -42,8 +44,8 @@ public partial class MainWindow
             temp=LayoutPath+"."+Guid.NewGuid().ToString("N")+".tmp";
             var assets=new PersistentSceneAssets();var persisted=assets.Layouts(layouts);
             File.WriteAllText(temp,JsonSerializer.Serialize(new StoredLayout(UseCustomLayout.IsChecked==true,persisted)));
-            File.Move(temp,LayoutPath,true);temp=null;layouts=persisted;
-            if(assets.Incomplete)LayoutStatus.Text="Some media could not be copied to AppData. Original paths retained; reselect missing assets.";
+            if(File.Exists(LayoutPath))File.Replace(temp,LayoutPath,LayoutPath+".bak",true);else File.Move(temp,LayoutPath);
+            temp=null;layouts=persisted;layoutAssetIncomplete=assets.Incomplete;RefreshLayoutStatus();
         }
         catch{LayoutStatus.Text="Layout is available for this session, but saving to disk failed.";}
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}
