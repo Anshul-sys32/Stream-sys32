@@ -275,6 +275,12 @@ internal sealed class StreamingSession
         var jobs = new List<Task>();
         var feeds = new List<Feed>();
         var capture = new List<Task>();
+        var mediaReady=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task StartOutput(Func<Task> output)
+        {
+            if(config.NativeFull)await mediaReady.Task.WaitAsync(ct);
+            await output();
+        }
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
         try
         {
@@ -290,12 +296,12 @@ internal sealed class StreamingSession
                 if (!config.PhoneRawEncoding && route.Mode == RouteMode.AndroidFanout && selected.Length > 0)
                 {
                     var sink = new Sink(vertical ? "Phone portrait relay" : "Phone landscape relay", false, ct){PhoneRecovery=true};
-                    sinks.Add(sink); jobs.Add(FanoutAsync(selected, sink));
+                    sinks.Add(sink); jobs.Add(StartOutput(()=>FanoutAsync(selected, sink)));
                 }
                 else if(!config.PhoneRawEncoding)foreach (var target in selected)
                 {
                     var sink = new Sink(target.Label, false, ct, reconnect:true); sinks.Add(sink);
-                    jobs.Add(PublishAsync(target, sink));
+                    jobs.Add(StartOutput(()=>PublishAsync(target, sink)));
                 }
                 if (!vertical && config.Recording != null && group.Kbps==config.Bitrate)
                 {
@@ -311,7 +317,7 @@ internal sealed class StreamingSession
             {
                 if(feeds.Count!=1||feeds[0].Vertical||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PushToTalkKey!=0||config.PhoneRawEncoding||config.CameraDevice!=null||config.Layouts!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
-                await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,ct);
+                await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
                 return;
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
