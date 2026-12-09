@@ -1,0 +1,285 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Threading.Channels;
+using StreamSys32.Studio;
+
+namespace StreamSys32.Desktop;
+
+internal sealed record NativeOutputSpec(int Port,bool Vertical,NativeRateControl Rate);
+
+internal sealed partial class NativeEngineModule
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int SlateCall(IntPtr source);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int LayoutCall(IntPtr source,float x,float y,float w,float h,float sx,float sy,float sw,float sh);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int MemoryCall(IntPtr source,out ulong usage,out ulong budget);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int EncodeExCall(IntPtr encoder,int idr,[Out]byte[] output,int capacity,out int length,out int stage,out int error);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int BitrateCall(IntPtr encoder,int kbps,out int error);
+
+    internal void RunV3Video(CaptureConfig config,NativeOutputSpec spec,int index,AppWindowCapture.Approval approval,
+        Task<AppWindowIdentity> chosen,TaskCompletionSource<bool> warm,Task<long> commonOrigin,TaskCompletionSource<NativeVideoStart> started,
+        Action<FlvPacket> emit,Action<string> state,Action<string> status,CancellationToken ct)
+    {
+        var (w,h)=GpuVideoPipeline.Size(spec.Vertical,config.OutputHeight);
+        var openCapture=Export<TextureCaptureOpen>("ss32_gpu_texture_open");
+        var readTexture=Export<TextureRead>("ss32_gpu_texture_read");
+        var clear=Export<SlateCall>("ss32_gpu_texture_slate");
+        var layout=Export<LayoutCall>("ss32_gpu_texture_layout");
+        var memory=Export<MemoryCall>("ss32_gpu_texture_memory");
+        var openEncoder=Export<TextureEncoderOpen>("ss32_nvenc_texture_open");
+        var encode=Export<EncodeExCall>("ss32_nvenc_texture_frame_ex");
+        var reconfigure=Export<BitrateCall>("ss32_nvenc_texture_bitrate");
+        var closeEncoder=Export<CloseCall>("ss32_nvenc_texture_close");
+        IntPtr source=IntPtr.Zero,encoder=IntPtr.Zero;
+        var encoded=new byte[4*1024*1024];
+        using var pacer=new NativeFramePacer();
+        using var telemetry=index==0?new NativeGpuTelemetry():null;
+        var cadence=new NativeAdaptiveCadence(config.Fps);
+        long startup=Stopwatch.GetTimestamp(),lastReport=startup,lastFresh=0,origin=0,bytes=0;
+        int stage=0,error=0,frames=0,misses=0,late=0,slates=0,discarded=0;
+        double elapsed=0,max=0,maxAge=0;
+        bool? previousSlate=null;bool forceIdr=true;
+        uint? previous=null;byte[]? sps=null,pps=null;
+        try
+        {
+            var id=chosen.WaitAsync(ct).GetAwaiter().GetResult();
+            stage=1;source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
+            if(source==IntPtr.Zero){error=Error();throw new IOException("Native GPU capture initialization failed.");}
+            NativeDiagnosticLog.Write("native.group.capture.ready",index,w,h,Stopwatch.GetElapsedTime(startup).TotalMilliseconds,pacer.HighResolution?1:0);
+            if(config.Layouts!=null)
+            {
+                var scene=config.Layouts.For(spec.Vertical);scene.Validate();
+                var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen))throw new IOException("Unsupported native screen layout.");
+                var c=layer.Crop;
+                if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
+                    c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
+            }
+            while(!ct.IsCancellationRequested)
+            {
+                late+=pacer.Wait(cadence.Current,ct);
+                bool approved=AppWindowCapture.Foreground(approval)==id;
+                int r=0,age=1000;IntPtr texture=IntPtr.Zero;
+                if(approved)
+                {
+                    stage=2;r=readTexture(source,out texture,out age);
+                    approved=AppWindowCapture.Foreground(approval)==id;
+                    if(r<0&&approved){error=Error();throw new IOException("Native GPU frame capture failed.");}
+                }
+                long now=Stopwatch.GetTimestamp();
+                bool fresh=approved&&r==1&&texture!=IntPtr.Zero&&age is >=0 and <=180;
+                if(fresh){lastFresh=now;maxAge=Math.Max(maxAge,age);}else misses++;
+                if(encoder==IntPtr.Zero)
+                {
+                    if(!fresh)continue;
+                    encoder=openEncoder(texture,w,h,config.Fps,spec.Rate.Applied,out stage,out error);
+                    if(encoder==IntPtr.Zero)throw new IOException("Native NVENC initialization failed.");
+                    NativeDiagnosticLog.Write("native.group.encoder.ready",index,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                    warm.TrySetResult(true);
+                    // The first frame used to open NVENC may be stale by the time initialization returns.
+                    lastFresh=0;continue;
+                }
+                if(!commonOrigin.IsCompletedSuccessfully)continue;
+                if(origin==0)origin=commonOrigin.GetAwaiter().GetResult();
+                // No new frame: wait briefly while the previous approved frame is fresh.
+                // Never re-encode a texture whose freshness is uncertain.
+                bool slate=!approved||(!fresh&&(lastFresh==0||Stopwatch.GetElapsedTime(lastFresh,now).TotalMilliseconds>=180||previousSlate==true));
+                if(!fresh&&!slate)continue;
+                if(slate)
+                {
+                    stage=13;if(clear(source)!=1){error=Error();throw new IOException("Native privacy slate failed.");}
+                }
+                if(!slate&&AppWindowCapture.Foreground(approval)!=id){forceIdr=true;lastFresh=0;continue;}
+                int requested=spec.Rate.Requested;
+                if(requested!=spec.Rate.Applied)
+                {
+                    stage=14;
+                    if(reconfigure(encoder,requested,out error)!=1){NativeDiagnosticLog.Write("native.bitrate.failure",index,requested,error);throw new IOException("Native bitrate reconfigure failed.");}
+                    spec.Rate.Confirm(requested);forceIdr=true;NativeDiagnosticLog.Write("native.bitrate.applied",index,requested);
+                    status($"Native encoder group {index+1}: bitrate applied {requested} kbps without reconnect.");
+                }
+                bool transition=previousSlate!=slate;
+                long tick=Stopwatch.GetTimestamp();
+                var clock=new NativeMediaClock(origin,Stopwatch.Frequency);
+                uint timestamp=clock.VideoMilliseconds(Math.Max(origin,tick));
+                if(previous.HasValue&&timestamp<=previous.Value)timestamp=checked(previous.Value+1);
+                long began=Stopwatch.GetTimestamp();
+                if(encode(encoder,(forceIdr||transition)?1:0,encoded,encoded.Length,out int length,out stage,out error)!=1||length<=0||length>encoded.Length)
+                    throw new IOException("Native video encode failed.");
+                double ms=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                // Never emit a captured window frame when identity changed during capture/encode.
+                // Black slate is independent of foreground. Invalidate references after any discard.
+                if(!slate&&AppWindowCapture.Foreground(approval)!=id){forceIdr=true;lastFresh=0;discarded++;continue;}
+                var units=NativeAnnexB.Parse(encoded.AsSpan(0,length));
+                foreach(var nal in units)
+                {
+                    if((nal[0]&31)==7){if(sps!=null&&!sps.SequenceEqual(nal))throw new IOException("Native AVC configuration changed.");sps=nal;}
+                    if((nal[0]&31)==8){if(pps!=null&&!pps.SequenceEqual(nal))throw new IOException("Native AVC configuration changed.");pps=nal;}
+                }
+                var packet=NativeFlvMuxer.AvcAccessUnit(units,timestamp);
+                if((forceIdr||transition)&&!packet.IsKeyframe){stage=15;throw new IOException("Native transition did not produce a fresh IDR.");}
+                if(!started.Task.IsCompleted)
+                {
+                    if(!packet.IsKeyframe||sps==null||pps==null)throw new IOException("Native group missing IDR configuration.");
+                    emit(packet);started.TrySetResult(new(origin,id,sps,pps));
+                    NativeDiagnosticLog.Write("native.group.first",index,timestamp,length,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                }
+                else emit(packet);
+                if(transition)
+                {
+                    NativeDiagnosticLog.Write("native.privacy.transition",index,slate?1:0,timestamp,approved?1:0);
+                    if(index==0){state(slate?"Native privacy slate · approved capture paused":"Native zero-copy GPU capture · approved foreground app");status(slate?"Native privacy slate active; waiting for approved window.":"Native approved-window capture resumed.");}
+                }
+                previousSlate=slate;previous=timestamp;forceIdr=false;frames++;if(slate)slates++;bytes+=length;elapsed+=ms;max=Math.Max(max,ms);
+                now=Stopwatch.GetTimestamp();
+                if(Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds>=5)
+                {
+                    double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
+                    var avg=frames==0?0:elapsed/frames;
+                    NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current);
+                    if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
+                    if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
+                    var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
+                    if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
+                    if(config.GamePriority)
+                    {
+                        bool overload=gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
+                        bool healthy=(gpu.Item1<0||gpu.Item1<=80)&&(gpu.Item2<0||gpu.Item2<=80)&&late<cadence.Current*seconds/20&&avg<500.0/cadence.Current;
+                        int old=cadence.Current,next=cadence.Observe(overload,healthy);
+                        if(next!=old){NativeDiagnosticLog.Write("native.cadence.change",index,old,next);status($"Native encoder group {index+1}: game-priority capture cadence {next} FPS.");}
+                    }
+                    frames=misses=late=slates=discarded=0;bytes=0;elapsed=max=maxAge=0;lastReport=now;
+                }
+            }
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+        catch(Exception ex){NativeDiagnosticLog.Write("native.group.failure",index,stage,error,ex.HResult);throw;}
+        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);Array.Clear(encoded);}
+    }
+}
+
+internal static partial class NativeLivePipeline
+{
+    private sealed class V3Feed(NativeOutputSpec spec)
+    {
+        internal NativeOutputSpec Spec=>spec;
+        internal readonly TaskCompletionSource<bool> Warm=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<NativeVideoStart> Start=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly NativeStartupBarrier MuxReady=new();
+        internal readonly Channel<FlvPacket> Queue=Channel.CreateBounded<FlvPacket>(new BoundedChannelOptions(128){SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
+        internal long Bytes;internal int Packets;
+        internal void Emit(FlvPacket packet,CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref Packets);
+            if(Interlocked.Add(ref Bytes,packet.Raw.Length)>8*1024*1024||!Queue.Writer.TryWrite(packet))
+            {Interlocked.Decrement(ref Packets);Interlocked.Add(ref Bytes,-packet.Raw.Length);throw new IOException("Native output queue overflow.");}
+        }
+    }
+    internal static async Task RunV3Async(CaptureConfig config,IReadOnlyList<NativeOutputSpec> specs,PushToTalkGate? ptt,Func<bool> audioControlReady,Func<bool> muted,Func<int> gameDb,Func<int> micDb,
+        Action<string> appState,Action<string> audioState,Action<string> status,Action mediaReady,CancellationToken ct)
+    {
+        if(specs.Count is <1 or >2)throw new ArgumentException("Native v0.1.3 supports one or two encoder groups.");
+        var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
+        var approval=AppWindowCapture.CreateApproval(config.ApprovedApps??throw new ArgumentException("Approved window required."));
+        if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;
+        var feeds=specs.Select(s=>new V3Feed(s)).ToArray();
+        var audioBarrier=new NativeStartupBarrier();var origin=new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure=new NativeWorkerFailure();var tasks=new List<Task>();
+        long startup=Stopwatch.GetTimestamp();
+        void Report(int worker,Exception e)
+        {
+            if(!token.IsCancellationRequested&&failure.TryReport(worker,e))
+            {
+                NativeDiagnosticLog.Write("native.worker.failure",worker,e.HResult,e is OperationCanceledException?1:0,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                status($"Native worker {worker} failed (HRESULT 0x{e.HResult:X8}); export diagnostics.");
+            }
+        }
+        async Task Observe(int worker,Func<Task> run)
+        {
+            try{await run();if(!token.IsCancellationRequested)throw new IOException("Native worker ended unexpectedly.");}
+            catch(Exception e){Report(worker,e);throw;}
+        }
+        async Task<AppWindowIdentity> SelectWindow()
+        {
+            long began=Stopwatch.GetTimestamp();
+            while(Stopwatch.GetElapsedTime(began).TotalSeconds<15)
+            {
+                token.ThrowIfCancellationRequested();
+                if(AppWindowCapture.Foreground(approval) is {} id)return id;
+                await Task.Delay(25,token);
+            }
+            throw new IOException("No approved foreground window.");
+        }
+        try
+        {
+            var selected=SelectWindow();
+            for(int i=0;i<feeds.Length;i++)
+            {
+                int index=i;var f=feeds[index];
+                tasks.Add(Observe(10+index,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunV3Video(config,f.Spec,index,approval,selected,f.Warm,origin.Task,f.Start,p=>f.Emit(p,token),appState,status,token);})));
+                tasks.Add(Observe(20+index,async ()=>{
+                    using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
+                    using var close=token.Register(client.Dispose);
+                    await client.ConnectAsync(IPAddress.Loopback,f.Spec.Port,token);
+                    var begin=await f.Start.Task.WaitAsync(token);var output=client.GetStream();var interleave=new NativePacketInterleaver();
+                    async Task Write(byte[] data)
+                    {
+                        token.ThrowIfCancellationRequested();using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                        await output.WriteAsync(data,deadline.Token);
+                    }
+                    // Every encoded video packet has been checked by the owning capture worker.
+                    // Already approved packets may drain; no unapproved window is ever acquired.
+                    await Write(NativeFlvMuxer.Header());await Write(NativeFlvMuxer.AvcConfig(begin.Sps,begin.Pps).Raw);await Write(NativeFlvMuxer.AacConfig().Raw);
+                    long last=Stopwatch.GetTimestamp();
+                    await foreach(var packet in f.Queue.Reader.ReadAllAsync(token))
+                    {
+                        Interlocked.Decrement(ref f.Packets);Interlocked.Add(ref f.Bytes,-packet.Raw.Length);
+                        IReadOnlyList<FlvPacket> ready;
+                        try{ready=interleave.Offer(packet);}catch{NativeDiagnosticLog.Write("native.group.mux.failure",index,packet.Type,packet.Timestamp);throw;}
+                        foreach(var item in ready){await Write(item.Raw);f.MuxReady.MarkWritten(item.Type);}
+                        if(Stopwatch.GetElapsedTime(last).TotalSeconds>=1){NativeDiagnosticLog.Write("native.group.queue",index,Volatile.Read(ref f.Packets),Interlocked.Read(ref f.Bytes),interleave.PendingPackets,interleave.PendingBytes,packet.Timestamp);last=Stopwatch.GetTimestamp();}
+                    }
+                }));
+            }
+            tasks.Add(Observe(2,async ()=>{
+                using var listener=new TcpListener(IPAddress.Loopback,0);listener.Start(1);
+                int port=((IPEndPoint)listener.LocalEndpoint).Port;
+                var mixer=Observe(2,()=>Task.Run(()=>GpuAudioPipeline.RunAsync(config,listener,ptt,audioControlReady,muted,gameDb,micDb,audioState,status,token)));
+                using var peer=new TcpClient(AddressFamily.InterNetwork){NoDelay=true,ReceiveTimeout=25000};
+                using var dispose=token.Register(peer.Dispose);
+                try
+                {
+                    await peer.ConnectAsync(IPAddress.Loopback,port,token);
+                    var aac=Observe(3,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunLiveAac(peer.GetStream(),feeds[0].Start.Task,audioBarrier,p=>{foreach(var f in feeds)f.Emit(p,token);},token);}));
+                    try{await await Task.WhenAny(mixer,aac);}
+                    finally{stop.Cancel();peer.Dispose();try{await Task.WhenAll(mixer,aac);}catch{}}
+                }
+                catch(Exception e){Report(2,e);throw;}
+                finally{stop.Cancel();listener.Stop();try{await mixer;}catch{}}
+            }));
+            tasks.Add(Observe(5,async ()=>{
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                await Task.WhenAll(feeds.Select(f=>(Task)f.Warm.Task).Append(audioBarrier.AudioReady)).WaitAsync(deadline.Token);
+                origin.TrySetResult(Stopwatch.GetTimestamp());
+                await Task.WhenAll(feeds.Select(f=>f.MuxReady.MediaReady)).WaitAsync(deadline.Token);
+                NativeDiagnosticLog.Write("native.session.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds,feeds.Length);
+                mediaReady();status("All native encoder groups and shared AAC ready; opening outputs.");
+                await Task.Delay(Timeout.InfiniteTimeSpan,token);
+            }));
+            await Task.WhenAny(tasks.Append(failure.Signal));
+            ct.ThrowIfCancellationRequested();failure.ThrowIfReported();throw new IOException("Native worker ended unexpectedly.");
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested){Report(6,e);failure.ThrowIfReported();throw;}
+        finally
+        {
+            NativeDiagnosticLog.Write("native.session.stop",ct.IsCancellationRequested?1:0,failure.Worker,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+            stop.Cancel();foreach(var f in feeds)f.Queue.Writer.TryComplete();
+            var all=Task.WhenAll(tasks);try{await all.WaitAsync(TimeSpan.FromSeconds(5));}catch{}
+            if(all.IsCompleted)Interlocked.Exchange(ref busy,0);else _=all.ContinueWith(t=>{_=t.Exception;Interlocked.Exchange(ref busy,0);},TaskScheduler.Default);
+        }
+    }
+}

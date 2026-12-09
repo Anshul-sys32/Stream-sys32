@@ -26,7 +26,7 @@ internal static class NativeWasapiInput
         if(ids.Count!=1)throw new IOException("WASAPI input is missing or ambiguous. Select one uniquely named active Windows capture endpoint; no automatic input substitution.");
         return ids[0];
     }
-    internal static void Capture(string id,Action<byte[]> consume,CancellationToken ct)
+    internal static void Capture(string id,Action<byte[]> consume,CancellationToken ct,Func<bool>? allow=null)
     {
         using var enumerator=new MMDeviceEnumerator();
         using var device=enumerator.GetDevice(id);
@@ -43,8 +43,12 @@ internal static class NativeWasapiInput
             audio.Start();
             long next=System.Diagnostics.Stopwatch.GetTimestamp();
             long interval=System.Diagnostics.Stopwatch.Frequency/50;
+            bool previousAllowed=false;
             while(!ct.IsCancellationRequested)
             {
+                bool before=allow?.Invoke()??true;
+                bool accept=allow==null||before&&previousAllowed;
+                if(!accept)buffer.ClearBuffer();
                 // On scheduling stalls, drop stale PCM rather than accumulate latency.
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();
                 if(now-next>interval*2){buffer.ClearBuffer();next=now;}
@@ -58,13 +62,16 @@ internal static class NativeWasapiInput
                         if((flags&AudioClientBufferFlags.DataDiscontinuity)!=0)buffer.ClearBuffer();
                         if((flags&AudioClientBufferFlags.Silent)!=0||ptr==IntPtr.Zero)Array.Clear(packet,0,bytes);
                         else Marshal.Copy(ptr,packet,0,bytes);
-                        if(bytes>buffer.BufferLength){buffer.ClearBuffer();continue;}
+                        if(!accept||bytes>buffer.BufferLength){buffer.ClearBuffer();continue;}
                         if(buffer.BufferedBytes+bytes>buffer.BufferLength)buffer.ClearBuffer();
                         buffer.AddSamples(packet,0,bytes);
                     }
                     finally{client.ReleaseBuffer(frames);}
                 }
                 buffer.Read(block,0,block.Length);
+                bool after=allow?.Invoke()??true;
+                if(!accept||!after){Array.Clear(block);buffer.ClearBuffer();}
+                previousAllowed=before&&after;
                 consume(block);
                 next+=interval;
                 long remaining=next-System.Diagnostics.Stopwatch.GetTimestamp();

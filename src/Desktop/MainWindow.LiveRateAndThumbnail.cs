@@ -12,7 +12,7 @@ public partial class MainWindow
     private RateRequest? pendingBitrate;
     private bool bitrateRestarting;
     private StreamingSession? rateSession;
-    private bool RateAvailable(StreamingSession? active)=>active?.CanRestartBitrate==true&&active.DestinationRates().Count>0&&active.CaptureFresh&&!bitrateRestarting&&!captureStopRequested&&!sceneBusy&&!microphoneBusy&&!gainBusy&&youtubeOperation==null&&autoYouTubeTask is not {IsCompleted:false};
+    private bool RateAvailable(StreamingSession? active)=>active!=null&&(active.CanRestartBitrate||active.CanChangeNativeBitrate)&&active.DestinationRates().Count>0&&active.CaptureFresh&&!bitrateRestarting&&!captureStopRequested&&!sceneBusy&&!microphoneBusy&&!gainBusy&&youtubeOperation==null&&autoYouTubeTask is not {IsCompleted:false};
     private void RenderLiveRate(StreamingSession? active)
     {
         if(LiveRateInput==null)return;
@@ -28,7 +28,7 @@ public partial class MainWindow
         LiveRateSuggestion.Text=active==null?"":active.HasIndependentRates?"Shared-rate recovery recommendation unavailable with independent rates.":$"Recovery recommendation: {active.RecommendedKbps:N0} kbps";
         UseLiveSuggestedRate.IsEnabled=active!=null&&!active.HasIndependentRates;
         ApplyLiveRate.IsEnabled=RateAvailable(active);
-        LiveRateStatus.Text=bitrateRestarting?"Reconnecting capture…":active==null?"Start a stream first.":active.HasRecording?"Unavailable while recording.":!active.CanRestartBitrate?"Unavailable for this capture configuration or unconfirmed audio gain.":autoYouTubeTask is {IsCompleted:false}?"Wait for broadcast publication to finish.":"Apply a new bitrate when capture is active and controls are idle.";
+        LiveRateStatus.Text=bitrateRestarting?"Reconnecting capture…":active==null?"Start a stream first.":active.CanChangeNativeBitrate?"Native: change the selected encoder group in place.":active.HasRecording?"Unavailable while recording.":!active.CanRestartBitrate?"Unavailable for this capture configuration or unconfirmed audio gain.":autoYouTubeTask is {IsCompleted:false}?"Wait for broadcast publication to finish.":"Apply a new bitrate when capture is active and controls are idle.";
     }
     private void LiveRateDestinationChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)=>UpdateRateInput();
     private void UpdateRateInput()
@@ -46,6 +46,13 @@ public partial class MainWindow
         int index=LiveRateDestination.SelectedIndex-1;
         var rates=active.DestinationRates();
         if(index>=rates.Count||rates.Count==0)return;
+        if(active.CanChangeNativeBitrate)
+        {
+            string nativeScope=index<0?"all active encoder groups":"the encoder group shared by "+rates[index].Label;
+            if(MessageBox.Show(this,$"Request {kbps} kbps for {nativeScope}? NVENC reconfigures without restarting; experimental failure may stop the session.","Native live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            if(session==active&&active.RequestNativeBitrate(index,kbps))Log("Native live bitrate requested; wait for encoder confirmation in log.");
+            return;
+        }
         if(index<0?!active.HasIndependentRates&&kbps==active.ConfiguredKbps:kbps==rates[index].Kbps)return;
         int groups;
         try{groups=active.GroupCountAfterRate(index,kbps);}

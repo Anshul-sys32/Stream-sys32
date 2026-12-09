@@ -210,7 +210,7 @@ internal sealed partial class NativeEngineModule
     }
 }
 
-internal static class NativeLivePipeline
+internal static partial class NativeLivePipeline
 {
     // Prevent repeated starts if a broken GPU driver blocks a native worker.
     private static int busy;

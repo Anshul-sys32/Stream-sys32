@@ -24,16 +24,25 @@ internal sealed class StreamingSession
     private long qualityTick;
     private int recommended;
     public int RecommendedKbps=>Volatile.Read(ref recommended);
-    public int ConfiguredKbps=>config.Bitrate;
+    private readonly Dictionary<(bool Vertical,int Kbps),NativeRateControl> nativeRates=new();
+    public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;
+    private int ActiveRate(Target t)=>nativeRates.TryGetValue((t.Vertical,t.EffectiveKbps(config.Bitrate)),out var rate)?rate.Applied:t.EffectiveKbps(config.Bitrate);
+    public bool CanChangeNativeBitrate=>nativeRates.Count>0&&!IsStopping&&!Completion.IsCompleted&&CaptureFresh;
+    public bool RequestNativeBitrate(int index,int kbps)
+    {
+        if(!CanChangeNativeBitrate||kbps is <500 or >25000||index>=targets.Count||index< -1)return false;
+        if(index<0){foreach(var rate in nativeRates.Values)rate.Request(kbps);return true;}
+        var target=targets[index];return nativeRates.TryGetValue((target.Vertical,target.EffectiveKbps(config.Bitrate)),out var control)&&control.Request(kbps);
+    }
     public double PlannedUploadMbps=>targets.Sum(t=>(t.EffectiveKbps(config.Bitrate)+160)/1000.0);
     public int PlannedEncoderGroups=>BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public bool HasIndependentRates=>targets.Any(t=>t.BitrateOverride.HasValue);
-    public string BitrateSummary=>targets.Count==0?$"{config.Bitrate:N0} kbps":string.Join(" / ",targets.Select(t=>t.EffectiveKbps(config.Bitrate)).Distinct().OrderByDescending(x=>x).Select(x=>x.ToString("N0")))+" kbps";
-    public IReadOnlyList<(string Label,int Kbps)> DestinationRates()=>targets.Select(t=>($"{t.Label} · {(t.Vertical?"Vertical":"Horizontal")}",t.EffectiveKbps(config.Bitrate))).ToArray();
+    public string BitrateSummary=>targets.Count==0?$"{ConfiguredKbps:N0} kbps":string.Join(" / ",targets.Select(ActiveRate).Distinct().OrderByDescending(x=>x).Select(x=>x.ToString("N0")))+" kbps";
+    public IReadOnlyList<(string Label,int Kbps)> DestinationRates()=>targets.Select(t=>($"{t.Label} · {(t.Vertical?"Vertical":"Horizontal")}",ActiveRate(t))).ToArray();
     public int GroupCountAfterRate(int index,int kbps)
         =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
-    public string VideoPipelineLabel=>config.NativeEngine!=null?"SYS32 Native Engine · GPU I420 + "+(config.PhoneRawEncoding?"Android H.264/AAC":config.Encoder):config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
+    public string VideoPipelineLabel=>config.NativeFull?"SYS32 Native Engine · GPU texture / NVENC / AAC":config.NativeEngine!=null?"SYS32 Native Engine · GPU I420 + "+(config.PhoneRawEncoding?"Android H.264/AAC":config.Encoder):config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
     private double captureCpu=-1;
     public double? CaptureCpuPercent=>Volatile.Read(ref captureCpu) is var value&&value>=0?value:null;
     private long lastVideoAt;
@@ -238,6 +247,7 @@ internal sealed class StreamingSession
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
+        if(config.NativeFull&&config.NativeEngine?.Version=="0.1.3")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
@@ -315,9 +325,15 @@ internal sealed class StreamingSession
             }
             if(config.NativeFull)
             {
-                if(feeds.Count!=1||feeds[0].Vertical||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PushToTalkKey!=0||config.PhoneRawEncoding||config.CameraDevice!=null||config.Layouts!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
+                bool v3=config.NativeEngine?.Version=="0.1.3";
+                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PhoneRawEncoding||config.CameraDevice!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
-                await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
+                if(v3)
+                {
+                    var specs=feeds.Select(f=>new NativeOutputSpec(((IPEndPoint)f.Listener.LocalEndpoint).Port,f.Vertical,nativeRates[(f.Vertical,f.Kbps)])).ToArray();
+                    await NativeLivePipeline.RunV3Async(config,specs,pushToTalkGate,()=>audioControlReady,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
+                }
+                else await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,()=>mediaReady.TrySetResult(true),ct);
                 return;
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
@@ -540,10 +556,11 @@ internal sealed class StreamingSession
         {
             audioControlReady=false;
             lifetime.Cancel();
+            if(config.NativeFull)NativeDiagnosticLog.Write("native.relay.stop",0,feeds.Count);
             Preview.Dispose();
             pushToTalkGate?.SetArmed(false);effectListener?.Stop();appListener?.Stop();pttListener?.Stop();appAudioListener?.Stop();rawListener?.Stop();
             config.PhoneEffects?.Dispose();
-            foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) sink.Queue.Writer.TryComplete(); }
+            foreach (var feed in feeds) { feed.Listener.Stop(); foreach (var sink in feed.Sinks) { sink.Queue.Writer.TryComplete();if(config.NativeFull&&!sink.Record){lock(sink.Gate)sink.Recovery?.Abort();} } }
             // A broken recording must never leave the session waiting indefinitely.
             try { await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(8)); }
             catch { foreach (var feed in feeds) foreach (var sink in feed.Sinks) sink.Cancel.Cancel(); try { await Task.WhenAll(jobs); } catch {} }

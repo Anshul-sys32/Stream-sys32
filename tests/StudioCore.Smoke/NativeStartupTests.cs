@@ -14,6 +14,12 @@ internal static class NativeStartupTests
             throw new Exception("Both encoded tracks must release relay output exactly once.");
         var reverse=new NativeStartupBarrier();
         if(reverse.MarkWritten(8)||!reverse.MarkWritten(9))throw new Exception("Either encoded track may be written first.");
+        var rate=new NativeRateControl(4500);
+        if(!rate.Request(6000)||rate.Applied!=4500||rate.Requested!=6000||rate.Request(0))throw new Exception("Native bitrate request must be separate from confirmation.");
+        rate.Confirm(6000);if(rate.Applied!=6000)throw new Exception("Native bitrate confirmation failed.");
+        var cadence=new NativeAdaptiveCadence(60);
+        if(cadence.Observe(true,false)!=60||cadence.Observe(true,false)!=45||cadence.Observe(true,false)!=45||cadence.Observe(true,false)!=30)throw new Exception("Adaptive cadence must use hysteresis and minimum 30 FPS.");
+        if(cadence.Observe(false,true)!=30||cadence.Observe(false,true)!=30||cadence.Observe(false,true)!=45)throw new Exception("Adaptive cadence restores gradually.");
         var failure=new NativeWorkerFailure();
         var original=new IOException("first worker fault");
         if(failure.Signal.IsCompleted||failure.Worker!=0)throw new Exception("New failure latch must be empty.");

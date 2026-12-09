@@ -366,6 +366,8 @@ class RelayService : Service() {
         count.incrementAndGet();discardActive.incrementAndGet()
         val previewId = RelayPreview.open()
         PhoneEventLog.add("Local encoded relay test started")
+        var endReason="eof";var videoFrames=0L;var audioFrames=0L;var idrs=0L;var totalBytes=0L
+        val startedAt=System.nanoTime()/1_000_000
         val telemetry = Executors.newSingleThreadScheduledExecutor()
         try {
             val output=client.outputStream
@@ -390,12 +392,22 @@ class RelayService : Service() {
             val reader = FlvReader(counted)
             while(running) {
                 val tag = reader.next() ?: break
+                client.soTimeout=7000
+                totalBytes+=tag.data.size+15L
+                if(tag.type==9&&tag.data.size>=2&&tag.data[1].toInt()==1){videoFrames++;if((tag.data[0].toInt() and 0xf0)==0x10)idrs++}
+                if(tag.type==8&&tag.data.size>=2&&tag.data[1].toInt()==1)audioFrames++
                 runCatching { RelayPreview.offer(previewId,tag) }
             }
-        } finally {
+        } catch(e: java.net.SocketTimeoutException){endReason="media-timeout"}
+        catch(e: java.io.EOFException){endReason="partial-eof"}
+        catch(e: javax.net.ssl.SSLException){endReason="tls-closed"}
+        catch(e: java.io.IOException){endReason="socket-closed"}
+        catch(e: IllegalArgumentException){endReason="invalid-media"}
+        finally {
+            if(!running)endReason="relay-stopped"
             runCatching { client.close() };telemetry.shutdownNow()
             RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
-            PhoneEventLog.add("Local encoded relay test ended")
+            PhoneEventLog.add("Local encoded relay test ended · $endReason · duration ${System.nanoTime()/1_000_000-startedAt} ms · video $videoFrames · AAC $audioFrames · keyframes $idrs · media bytes $totalBytes")
         }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {

@@ -645,6 +645,7 @@ public partial class MainWindow : Window
                     throw new ArgumentException("Enter the pairing fingerprint and token displayed by the phone.");
             }
             bool nativeFull=EnableNativeFull.IsChecked==true;
+            bool nativeV3=nativeFull&&NativeEngineExtension.Installed()?.Version=="0.1.3";
             bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
             if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
             if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
@@ -752,18 +753,21 @@ public partial class MainWindow : Window
                 consent+="\n\nUse the locally installed SYS32 Native Engine extension for approved-window GPU I420 capture. FFmpeg remains downstream; no automatic fallback to the built-in capture module.";
             bool experimental=!nativeFull&&!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
             int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
-            bool gamePriority=(experimental||phoneRaw)&&ExperimentalGamePriority.IsChecked==true;
+            bool gamePriority=(experimental||phoneRaw||nativeV3)&&ExperimentalGamePriority.IsChecked==true;
             if(EnableNativeRtmp.IsChecked==true&&mode!=RouteMode.AndroidFanout)consent+="\n\nExperimental native RTMP publisher: sends encoded media over the existing selected route, with no FFmpeg publisher fallback. Capture and encoding may still use FFmpeg.";
-            if(EnableNativeWasapi.IsChecked==true)consent+="\n\nExperimental WASAPI: resolve selected capture devices by exact unique name or endpoint ID; no default device or fallback. Push to talk is unsupported with this option.";
+            if(EnableNativeWasapi.IsChecked==true)consent+="\n\nExperimental WASAPI: resolve selected capture devices by exact unique name or endpoint ID; no default device or fallback. Native v0.1.3 end-to-end supports experimental push to talk; other paths do not.";
             if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(nativeFull)
             {
-                if(approvedApps==null||approvedApps.Count!=1||UseGpuAppCapture.IsChecked!=true||EnableNativeExtension.IsChecked!=true||EnableNativeGpuAudio.IsChecked!=true||rateGroups.Length!=1||rateGroups[0].Vertical||fps is not (30 or 60)||usePtt||EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||UseCustomLayout.IsChecked==true||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
-                    throw new ArgumentException("Native end-to-end experiment: select one approved GPU-captured app, one horizontal 30/60 FPS bitrate group, native extension and GPU audio. Enable native WASAPI for a microphone; disable PTT, camera, break/ending and custom scenes. Preview and live bitrate changes are unavailable.");
+                if(approvedApps==null||approvedApps.Count!=1||UseGpuAppCapture.IsChecked!=true||EnableNativeExtension.IsChecked!=true||EnableNativeGpuAudio.IsChecked!=true||
+                    (nativeV3?rateGroups.Length is <1 or >2:rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)||
+                    fps is not (30 or 60)||EnableCamera.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
+                    throw new ArgumentException("Native end-to-end: select one approved GPU-captured app, native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI microphone PTT and screen-only layouts. Disable camera and custom break/ending media. v0.1.2 requires one horizontal feed without PTT/layouts.");
+                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen)||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen))throw new ArgumentException("Native GPU layout supports only the visible screen layer. Disable image, GIF and camera layers.");}
                 if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
-                consent+="\n\nNative end-to-end experiment: no FFmpeg runtime, one approved foreground window. Switch to that app within 15 seconds; loss of focus or stale capture stops the session rather than streaming a different window. Native FLV recording only; no PC preview or live bitrate change.";
+                consent+=nativeV3?"\n\nNative v0.1.3: switch to the approved app within 15 seconds. Black GPU privacy slate on lost focus/stale capture; resume only the same approved window identity. Already-approved encoded packets may drain. Up to two independent GPU capture/encode groups share AAC. Native FLV recording, live bitrate control; no desktop preview.":"\n\nNative v0.1.2: switch to the approved app within 15 seconds; lost focus or stale capture stops the session. Native FLV only; no desktop preview or live bitrate changes.";
             }
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
@@ -784,7 +788,7 @@ public partial class MainWindow : Window
             if(nativeWasapi)
             {
                 if(!gpuAudio||EnableNativeExtension.IsChecked!=true)throw new ArgumentException("Experimental WASAPI requires native GPU audio processing.");
-                if(usePtt)throw new ArgumentException("Disable experimental WASAPI for push to talk until privacy validation is complete.");
+                if(usePtt&&!nativeV3)throw new ArgumentException("Experimental WASAPI push to talk requires native end-to-end v0.1.3.");
                 if(audio.Length>0)nativeGame=await Task.Run(()=>NativeWasapiInput.ResolveCaptureEndpoint(audio));
                 if(mic.Length>0)nativeMic=await Task.Run(()=>NativeWasapiInput.ResolveCaptureEndpoint(mic));
                 if(nativeGame!=null&&nativeGame==nativeMic)throw new ArgumentException("Game and microphone must use distinct WASAPI endpoints.");
@@ -794,11 +798,11 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp)throw new ArgumentException("Native engine ABI 1 requires GPU selected-app capture in Display & apps.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
-                if(nativeFull&&nativeEngine.Version!="0.1.2")throw new ArgumentException("Native end-to-end session requires v0.1.2.");
+                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3"))throw new ArgumentException("Native end-to-end session requires v0.1.2 or v0.1.3.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
-                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
+                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
                     await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
                     Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
                 }

@@ -20,7 +20,8 @@ internal static class PhoneFanout
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
         using var connection=await PhoneRelayConnection.OpenAsync(adapter,phone,route.Fingerprint,timeout.Token);
         var client=connection.Client;var tls=connection.Stream;
-        using var close=stop.Token.Register(client.Dispose);
+        void CloseSocket(){try{client.Client.Shutdown(SocketShutdown.Both);}catch{}try{client.Dispose();}catch{}}
+        using var close=stop.Token.Register(CloseSocket);
         if(route.RelayTest&&(targets.Length!=1||!targets[0].IsLocalTest)||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new InvalidOperationException("Invalid local test feed.");
         var lines = route.RelayTest?new List<string>{"SS32/DISCARD/1",route.Token}:new List<string>{"SS32/FANOUT/2",route.Token,targets.Length.ToString()};
         foreach (var target in targets.Where(_=>!route.RelayTest))
@@ -67,6 +68,6 @@ internal static class PhoneFanout
         }
         var monitor = Monitor(); var sending = Send();
         try { await await Task.WhenAny(monitor,sending); }
-        finally { stop.Cancel(); client.Dispose(); try { await Task.WhenAll(monitor,sending); } catch when (stop.IsCancellationRequested) {} }
+        finally { stop.Cancel(); CloseSocket(); try { await Task.WhenAll(monitor,sending); } catch when (stop.IsCancellationRequested) {} }
     }
 }

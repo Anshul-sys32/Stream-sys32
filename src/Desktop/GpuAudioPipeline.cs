@@ -73,8 +73,8 @@ internal static class GpuAudioPipeline
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
         if(config.NativeMicEndpoint!=null)
         {
-            if(ptt!=null)throw new InvalidOperationException("Native WASAPI microphone is not validated for push to talk.");
-            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token)));
+            if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version=="0.1.3"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
+            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token,ptt==null?null:()=>ptt.Observe(Held(config.PushToTalkKey),ready()))));
         }
         else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token)));
         bool MicAllowed()=>ptt!=null?ptt.IsOpen&&ptt.Armed&&Held(config.PushToTalkKey)&&ready():!muted();
