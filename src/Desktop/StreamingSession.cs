@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -42,7 +42,7 @@ internal sealed class StreamingSession
     public bool IsStopping=>lifetime.IsCancellationRequested;
     public bool IsRelayTest=>route.RelayTest;
     public bool HasRecording=>config.Recording!=null;
-    public bool CanRestartBitrate=>!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
+    public bool CanRestartBitrate=>!config.NativeFull&&!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
     public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
     public IReadOnlyList<DestinationView> DestinationViews()
     {
@@ -226,13 +226,17 @@ internal sealed class StreamingSession
         catch {status("Scene switch failed; stopping capture.");Stop();return false;}
         finally {sceneGate.Release();}
     }
+    public bool NativeFull=>config.NativeFull;
     public StreamPreview Preview {get;}
     private Feed? previewFeed;
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
-        this.config = config; this.route = route; this.targets = targets; this.status = status;
+        this.config = config; this.route = route; this.targets = targets;
+        bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
+        this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
+        if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
@@ -241,7 +245,7 @@ internal sealed class StreamingSession
         }
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
-        Preview=new StreamPreview(config.Ffmpeg);
+        Preview=new StreamPreview(config.Ffmpeg,config.NativeFull);
         Completion = Task.Run(RunAsync);
     }
     public void Stop() { try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
@@ -274,6 +278,7 @@ internal sealed class StreamingSession
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
         try
         {
+            if(config.NativeEngine!=null||config.NativeRtmp)jobs.Add(SampleNativeProcessAsync(ct));
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
             if(config.PhoneRawEncoding&&(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null))
                 throw new ArgumentException("Phone encoding supports one horizontal local test feed without recording.");
@@ -301,6 +306,13 @@ internal sealed class StreamingSession
                 listener.Start(1);
                 var feed = new Feed(vertical,group.Kbps,listener,sinks);
                 feeds.Add(feed); previewFeed??=feed; if(!config.PhoneRawEncoding)jobs.Add(DistributeAsync(feed, ct));
+            }
+            if(config.NativeFull)
+            {
+                if(feeds.Count!=1||feeds[0].Vertical||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PushToTalkKey!=0||config.PhoneRawEncoding||config.CameraDevice!=null||config.Layouts!=null||config.BreakImage!=null||config.EndingImage!=null||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
+                    throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
+                await NativeLivePipeline.RunAsync(config with {Bitrate=feeds[0].Kbps},((IPEndPoint)feeds[0].Listener.LocalEndpoint).Port,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appPrivacyStatus,state),state=>Volatile.Write(ref appAudioStatus,state),status,ct);
+                return;
             }
             var args = new List<string> {"-hide_banner","-nostdin","-loglevel","error"};
             args.AddRange(GpuVideoPipeline.Init(config.VideoPipeline));
@@ -517,7 +529,7 @@ internal sealed class StreamingSession
             await Task.WhenAll(capture);
         }
         catch (Exception) when (ct.IsCancellationRequested) {}
-        catch (Exception e) { status("Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
+        catch (Exception e) { status(config.NativeFull?"Session failed: native experimental path stopped ("+e.GetType().Name+"); export native diagnostics. No FFmpeg fallback.":"Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
         finally
         {
             audioControlReady=false;
@@ -533,6 +545,22 @@ internal sealed class StreamingSession
             lifetime.Dispose();
             status("Session ended.");
         }
+    }
+    private static async Task SampleNativeProcessAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var process=Process.GetCurrentProcess();using var timer=new PeriodicTimer(TimeSpan.FromSeconds(5));
+            var cpu=process.TotalProcessorTime;long at=Stopwatch.GetTimestamp();
+            while(await timer.WaitForNextTickAsync(ct))
+            {
+                process.Refresh();var now=process.TotalProcessorTime;long tick=Stopwatch.GetTimestamp();
+                double elapsed=Stopwatch.GetElapsedTime(at,tick).TotalMilliseconds;
+                if(elapsed>0)NativeDiagnosticLog.SampleProcess(Math.Max(0,(now-cpu).TotalMilliseconds/elapsed*100/Environment.ProcessorCount),process.WorkingSet64,process.Threads.Count);
+                cpu=now;at=tick;
+            }
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){}catch{}
     }
     private static string FeedUrl(Feed feed) => $"tcp://127.0.0.1:{((IPEndPoint)feed.Listener.LocalEndpoint).Port}";
     private async Task DistributeAsync(Feed feed, CancellationToken ct)
@@ -649,7 +677,7 @@ internal sealed class StreamingSession
                     status(target.Label+": waiting for fresh keyframe.");
                     using var reportStop=CancellationTokenSource.CreateLinkedTokenSource(recovery.Token);
                     var reportTask=ReportPcHealth(target,tunnel,recovery,reportStop.Token);
-                    try{await PumpRecoveryAsync(args,recovery,tunnel.Completion);}
+                    try{if(config.NativeRtmp)await PumpNativeRecoveryAsync(target,tunnel,recovery);else await PumpRecoveryAsync(args,recovery,tunnel.Completion);}
                     finally{reportStop.Cancel();try{await reportTask;}catch(OperationCanceledException){}}
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Publisher ended.");
                 }
@@ -686,6 +714,36 @@ internal sealed class StreamingSession
             previous=bytes;at=now;
         }
     }
+    private async Task PumpNativeRecoveryAsync(Target target,NetworkTunnel tunnel,RecoveryMediaQueue recovery)
+    {
+        var ct=recovery.Token;
+        using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
+        using var close=ct.Register(client.Dispose);
+        await client.ConnectAsync(IPAddress.Loopback,tunnel.Port,ct);
+        using var publisher=new NativeRtmpPublisher(client.GetStream());
+        try
+        {
+            await publisher.ConnectAsync(target.Server.AbsolutePath.Trim('/'),target.Server.GetLeftPart(UriPartial.Path).TrimEnd('/'),target.Key,ct);
+            NativeDiagnosticLog.Write("rtmp.connected");recovery.Ready();
+            async Task Send()
+            {
+                bool header=true;
+                await foreach(var bytes in recovery.ReadAll(ct))
+                {
+                    if(header)
+                    {
+                        if(bytes.Length<13||!bytes.AsSpan(0,3).SequenceEqual("FLV"u8))throw new InvalidDataException("Missing FLV bootstrap header.");
+                        header=false;continue;
+                    }
+                    await publisher.PublishFlvTagAsync(bytes,ct);
+                }
+            }
+            var sending=Send();var control=publisher.RunControlAsync(ct);
+            try{await await Task.WhenAny(sending,control,tunnel.Completion);}
+            finally{recovery.Abort();client.Dispose();try{await Task.WhenAll(sending,control);}catch{}}
+        }
+        catch{NativeDiagnosticLog.Write("rtmp.failure");throw;}
+    }
     private async Task PumpRecoveryAsync(IEnumerable<string> args,RecoveryMediaQueue recovery,Task tunnel)
     {
         var ct=recovery.Token;
@@ -710,7 +768,13 @@ internal sealed class StreamingSession
     private async Task RecordAsync(Sink sink)
     {
         try {
-            await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
+            if(config.NativeFull)
+            {
+                using var output=new FileStream(config.Recording!,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+                await foreach(var bytes in sink.Queue.Reader.ReadAllAsync(sink.Cancel.Token))await output.WriteAsync(bytes,sink.Cancel.Token);
+                await output.FlushAsync(sink.Cancel.Token);
+            }
+            else await PumpAsync(new[] {"-hide_banner","-nostdin","-loglevel","error","-f","flv","-i","pipe:0","-map","0","-c","copy","-n","-f","matroska",config.Recording!},sink,null);
             status("Recording ended.");
         } catch when (sink.Cancel.IsCancellationRequested) {}
         catch { status("Recording failed; verify output file and disk space."); }

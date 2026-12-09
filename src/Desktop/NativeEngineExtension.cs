@@ -25,7 +25,7 @@ internal static class NativeEngineExtension
             throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
         var version=m.GetProperty("version").GetString()??"";
         var hash=m.GetProperty("sha256").GetString()??"";
-        if(version is not ("0.1.0" or "0.1.1")||!Hex(hash))
+        if(version is not ("0.1.0" or "0.1.1" or "0.1.2")||!Hex(hash))
             throw new InvalidDataException("Unsupported native engine version or hash.");
         return(version,hash.ToLowerInvariant());
     }
@@ -112,7 +112,7 @@ internal static class NativeEngineExtension
     internal static void Validate(NativeEngineInstall install)=>CheckDll(ReadDll(install.Dll),install.Hash);
 }
 
-internal sealed class NativeEngineModule : IDisposable
+internal sealed partial class NativeEngineModule : IDisposable
 {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
     private static extern IntPtr LoadLibraryExW(string file,IntPtr reserved,uint flags);
@@ -124,6 +124,8 @@ internal sealed class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void CloseCall(IntPtr capture);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioOpen();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioMix(IntPtr mixer,[In]byte[] game,[In]byte[] mic,[Out]byte[] output,int frames,float gg,float mg);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencApiCall(out uint major,out uint minor);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
@@ -140,13 +142,32 @@ internal sealed class NativeEngineModule : IDisposable
         if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
         try
         {
-            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version=="0.1.1"?101:100))
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version switch {"0.1.2"=>102,"0.1.1"=>101,_=>100}))
                 throw new InvalidDataException("Native extension ABI/version mismatch.");
             probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
             borderless=Export<IntCall>("ss32_gpu_request_borderless");
             open=Export<OpenCall>("ss32_native_open_i420");read=Export<ReadCall>("ss32_gpu_read");close=Export<CloseCall>("ss32_gpu_close");
         }
         catch{FreeLibrary(module);module=IntPtr.Zero;throw;}
+    }
+    internal string TestNativeCodecs()
+    {
+        int driver=Export<NvencApiCall>("ss32_nvenc_max_api")(out uint major,out uint minor);
+        string nvenc=driver==1?$"NVIDIA driver API {major}.{minor} (API query only; hardware encode not tested)":driver==0?"NVIDIA driver API not found":"NVIDIA driver API query failed";
+        NativeDiagnosticLog.Write("codec.nvenc.api",driver,major,minor);
+        string hardware="NVENC synthetic test export unavailable in this package.";
+        if(NativeLibrary.TryGetExport(module,"ss32_nvenc_test",out var address))
+        {
+            var test=Marshal.GetDelegateForFunctionPointer<NvencTestCall>(address);
+            var bytes=new byte[4*1024*1024];
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            int result=test(1920,1080,60,4500,bytes,bytes.Length,out int length,out int stage,out int error);
+            timer.Stop();NativeDiagnosticLog.Write("codec.nvenc.encode",result,length,stage,error,timer.Elapsed.TotalMilliseconds);
+            hardware=result==1&&length>0?$"NVENC 1080p60 synthetic GPU texture: {length} encoded bytes; {timer.Elapsed.TotalMilliseconds:F1} ms including initialization.":$"NVENC hardware test failed: stage {stage}, status {error}.";
+        }
+        bool aac=Export<IntCall>("ss32_aac_self_test")()==1;
+        NativeDiagnosticLog.Write("codec.aac.test",aac?1:0);
+        return nvenc.Replace(" (API query only; hardware encode not tested)","")+"\n"+hardware+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
     }
     internal void OpenAudio()
     {

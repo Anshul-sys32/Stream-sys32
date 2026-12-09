@@ -5,6 +5,7 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+await NativeRtmpTests.Run();
 Check(RelayMetrics.TryParse("M 0 discarding 0 0 0 0 4500 0 -1",1,out var testIndex,out var testReport)&&testIndex==0&&testReport?.State=="discarding"&&testReport.UploadKbps==4500,"Local discard telemetry is distinct from publishing.");
 Check(!RelayMetrics.TryParse("M 1 discarding 0 0 0 0 4500 0 -1",1,out _,out _),"Reject out-of-range discard telemetry.");
 var expRates=new[]{new BitrateFeed(false,8000),new BitrateFeed(false,4500),new BitrateFeed(true,4500)};
@@ -283,6 +284,45 @@ Reject(()=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [0x65, 0x80] },0,8388608)
 Reject(()=>NativeFlvMuxer.AacAccessUnit(Array.Empty<byte>(),0));
 Reject(()=>NativeFlvMuxer.AacAccessUnit(new byte[FlvStream.MaxTagSize],0));
 Console.WriteLine("Native FLV framing tests passed.");
+
+var mediaClock = new NativeMediaClock(100000,10000000);
+Check(mediaClock.VideoMilliseconds(100000+333333)==33,"Shared media clock video origin.");
+Check(mediaClock.AudioMilliseconds(100000+100000,48000)==1010,"Audio offset and exact sample counting.");
+Check(mediaClock.AudioMilliseconds(100000,48000L*3600)==3600000,"No cumulative audio timestamp rounding.");
+Reject(()=>mediaClock.VideoMilliseconds(99999));
+var interleave = new NativePacketInterleaver();
+FlvPacket V(uint t,bool key=false)=>NativeFlvMuxer.AvcAccessUnit(new byte[][] { [key?(byte)0x65:(byte)0x41,0x80] },t);
+FlvPacket A(uint t)=>NativeFlvMuxer.AacAccessUnit(new byte[]{0x21,0x10},t);
+Check(interleave.Offer(V(0,true)).Count==0,"Wait for initial audio watermark.");
+Check(interleave.Offer(A(0)).Select(p=>p.Type).SequenceEqual(new byte[]{9,8}),"Initial packets ordered.");
+Check(interleave.Offer(V(33)).Count==0,"Hold leading video until audio catches up.");
+Check(interleave.Offer(A(21)).Single().Timestamp==21,"Earlier audio released first.");
+Check(interleave.Offer(A(42)).Single().Timestamp==33,"Video released once audio advances.");
+Check(interleave.CompleteTrack(9).Single().Timestamp==42&&interleave.PendingBytes==0,"Normal video EOF flushes audio.");
+var videoOnly = new NativePacketInterleaver(false);
+Check(videoOnly.Offer(V(0,true)).Single().IsKeyframe,"Video-only does not wait for audio.");
+void RejectInterleave(Action run)
+{
+    try { run(); } catch(InvalidOperationException) { return; }
+    throw new Exception("Invalid native interleave accepted.");
+}
+RejectInterleave(()=>new NativePacketInterleaver().Offer(V(0)));
+videoOnly.Offer(V(10000,true));
+RejectInterleave(()=>videoOnly.Offer(V(1)));
+var tinyInterleave = new NativePacketInterleaver(maxPackets:1);
+tinyInterleave.Offer(V(0,true));
+RejectInterleave(()=>tinyInterleave.Offer(V(33)));
+Check(tinyInterleave.PendingPackets==0&&tinyInterleave.PendingBytes==0,"Overflow clears pending media.");
+RejectInterleave(()=>tinyInterleave.Offer(A(0)));
+var skewInterleave = new NativePacketInterleaver(maxSkewMilliseconds:100);
+RejectInterleave(()=>skewInterleave.Offer(V(101,true)));
+Console.WriteLine("Native media clock and DTS interleaving tests passed.");
+var annex = NativeAnnexB.Parse(new byte[]{0,0,0,1,0x67,0x42,0x80,0,0,1,0x68,0x80,0,0,0,1,0x65,0x88,0x80,0,0});
+Check(annex.Length==3&&annex[0].SequenceEqual(new byte[]{0x67,0x42,0x80})&&annex[2].SequenceEqual(new byte[]{0x65,0x88,0x80}),"Native Annex B mixed start codes and trailing padding.");
+Reject(()=>NativeAnnexB.Parse(new byte[]{0,0,1,0,0,1,0x65}));
+Reject(()=>NativeAnnexB.Parse(new byte[]{1,2,3,4}));
+
+
 
 
 var cellularPlan = BandwidthPlan.Estimate(2,1,5840,160,true,false);

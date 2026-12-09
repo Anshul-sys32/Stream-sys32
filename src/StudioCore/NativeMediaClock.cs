@@ -1,0 +1,122 @@
+namespace StreamSys32.Studio;
+
+/// <summary>One monotonic time origin for an experimental media session.
+/// Capture timestamps must be in the same clock domain as OriginTicks.
+/// Audio sample counts are relative to an independently measured first-sample tick.
+/// This does not correct device clock drift; producers must measure and correct it.</summary>
+public sealed class NativeMediaClock(long originTicks, long frequency)
+{
+    public long OriginTicks { get; } = originTicks;
+    public long Frequency { get; } = frequency > 0 ? frequency : throw new ArgumentOutOfRangeException(nameof(frequency));
+
+    public uint VideoMilliseconds(long captureTicks) => ToMilliseconds((Int128)captureTicks - OriginTicks, Frequency);
+
+    public uint AudioMilliseconds(long firstSampleTicks, long sampleFrames, int sampleRate = 48000)
+    {
+        if (sampleFrames < 0 || sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleFrames));
+        Int128 elapsed = (Int128)firstSampleTicks - OriginTicks;
+        if (elapsed < 0) throw new ArgumentOutOfRangeException(nameof(firstSampleTicks));
+        return ToMilliseconds(elapsed * sampleRate + (Int128)sampleFrames * Frequency, (Int128)Frequency * sampleRate);
+    }
+
+    private static uint ToMilliseconds(Int128 value, Int128 divisor)
+    {
+        if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+        Int128 result = value * 1000 / divisor;
+        if (result > uint.MaxValue) throw new InvalidOperationException("Native media timestamp requires a new session before FLV rollover.");
+        return (uint)result;
+    }
+}
+
+/// <summary>Bounded DTS interleaver for one configured H.264 video track and optional AAC track.
+/// Single owner serializes calls. Input is encoded data only; no network I/O, sleeps or unbounded waiting.
+/// Call CompleteTrack when a producer ends normally; on stall/failure abort the outer session.
+/// Codec configuration must precede media and be emitted by the caller.</summary>
+public sealed class NativePacketInterleaver
+{
+    private readonly bool audio;
+    private readonly int maxBytes, maxPackets;
+    private readonly uint maxSkew;
+    private readonly Queue<FlvPacket> videoQueue = new(), audioQueue = new();
+    private uint? lastVideo, lastAudio, lastOutput;
+    private bool videoComplete, audioComplete, failed;
+    private int pendingBytes;
+    public int PendingBytes => pendingBytes;
+    public int PendingPackets => videoQueue.Count + audioQueue.Count;
+
+    public NativePacketInterleaver(bool audio = true, int maxBytes = 8*1024*1024, int maxPackets = 512, uint maxSkewMilliseconds = 2000)
+    {
+        if (maxBytes <= 0 || maxPackets <= 0 || maxSkewMilliseconds == 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        this.audio = audio; this.maxBytes = maxBytes; this.maxPackets = maxPackets; maxSkew = maxSkewMilliseconds;
+        audioComplete = !audio;
+    }
+
+    /// <summary>Returns all packets safe to send in DTS order. An exception invalidates this interleaver.</summary>
+    public IReadOnlyList<FlvPacket> Offer(FlvPacket packet)
+    {
+        EnsureUsable();
+        ArgumentNullException.ThrowIfNull(packet);
+        bool video = packet.Type == 9;
+        if ((!video && (packet.Type != 8 || !audio)) || packet.Raw.Length < (video ? 21 : 18) ||
+            packet.Raw[0] != packet.Type || packet.Raw[12] != 1 || (video ? videoComplete : audioComplete))
+            return Fail("Expected an active encoded AVC or AAC media track.");
+        uint? previous = video ? lastVideo : lastAudio;
+        if (previous.HasValue && packet.Timestamp < previous.Value ||
+            lastOutput.HasValue && packet.Timestamp < lastOutput.Value)
+            return Fail("Native media timestamps moved backwards.");
+        if (video && !lastVideo.HasValue && !packet.IsKeyframe)
+            return Fail("Native video must start with an IDR.");
+        if (PendingPackets >= maxPackets || packet.Raw.Length > maxBytes - pendingBytes)
+            return Fail("Native media interleave queue exceeded its bound.");
+        if (video) { videoQueue.Enqueue(packet); lastVideo = packet.Timestamp; }
+        else { audioQueue.Enqueue(packet); lastAudio = packet.Timestamp; }
+        pendingBytes += packet.Raw.Length;
+        // Compare producer watermarks even if the leading track's queue is currently empty.
+        if (!videoComplete && !audioComplete)
+        {
+            uint v = lastVideo ?? 0, a = lastAudio ?? 0;
+            if ((v >= a ? v-a : a-v) > maxSkew) return Fail("Native audio/video producer skew exceeded its bound.");
+        }
+        return Drain();
+    }
+
+    public IReadOnlyList<FlvPacket> CompleteTrack(byte type)
+    {
+        EnsureUsable();
+        if (type == 9 && !videoComplete) videoComplete = true;
+        else if (type == 8 && audio && !audioComplete) audioComplete = true;
+        else return Fail("Unknown or already completed media track.");
+        return Drain();
+    }
+
+    private IReadOnlyList<FlvPacket> Drain()
+    {
+        var result = new List<FlvPacket>();
+        while (videoQueue.Count != 0 || audioQueue.Count != 0)
+        {
+            bool takeVideo = videoQueue.Count != 0 &&
+                (audioQueue.Count == 0 ? audioComplete || lastAudio.HasValue && videoQueue.Peek().Timestamp <= lastAudio.Value
+                    : videoQueue.Peek().Timestamp <= audioQueue.Peek().Timestamp);
+            bool takeAudio = !takeVideo && audioQueue.Count != 0 &&
+                (videoQueue.Count != 0 || videoComplete || lastVideo.HasValue && audioQueue.Peek().Timestamp <= lastVideo.Value);
+            if (!takeVideo && !takeAudio) break;
+            var next = takeVideo ? videoQueue.Dequeue() : audioQueue.Dequeue();
+            if (lastOutput.HasValue && next.Timestamp < lastOutput.Value) return Fail("Native packet order violated.");
+            lastOutput = next.Timestamp;
+            pendingBytes -= next.Raw.Length;
+            result.Add(next);
+        }
+        return result;
+    }
+
+    private void EnsureUsable()
+    {
+        if (failed) throw new InvalidOperationException("Native media interleaver has failed.");
+    }
+
+    private IReadOnlyList<FlvPacket> Fail(string message)
+    {
+        failed = true; videoQueue.Clear(); audioQueue.Clear(); pendingBytes = 0;
+        throw new InvalidOperationException(message);
+    }
+}

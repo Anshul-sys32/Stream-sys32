@@ -69,8 +69,14 @@ internal static class GpuAudioPipeline
         var approved=selected?AppWindowCapture.CreateApproval(config.ApprovedApps!):null;
         var workers=new List<Task>();
         if(selected)workers.Add(Task.Run(()=>SelectedAppAudio.CaptureBlocksAsync(config.ApprovedApps!,appState,token,(block,id)=>{gameBox.Offer(block,id);return Task.CompletedTask;},status)));
+        else if(config.NativeGameEndpoint!=null)workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeGameEndpoint,block=>gameBox.Offer(block),token)));
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
-        if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token)));
+        if(config.NativeMicEndpoint!=null)
+        {
+            if(ptt!=null)throw new InvalidOperationException("Native WASAPI microphone is not validated for push to talk.");
+            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token)));
+        }
+        else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token)));
         bool MicAllowed()=>ptt!=null?ptt.IsOpen&&ptt.Armed&&Held(config.PushToTalkKey)&&ready():!muted();
         bool GameAllowed(AppWindowIdentity? id)=>!selected||id.HasValue&&AppWindowCapture.Foreground(approved!)==id;
         async Task Output()
@@ -101,7 +107,7 @@ internal static class GpuAudioPipeline
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);
                     long now=Environment.TickCount64;
-                    if(now-last>=5000){status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max.");last=now;count=0;total=0;max=0;}
+                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max.");last=now;count=0;total=0;max=0;}
                 }while(await timer.WaitForNextTickAsync(token));
             }
             finally{Array.Clear(g);Array.Clear(m);Array.Clear(output);}

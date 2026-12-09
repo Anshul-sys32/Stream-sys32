@@ -17,18 +17,84 @@ public partial class MainWindow
             var engine=NativeEngineExtension.Installed();
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
             EnableNativeExtension.IsEnabled=engine!=null;
-            EnableNativeGpuAudio.IsEnabled=engine?.Version=="0.1.1";
+            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
+            NativeCodecTest.IsEnabled=engine?.Version=="0.1.2";
+            NativeAvTest.IsEnabled=engine?.Version=="0.1.2";
+            NativeWindowTest.IsEnabled=engine?.Version=="0.1.2";
+            EnableNativeFull.IsEnabled=engine?.Version=="0.1.2";
+            if(!EnableNativeFull.IsEnabled)EnableNativeFull.IsChecked=false;
+            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2";
+            if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
             UninstallNativeExtension.IsEnabled=engine!=null;
             if(engine==null)EnableNativeExtension.IsChecked=false;
         }
         catch
         {
-            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;
+            EnableNativeExtension.IsChecked=false;EnableNativeExtension.IsEnabled=false;NativeCodecTest.IsEnabled=false;NativeAvTest.IsEnabled=false;NativeWindowTest.IsEnabled=false;EnableNativeFull.IsEnabled=false;EnableNativeFull.IsChecked=false;EnableNativeWasapi.IsEnabled=false;EnableNativeWasapi.IsChecked=false;
             EnableNativeGpuAudio.IsChecked=false;EnableNativeGpuAudio.IsEnabled=false;
             NativeExtensionStatus.Text="Installed extension is invalid or modified. Import a trusted package again.";
             UninstallNativeExtension.IsEnabled=true;
         }
+    }
+    private async void TestNativeCodecs(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        NativeCodecResult.Text="Running local synthetic codec test…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException("Import native engine v0.1.2 first.");
+                using var module=new NativeEngineModule(engine);return module.TestNativeCodecs();
+            });
+        }
+        catch{NativeDiagnosticLog.Write("codec.failure");NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private async void TestNativeAv(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var picker=new SaveFileDialog{Title="Save local synthetic native A/V test",FileName="sys32-native-test.flv",Filter="FLV video (*.flv)|*.flv",AddExtension=true,OverwritePrompt=true};
+        if(picker.ShowDialog(this)!=true)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;NativeCodecResult.Text="Encoding synthetic native A/V; no screen, microphone or network access…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException();
+                using var module=new NativeEngineModule(engine);return module.RecordSyntheticAv(picker.FileName);
+            });
+        }
+        catch{NativeCodecResult.Text="Native A/V diagnostic failed. Export native diagnostics for numeric stage and status.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private async void TestNativeWindow(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        var choices=SelectedAppWindows();
+        if(choices.Count==0){NativeCodecResult.Text="Approve a running application in Display & apps first.";return;}
+        if(MessageBox.Show(this,"This local test captures only an approved foreground window and encodes it on the NVIDIA GPU. No media is saved or sent. Switch to the approved app within 12 seconds and keep it in focus for the test. Continue?","Native zero-copy test",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;NativeCodecResult.Text="Switch to an approved application now…";
+        try
+        {
+            NativeCodecResult.Text=await Task.Run(()=>{
+                var engine=NativeEngineExtension.Installed();
+                if(engine?.Version!="0.1.2")throw new InvalidOperationException();
+                using var module=new NativeEngineModule(engine);return module.TestApprovedWindowGpu(choices);
+            });
+        }
+        catch(Exception failure){NativeCodecResult.Text=failure is System.IO.IOException?failure.Message:"Native GPU test failed. Export diagnostics.";} 
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
+    }
+    private void ExportNativeDiagnostics(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy)return;
+        var picker=new SaveFileDialog{Title="Export native engine diagnostics",FileName="sys32-native-diagnostics.jsonl",Filter="JSON lines (*.jsonl)|*.jsonl",AddExtension=true,OverwritePrompt=true};
+        if(picker.ShowDialog(this)!=true)return;
+        try{NativeDiagnosticLog.Export(picker.FileName);NativeCodecResult.Text="Native diagnostics exported. Only fixed event identifiers and numeric measurements are recorded.";}
+        catch{NativeCodecResult.Text="Diagnostic export failed or no log exists. Run the local test first.";} 
     }
     private async void ImportNativeExtension(object sender,RoutedEventArgs e)
     {
@@ -36,7 +102,7 @@ public partial class MainWindow
         var picker=new OpenFileDialog{Title="Import SYS32 Native Engine",Filter="Native engine ZIP (*.zip)|*.zip",CheckFileExists=true,Multiselect=false};
         if(picker.ShowDialog(this)!=true)return;
         if(MessageBox.Show(this,"A native DLL can execute with your Windows user permissions. Verify the ZIP SHA-256 against the private release and install only a package you trust. Installation does not execute it or enable it. Continue?","Trust native extension",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-        Config.IsEnabled=false;captureProbeBusy=true;StartButton.IsEnabled=false;EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;
+        Config.IsEnabled=false;captureProbeBusy=true;StartButton.IsEnabled=false;EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;EnableNativeWasapi.IsChecked=false;EnableNativeFull.IsChecked=false;
         try
         {
             var installed=await Task.Run(()=>NativeEngineExtension.Install(picker.FileName));
@@ -49,7 +115,7 @@ public partial class MainWindow
     {
         if(session!=null||captureProbeBusy)return;
         if(MessageBox.Show(this,"Deactivate and uninstall the active native engine package?","Native engine",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-        EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;
+        EnableNativeExtension.IsChecked=false;EnableNativeGpuAudio.IsChecked=false;EnableNativeWasapi.IsChecked=false;EnableNativeFull.IsChecked=false;
         try{NativeEngineExtension.Remove();Log("Native engine extension deactivated.");}
         catch(Exception ex){MessageBox.Show(this,ex.Message,"Native engine",MessageBoxButton.OK,MessageBoxImage.Warning);}
         RefreshNativeExtension();
