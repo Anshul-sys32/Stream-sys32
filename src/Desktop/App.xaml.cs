@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 namespace StreamSys32.Desktop;
 public partial class App : Application
 {
@@ -8,7 +9,22 @@ public partial class App : Application
         if(e.Args.Length==2&&e.Args[0]=="--apply-update")
         {
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
-            Shutdown(WindowsUpdater.Apply(e.Args[1]));
+            var status=new TextBlock{Text="Preparing update…",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,12)};
+            var panel=new StackPanel{Margin=new Thickness(20)};
+            panel.Children.Add(new TextBlock{Text="Updating Stream-sys32",FontSize=22,FontWeight=FontWeights.SemiBold});
+            panel.Children.Add(status);
+            panel.Children.Add(new ProgressBar{Height=8,IsIndeterminate=true});
+            panel.Children.Add(new TextBlock{Text="Please do not close the installer while application files are being replaced.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,0)});
+            var installer=new Window{Title="Stream-sys32 update",Width=440,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterScreen,ResizeMode=ResizeMode.NoResize,Content=panel};
+            bool finished=false;
+            installer.Closing+=(_,args)=>{if(!finished)args.Cancel=true;};
+            installer.Loaded+=async (_,_) =>
+            {
+                int result=1;
+                try{result=await Task.Run(()=>WindowsUpdater.Apply(e.Args[1],message=>Dispatcher.BeginInvoke(new Action(()=>status.Text=message))));}
+                finally{finished=true;Shutdown(result);}
+            };
+            installer.Show();
             return;
         }
         var window=new MainWindow();
