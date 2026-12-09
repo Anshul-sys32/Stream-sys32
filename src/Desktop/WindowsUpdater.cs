@@ -107,7 +107,7 @@ internal static class WindowsUpdater
             File.Delete(target);
         }
     }
-    internal static int Apply(string token)
+    internal static int Apply(string token,Action<string>? progress=null)
     {
         string? work=null,install=null;Journal? journal=null;bool modifying=false,parentExited=false;
         Process? next=null;
@@ -122,13 +122,15 @@ internal static class WindowsUpdater
                 throw new InvalidDataException("Update identity mismatch.");
             if(install.StartsWith(Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||!File.Exists(Path.Combine(install,"Desktop.exe")))
                 throw new IOException("Invalid installation location.");
-            WaitForParent(p);parentExited=true;EnsureNoOtherInstance(install);
+            progress?.Invoke("Waiting for Stream-sys32 to close…");
+            WaitForParent(p);EnsureNoOtherInstance(install);parentExited=true;
             using var mutex=new System.Threading.Mutex(false,"Local\\Stream-sys32-Update-"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(install.ToUpperInvariant()))));
             bool locked=false;
             try{locked=mutex.WaitOne(0);}catch(AbandonedMutexException){locked=true;}
             if(!locked)throw new IOException("Another update is already installing.");
             try
             {
+                progress?.Invoke("Verifying package before installation…");
                 // Re-verify and extract independently of the running helper's files.
                 WindowsUpdatePackage.VerifyHash(Package(work),p.Hash);
                 string verified=Path.Combine(work,"verified");
@@ -145,16 +147,23 @@ internal static class WindowsUpdater
                     string path=WindowsUpdatePackage.Resolve(install,f);AssertNoLinks(path);
                     if(Directory.Exists(path))throw new IOException("A package path conflicts with a directory.");
                 }
+                progress?.Invoke("Backing up the current application…");
                 foreach(var f in replaced.Concat(obsolete))
                 {
                     string source=WindowsUpdatePackage.Resolve(install,f),target=WindowsUpdatePackage.Resolve(Backup(work),f);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);File.Copy(source,target,false);
                 }
-                File.WriteAllText(JournalPath(work),JsonSerializer.Serialize(journal));
+                using(var recovery=new FileStream(JournalPath(work),FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                {
+                    JsonSerializer.Serialize(recovery,journal);
+                    recovery.Flush(true);
+                }
                 modifying=true;
+                progress?.Invoke("Installing the verified update…");
                 foreach(var f in incoming)CopyAtomic(WindowsUpdatePackage.Resolve(verified,f),WindowsUpdatePackage.Resolve(install,f),token);
                 foreach(var f in obsolete)File.Delete(WindowsUpdatePackage.Resolve(install,f));
                 ValidateStage(install,p.Version);
+                progress?.Invoke("Restarting and checking application startup…");
                 next=Start(Path.Combine(install,"Desktop.exe"),install,"--update-ready",token,Environment.ProcessId.ToString());
                 var deadline=DateTime.UtcNow.AddSeconds(90);
                 while(DateTime.UtcNow<deadline&&!next.HasExited&&!File.Exists(Marker(work)))Thread.Sleep(200);
@@ -166,16 +175,17 @@ internal static class WindowsUpdater
         }
         catch(Exception)
         {
+            progress?.Invoke("Update failed. Restoring the previous installation…");
             try
             {
                 if(next!=null&&!next.HasExited){next.Kill();next.WaitForExit(10000);if(!next.HasExited)throw new IOException();}
                 if(modifying&&work!=null&&install!=null&&journal!=null)Rollback(work,install,journal,token);
                 if(parentExited&&install!=null)Start(Path.Combine(install,"Desktop.exe"),install).Dispose();
-                MessageBox.Show("Update failed. The previous installation was kept or restored. No AppData settings were removed. Update recovery files remain in the updates folder.","Stream-sys32 update",MessageBoxButton.OK,MessageBoxImage.Warning);
+                Application.Current.Dispatcher.Invoke(()=>MessageBox.Show("Update failed. The previous installation was kept or restored. No AppData settings were removed. Update recovery files remain in the updates folder.","Stream-sys32 update",MessageBoxButton.OK,MessageBoxImage.Warning));
             }
             catch
             {
-                MessageBox.Show("Update could not complete or roll back automatically. Do not delete the AppData updates folder; it contains the backup and recovery journal. Re-extract the previous official release if necessary.","Stream-sys32 update recovery",MessageBoxButton.OK,MessageBoxImage.Error);
+                Application.Current.Dispatcher.Invoke(()=>MessageBox.Show("Update could not complete or roll back automatically. Do not delete the AppData updates folder; it contains the backup and recovery journal. Re-extract the previous official release if necessary.","Stream-sys32 update recovery",MessageBoxButton.OK,MessageBoxImage.Error));
             }
             return 1;
         }
