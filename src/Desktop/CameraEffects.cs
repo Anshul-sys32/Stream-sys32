@@ -71,6 +71,13 @@ internal sealed class CameraEffects : IDisposable
         // Compare class scores, as in the upstream demo; feather spatially at full resolution.
         for(int i=0;i<mask.Length;i++)mask[i]=values[i+mask.Length]>values[i]?1f:0f;
     }
+    internal void BuildNativeMask(byte[] bgra,byte[] rgb,byte[] output)
+    {
+        if(bgra.Length!=Width*Height*4||rgb.Length!=Width*Height*3||output.Length!=Size*Size)throw new ArgumentException("Invalid camera mask buffers.");
+        for(int i=0,j=0;i<bgra.Length;i+=4,j+=3){rgb[j]=bgra[i+2];rgb[j+1]=bgra[i+1];rgb[j+2]=bgra[i];}
+        BuildMask(rgb);
+        for(int i=0;i<mask.Length;i++)output[i]=mask[i]>=0.5f?(byte)255:(byte)0;
+    }
     private void BuildBlur(byte[] rgb,int radius)
     {
         for(int y=0;y<Bh;y++)for(int x=0;x<Bw;x++)for(int c=0;c<3;c++)

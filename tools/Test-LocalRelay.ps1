@@ -64,11 +64,11 @@ function Read-Events([DateTimeOffset]$Since) {
         $path=Join-Path $folder $file
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         try {
-            if ((Get-Item -LiteralPath $path).Length -gt 1048576) { continue }
+            if ((Get-Item -LiteralPath $path).Length -gt 4194304) { continue }
             foreach ($line in (Get-Content -LiteralPath $path -Encoding UTF8 -ErrorAction Stop)) {
                 try {
                     $e=$line | ConvertFrom-Json -ErrorAction Stop
-                    if ($e.event -notmatch '^(session\.(begin|end|failed)|process\.sample|native\.(session\.(ready|stop)|group\.(first|timing|failure|mux\.failure|queue)|worker\.failure|audio\.(first|failure|discontinuity)|queue\.failure|mux\.failure|relay\.(stop|failure)|privacy\.transition|gpu\.(load|memory)|cadence\.change|scene\.transition|preview\.(sample|failure))|rtmp\.(connected|failure)|video\.live\.(failure|timing))$') { continue }
+                    if ($e.event -notmatch '^(session\.(begin|end|failed)|process\.sample|native\.(configuration|source\.mode|camera\.(ready|timing|failure|stop|layer|stale)|session\.(ready|stop)|group\.(first|timing|failure|mux\.failure|queue)|worker\.failure|audio\.(first|failure|discontinuity)|queue\.failure|mux\.failure|relay\.(stop|failure)|privacy\.transition|gpu\.(load|memory)|cadence\.change|scene\.transition|preview\.(sample|failure))|rtmp\.(connected|failure)|video\.live\.(failure|timing))$') { continue }
                     if ($e.run -notmatch '^[a-f0-9]{32}$' -or [DateTimeOffset]::Parse([string]$e.utc) -lt $Since) { continue }
                     $values=@($e.values)
                     if ($values.Count -gt 12 -or @($values | Where-Object {$_ -isnot [ValueType] -or $_ -is [bool] -or [double]::IsNaN([double]$_) -or [double]::IsInfinity([double]$_)}).Count) { continue }

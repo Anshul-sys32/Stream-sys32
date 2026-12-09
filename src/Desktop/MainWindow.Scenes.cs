@@ -83,6 +83,13 @@ public partial class MainWindow
         CameraStatus.Text="Finding DirectShow cameras…";
         try
         {
+            if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0"} install)
+            {
+                var names=await Task.Run(()=>{using var module=new NativeEngineModule(install);return module.NativeCameraNames();});
+                CameraChoices.ItemsSource=names;CameraChoices.SelectedItem=names.Contains(CameraDevice.Text)?CameraDevice.Text:null;
+                CameraStatus.Text=names.Length==0?"No Media Foundation cameras detected.":"Select a unique Media Foundation camera name.";
+                return;
+            }
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
             var devices=System.Text.RegularExpressions.Regex.Matches(result.Output,"\\\"([^\\\"\\r\\n]{1,256})\\\"\\s*\\(video\\)")

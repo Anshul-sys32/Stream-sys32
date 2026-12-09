@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 internal static class NativeDiagnosticLog
 {
     private static readonly object Gate=new();
-    private const long MaxBytes=1024*1024;
+    private const long MaxBytes=4*1024*1024;
     private static string Folder=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","diagnostics");
     private static string Current=>Path.Combine(Folder,"native-engine.jsonl");
     private static string Previous=>Path.Combine(Folder,"native-engine.previous.jsonl");
@@ -27,7 +27,7 @@ internal static class NativeDiagnosticLog
         "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity",
         "native.worker.failure","native.queue.failure","native.queue.sample","native.mux.failure","native.session.ready","native.session.stop",
         "native.group.capture.ready","native.group.encoder.ready","native.group.first","native.group.failure","native.group.timing","native.group.mux.failure","native.group.queue",
-        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.bitrate.auto","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.gif.ready","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure"
+        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.bitrate.auto","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.gif.ready","native.configuration","native.source.mode","native.camera.ready","native.camera.timing","native.camera.failure","native.camera.stop","native.camera.layer","native.camera.stale","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure"
     };
     internal static void Write(string code,params double[] values)
     {
