@@ -544,9 +544,9 @@ class MainActivity : Activity() {
         root.block(footer)
         setContentView(root)
         root.requestApplyInsets()
-        manual.setText(savedInstanceState?.getString("manual").orEmpty())
-        hosts.setText(savedInstanceState?.getString("hosts") ?: defaultHosts)
-        reloadAddresses(savedInstanceState?.getString("selectedAddress"))
+        manual.setText(savedInstanceState?.getString("manual") ?: getPreferences(MODE_PRIVATE).getString("manualAddress","").orEmpty())
+        hosts.setText(savedInstanceState?.getString("hosts") ?: getPreferences(MODE_PRIVATE).getString("publishingHosts",defaultHosts) ?: defaultHosts)
+        reloadAddresses(savedInstanceState?.getString("selectedAddress") ?: getPreferences(MODE_PRIVATE).getString("selectedAddress",null))
         showPage(savedInstanceState?.getInt("page", 0) ?: 0)
         updateDashboard()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -671,6 +671,7 @@ class MainActivity : Activity() {
     }
 
     private fun startRelay() {
+        if (updater.blocksRelay()) { Toast.makeText(this,"Finish or cancel the update before starting the relay.",Toast.LENGTH_LONG).show(); return }
         val ip = manual.text.toString().trim().ifBlank {
             addresses.selectedItem?.toString()?.takeIf { it in localIps }.orEmpty()
         }
@@ -728,7 +729,7 @@ class MainActivity : Activity() {
         updateText(statusDetail, if (state == "Stopped" && !starting) "Start the relay to route streaming traffic through your phone." else listOf(state, lines.getOrNull(3).orEmpty(), lines.getOrNull(4).orEmpty()).filter { it.isNotBlank() }.joinToString("\n"))
         updateText(connections, lines.getOrNull(1)?.substringAfter(": ") ?: "0")
         updateText(uploaded, lines.getOrNull(2)?.let { if(it.startsWith("Discarded:"))it else it.substringAfter(": ") } ?: "0 MiB")
-        startButton.isEnabled = !active && !starting
+        startButton.isEnabled = !active && !starting && !updater.blocksRelay()
         stopButton.isEnabled = active || starting
         startButton.visibility = if (!active && !starting && selectedPage in listOf(0,7,8)) View.VISIBLE else View.GONE
         stopButton.visibility = if (active || starting) View.VISIBLE else View.GONE
@@ -768,6 +769,7 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AndroidUpdateState.PERMISSION_REQUEST) { updater.permissionReturned(); return }
         if (requestCode != 32 || resultCode != RESULT_OK || transferSocket != null) return
         val request = PairingRequest.parse(data?.getStringExtra("qr").orEmpty()) ?: return
         if (RelayService.pairing().isBlank()) {
@@ -825,70 +827,31 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Pairing details copied", Toast.LENGTH_SHORT).show()
     }
 
-    private var checkingUpdates = false
-    private fun checkForUpdates() {
-        if (checkingUpdates) return
-        checkingUpdates = true
-        val current = ReleaseVersion.parse(BuildConfig.VERSION_NAME)
-        if (current == null) {
-            checkingUpdates = false
-            Toast.makeText(this, "Installed version is invalid.", Toast.LENGTH_SHORT).show()
-            return
+    private val updater by lazy { AndroidUpdater(this) {
+        requestedStartAt != 0L || RelayService.updateBlocked()
+    } }
+    private fun checkForUpdates() = updater.check()
+    override fun onResume() {
+        super.onResume()
+        AndroidUpdateState.attach(this)
+        AndroidUpdateState.reconcile(this)
+        AndroidUpdateState.prefs(this).getString("result", null)?.let {
+            AndroidUpdateState.prefs(this).edit().remove("result").apply()
+            Toast.makeText(this,it,Toast.LENGTH_LONG).show()
         }
-        Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val result = runCatching {
-                val connection = java.net.URL("https://api.github.com/repos/Anshul-sys32/Stream-sys32/releases/latest")
-                    .openConnection() as java.net.HttpURLConnection
-                try {
-                    connection.connectTimeout = 12000
-                    connection.readTimeout = 12000
-                    connection.instanceFollowRedirects = false
-                    connection.setRequestProperty("Accept", "application/vnd.github+json")
-                    connection.setRequestProperty("User-Agent", "Stream-sys32/" + current)
-                    val status = connection.responseCode
-                    if (status == 404) return@runCatching null
-                    require(status == 200)
-                    val bytes = connection.inputStream.use { input ->
-                        val output = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            require(output.size() + count <= 1_048_576)
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
-                    }
-                    val release = org.json.JSONObject(String(bytes, Charsets.UTF_8))
-                    require(!release.getBoolean("draft") && !release.getBoolean("prerelease"))
-                    val latest = ReleaseVersion.parseTag(release.getString("tag_name")) ?: error("Invalid release")
-                    val assets = release.getJSONArray("assets")
-                    require((0 until assets.length()).any { assets.getJSONObject(it).getString("name") == "Stream-sys32-Android.apk" })
-                    latest
-                } finally { connection.disconnect() }
-            }
-            runOnUiThread {
-                checkingUpdates = false
-                if (isFinishing || isDestroyed || !window.decorView.isShown || !hasWindowFocus()) return@runOnUiThread
-                if (result.isFailure) {
-                    Toast.makeText(this, "Could not check for updates. Try again later.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                val latest = result.getOrNull()
-                if (latest == null || latest <= current) {
-                    android.app.AlertDialog.Builder(this).setTitle("Updates")
-                        .setMessage(if (latest == null) "No stable release has been published yet." else "You are up to date (v" + current + ").")
-                        .setPositiveButton("OK", null).show()
-                } else {
-                    android.app.AlertDialog.Builder(this).setTitle("Update available")
-                        .setMessage("Installed: v" + current + "\nAvailable: v" + latest + "\n\nOpen the official release page to download the Android update?")
-                        .setNegativeButton("Later", null)
-                        .setPositiveButton("Open release") { _, _ -> openLink("https://github.com/Anshul-sys32/Stream-sys32/releases/tag/v" + latest) }
-                        .show()
-                }
-            }
-        }.start()
+    }
+    override fun onPause() {
+        AndroidUpdateState.detach(this)
+        getPreferences(MODE_PRIVATE).edit()
+            .putString("manualAddress",manual.text.toString())
+            .putString("publishingHosts",hosts.text.toString())
+            .putString("selectedAddress",addresses.selectedItem?.toString()).commit()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        updater.destroy()
+        AndroidUpdateState.detach(this)
+        super.onDestroy()
     }
 
     private fun openLink(url: String) {
