@@ -51,16 +51,22 @@ internal sealed partial class NativeEngineModule
         double elapsed=0,max=0,maxAge=0;
         int? previousScene=null;bool forceIdr=true,needFresh=true;
         uint? previous=null;byte[]? sps=null,pps=null;
+        NativeSceneMedia.Animation? animation=null;Action<int>? uploadAnimation=null;int animationFrame=-1;
         try
         {
             var id=chosen.WaitAsync(ct).GetAwaiter().GetResult();
             stage=1;source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
             if(source==IntPtr.Zero){error=Error();throw new IOException("Native GPU capture initialization failed.");}
             NativeDiagnosticLog.Write("native.group.capture.ready",index,w,h,Stopwatch.GetElapsedTime(startup).TotalMilliseconds,pacer.HighResolution?1:0);
+            void UploadPixels(int slot,byte[] pixels,int width,int height,float x,float y,float dw,float dh,float sx,float sy,float cw,float ch)
+            {
+                stage=16;
+                if(layerUpload==null||layerUpload(source,slot,pixels,width,height,pixels.Length,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU image upload failed.");}
+            }
             void Upload(int slot,string path,float x,float y,float dw,float dh,float sx,float sy,float cw,float ch)
             {
-                stage=16;var image=NativeSceneMedia.Decode(path);
-                try{if(layerUpload==null||layerUpload(source,slot,image.Pixels,image.Width,image.Height,image.Pixels.Length,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU image upload failed.");}
+                var image=NativeSceneMedia.Decode(path);
+                try{UploadPixels(slot,image.Pixels,image.Width,image.Height,x,y,dw,dh,sx,sy,cw,ch);
                     NativeDiagnosticLog.Write("native.layer.upload",index,slot,image.Width,image.Height,image.Pixels.Length);}
                 finally{Array.Clear(image.Pixels);}
             }
@@ -73,7 +79,7 @@ internal sealed partial class NativeEngineModule
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source!=LayoutSource.Image)))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -81,7 +87,16 @@ internal sealed partial class NativeEngineModule
                 {
                     var item=scene.Layers[z];if(item.Source==LayoutSource.Screen){if(screenZ!(source,z)!=1)throw new IOException("Native screen ordering rejected.");continue;}
                     if(!item.Visible)continue;var crop=item.Crop;
-                    Upload(z,item.Path!,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                    if(item.Source==LayoutSource.Gif)
+                    {
+                        if(animation!=null)throw new IOException("Only one native GIF overlay per encoder group is supported.");
+                        var gif=NativeSceneMedia.DecodeGif(item.Path!);animation=gif;
+                        int slot=z;
+                        uploadAnimation=frame=>UploadPixels(slot,gif.Pixels(frame),gif.Width,gif.Height,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                        uploadAnimation(0);animationFrame=0;
+                        NativeDiagnosticLog.Write("native.gif.ready",index,slot,gif.Width,gif.Height,gif.Count,gif.Duration);
+                    }
+                    else Upload(z,item.Path!,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
                 }
             }
             void ReportTiming()
@@ -116,6 +131,11 @@ internal sealed partial class NativeEngineModule
                 int r=0,age=1000;IntPtr texture=IntPtr.Zero;
                 if(approved&&(request.Mode==0||encoder==IntPtr.Zero))
                 {
+                    if(animation!=null&&origin!=0&&request.Mode==0)
+                    {
+                        int frame=animation.FrameAt((long)Stopwatch.GetElapsedTime(origin).TotalMilliseconds);
+                        if(frame!=animationFrame){uploadAnimation!(frame);animationFrame=frame;}
+                    }
                     stage=2;r=readTexture(source,out texture,out age);
                     approved=AppWindowCapture.Foreground(approval)==id;
                     if(r<0&&approved){error=Error();throw new IOException("Native GPU frame capture failed.");}
@@ -218,7 +238,7 @@ internal sealed partial class NativeEngineModule
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){NativeDiagnosticLog.Write("native.group.failure",index,stage,error,ex.HResult);throw;}
-        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);Array.Clear(encoded);}
+        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();Array.Clear(encoded);}
     }
 }
 
