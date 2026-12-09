@@ -646,8 +646,10 @@ public partial class MainWindow : Window
             }
             bool nativeFull=EnableNativeFull.IsChecked==true;
             var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
-            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0",nativeV4=nativeVersion is "0.1.4" or "0.2.0",nativeV2=nativeVersion=="0.2.0";
+            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1",nativeV2=nativeVersion is ("0.2.0" or "0.2.1");
             bool nativeAsync=nativeV2&&EnableNativeAsync.IsChecked==true;
+            var enhancement=nativeFull?VideoEnhancementStore.Active():null;
+            if(enhancement!=null&&nativeVersion!="0.2.1")throw new ArgumentException("Video Enhancement requires native engine v0.2.1. Import it or disable the extension in Settings.");
             bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
             if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
             if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
@@ -770,6 +772,7 @@ public partial class MainWindow : Window
                 if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
                 if(nativeV2&&EnableCamera.IsChecked==true&&(!UseCustomLayout.IsChecked.GetValueOrDefault()||rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Camera)!=1)))throw new ArgumentException("Native camera requires exactly one visible camera layer in each active custom layout.");
                 if(nativeV2&&approvedApps==null&&AudioDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)throw new ArgumentException("Native monitor audio requires the explicit WASAPI input option.");
+                if(enhancement!=null)consent+="\n\nVideo Enhancement enabled (GPU scaling and post-processing).";
                 if(nativeAsync)consent+="\n\nExperimental NVENC completion-event mode: one frame in flight, no automatic fallback. "+(relayTest?"Local relay test; no internet publishing.":"Live publishing/recording is enabled for this selected route. Hardware stability and platform interoperability are not yet established; monitor output and stop if errors occur.");
                 if(nativeV2&&EnableCamera.IsChecked==true)consent+="\n\nNative camera remains enabled until the session stops. AI segmentation is CPU inference with GPU blur/removal composition. Camera is omitted on the privacy slate or if frames are stale.";
                 if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
@@ -806,11 +809,11 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp&&!(nativeFull&&nativeV2&&display!=null))throw new ArgumentException("Native engine requires GPU selected-app capture, or an explicitly selected monitor on v0.2.0.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
-                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0"))throw new ArgumentException("Native end-to-end session requires v0.1.2–0.2.0.");
+                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new ArgumentException("Native end-to-end session requires v0.1.2–0.2.1.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
-                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
+                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
                     await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
                     Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
                 }
@@ -909,7 +912,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync);
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement);
             bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

@@ -131,3 +131,6 @@ Phone received 2542 AVC frames, 2109 AAC frames, 27 IDRs, 11908450 bytes in 4915
 
 ## v0.4.46 live trial
 Remove only the local-relay restriction on optional native v0.2.0 NVENC completion events. Keep experimental opt-in, explicit start consent, destination validation, privacy/freshness checks, bounded audio recovery, and no automatic fallback. The Android raw encoder and automated discard harness retain their local-only guards. No private engine rebuild is needed. User reports smooth local tests; real platform interoperability is not yet verified.
+
+## v0.4.47 extensions and comments
+Private SYS32-Extensions catalog initialized; first data-only video enhancement package, SHA-256-pinned store download and bounded manual import. Engine v0.2.1 adds optional GPU filter host. UI adjusts before next stream; no arbitrary code execution or dynamic shader imports. YouTube comments resolve actual running ingest/broadcast bindings and refresh metadata without changing publishing; multiple matches are explicit choices. Expired authorization/manual RTMP are explained. No provider hardware validation yet.

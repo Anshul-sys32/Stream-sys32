@@ -83,7 +83,7 @@ public partial class MainWindow
         CameraStatus.Text="Finding DirectShow cameras…";
         try
         {
-            if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0"} install)
+            if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0" or "0.2.1"} install)
             {
                 var names=await Task.Run(()=>{using var module=new NativeEngineModule(install);return module.NativeCameraNames();});
                 CameraChoices.ItemsSource=names;CameraChoices.SelectedItem=names.Contains(CameraDevice.Text)?CameraDevice.Text:null;

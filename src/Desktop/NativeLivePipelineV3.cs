@@ -28,7 +28,7 @@ internal sealed partial class NativeEngineModule
         var (w,h)=GpuVideoPipeline.Size(spec.Vertical,config.OutputHeight);
         bool monitorMode=config.ApprovedApps==null;
         var openCapture=Export<TextureCaptureOpen>(monitorMode?"ss32_gpu_monitor_open":"ss32_gpu_texture_open");
-        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0";
+        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1";
         var readTexture=Export<TextureRead>(v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
         var layerUpload=v4?Export<LayerCall>("ss32_gpu_texture_layer"):null;
         var screenZ=v4?Export<SceneCall>("ss32_gpu_texture_screen_z"):null;
@@ -64,6 +64,12 @@ internal sealed partial class NativeEngineModule
             stage=1;source=openCapture(monitorMode?monitor:new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
             NativeDiagnosticLog.Write("native.source.mode",index,monitorMode?1:0,config.NativeAsync?1:0);
             if(source==IntPtr.Zero){error=Error();throw new IOException("Native GPU capture initialization failed.");}
+            if(config.Enhancement is {} filter)
+            {
+                stage=18;var apply=Export<VideoFilterCall>("ss32_gpu_texture_filters");
+                if(apply(source,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation)!=1){error=Error();throw new IOException("Native video enhancement initialization failed.");}
+                NativeDiagnosticLog.Write("native.video.filters",index,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation);
+            }
             NativeDiagnosticLog.Write("native.group.capture.ready",index,w,h,Stopwatch.GetElapsedTime(startup).TotalMilliseconds,pacer.HighResolution?1:0);
             void UploadPixels(int slot,byte[] pixels,int width,int height,float x,float y,float dw,float dh,float sx,float sy,float cw,float ch)
             {
@@ -86,7 +92,7 @@ internal sealed partial class NativeEngineModule
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif)&&!(config.NativeEngine?.Version=="0.2.0"&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -300,7 +306,7 @@ internal static partial class NativeLivePipeline
         if(specs.Count is <1 or >2)throw new ArgumentException("Native v0.1.3 supports one or two encoder groups.");
         var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
         var approval=config.ApprovedApps==null?null:AppWindowCapture.CreateApproval(config.ApprovedApps);
-        if(approval==null&&(install.Version!="0.2.0"||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
+        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
         var camera=config.CameraDevice==null?null:new NativeCameraMailbox();
         if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;

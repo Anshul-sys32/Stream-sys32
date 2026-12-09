@@ -17,14 +17,14 @@ public partial class MainWindow
             var engine=NativeEngineExtension.Installed();
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
             EnableNativeExtension.IsEnabled=engine!=null;
-            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
-            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
-            NativeAvTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
-            NativeWindowTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
-            EnableNativeFull.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
-            EnableNativeAsync.IsEnabled=engine?.Version=="0.2.0";if(!EnableNativeAsync.IsEnabled)EnableNativeAsync.IsChecked=false;
+            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
+            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
+            NativeAvTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
+            NativeWindowTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
+            EnableNativeFull.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
+            EnableNativeAsync.IsEnabled=engine?.Version is ("0.2.0" or "0.2.1");if(!EnableNativeAsync.IsEnabled)EnableNativeAsync.IsChecked=false;
             if(!EnableNativeFull.IsEnabled)EnableNativeFull.IsChecked=false;
-            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0";
+            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
             if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
             UninstallNativeExtension.IsEnabled=engine!=null;
@@ -47,7 +47,7 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0"))throw new InvalidOperationException("Import native engine v0.1.2–0.2.0 first.");
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new InvalidOperationException("Import native engine v0.1.2–0.2.1 first.");
                 using var module=new NativeEngineModule(engine);return module.TestNativeCodecs();
             });
         }
@@ -64,7 +64,7 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0"))throw new InvalidOperationException();
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new InvalidOperationException();
                 using var module=new NativeEngineModule(engine);return module.RecordSyntheticAv(picker.FileName);
             });
         }
@@ -82,7 +82,7 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0"))throw new InvalidOperationException();
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new InvalidOperationException();
                 using var module=new NativeEngineModule(engine);return module.TestApprovedWindowGpu(choices);
             });
         }
