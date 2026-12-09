@@ -10,29 +10,31 @@ using StreamSys32.Studio;
 namespace StreamSys32.Desktop;
 
 internal sealed record CustomScene(string Id,string Name,SceneLayouts Layouts);
-internal sealed record PreparedCustomScene(string Name,string? Horizontal,string? Vertical);
+internal sealed record PreparedCustomScene(string Name,string? Horizontal,string? Vertical,SceneLayouts Layouts);
 internal sealed class PreparedCustomScenes : IDisposable
 {
     internal IReadOnlyList<PreparedCustomScene> Scenes{get;}
     private readonly List<string> files;
-    private PreparedCustomScenes(List<PreparedCustomScene> scenes,List<string> files){Scenes=scenes.AsReadOnly();this.files=files;}
+    private readonly List<PreparedLayouts> staged;
+    private PreparedCustomScenes(List<PreparedCustomScene> scenes,List<string> files,List<PreparedLayouts> staged){Scenes=scenes.AsReadOnly();this.files=files;this.staged=staged;}
     internal static PreparedCustomScenes Prepare(IReadOnlyList<CustomScene> scenes,bool horizontal,bool vertical,int height)
     {
         if(scenes.Count>4)throw new ArgumentException("Maximum four custom scenes.");
-        var result=new List<PreparedCustomScene>();var files=new List<string>();
+        var result=new List<PreparedCustomScene>();var files=new List<string>();var staged=new List<PreparedLayouts>();
         try{
             foreach(var scene in scenes)
             {
                 CustomSceneLibrary.Validate(scene);
+                var assets=LayoutMedia.Stage(scene.Layouts,horizontal,vertical);staged.Add(assets);
                 string? h=null,v=null;
-                if(horizontal){h=CustomSceneLibrary.Render(scene.Layouts.Horizontal,height);files.Add(h);}
-                if(vertical){v=CustomSceneLibrary.Render(scene.Layouts.Vertical,height);files.Add(v);}
-                result.Add(new(scene.Name,h,v));
+                if(horizontal){h=CustomSceneLibrary.Render(assets.Layouts.Horizontal,height);files.Add(h);}
+                if(vertical){v=CustomSceneLibrary.Render(assets.Layouts.Vertical,height);files.Add(v);}
+                result.Add(new(scene.Name,h,v,assets.Layouts));
             }
-            return new(result,files);
-        }catch{foreach(var path in files)try{File.Delete(path);}catch{}throw;}
+            return new(result,files,staged);
+        }catch{foreach(var item in staged)item.Dispose();foreach(var path in files)try{File.Delete(path);}catch{}throw;}
     }
-    public void Dispose(){foreach(var path in files)try{File.Delete(path);}catch{}}
+    public void Dispose(){foreach(var item in staged)item.Dispose();foreach(var path in files)try{File.Delete(path);}catch{}}
 }
 internal static class CustomSceneLibrary
 {
@@ -45,13 +47,21 @@ internal static class CustomSceneLibrary
     {
         layouts.Validate();
         foreach(var layout in new[]{layouts.Horizontal,layouts.Vertical})
-            if(layout.Layers.Any(l=>l.Source==LayoutSource.Gif||l.Visible&&l.Source!=LayoutSource.Image)||!layout.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Image))
-                throw new ArgumentException("Each orientation must have a visible PNG/JPEG image and no live capture or GIF layers.");
+            if(layout.Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Screen or LayoutSource.Camera))||!layout.Layers.Any(l=>l.Visible)||layout.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)
+                throw new ArgumentException("Each orientation needs a visible image, GIF or text; one visible GIF maximum and no capture sources.");
+    }
+    internal static void DrawLayer(DrawingContext dc,LayoutLayer layer,BitmapSource source,double scale)
+    {
+        int sw=source.PixelWidth,sh=source.PixelHeight;var c=layer.Crop;int x=sw*c.Left/100,y=sh*c.Top/100;
+        int cw=Math.Clamp(sw*(100-c.Left-c.Right)/100,1,sw-x),ch=Math.Clamp(sh*(100-c.Top-c.Bottom)/100,1,sh-y);
+        var cropped=new CroppedBitmap(source,new Int32Rect(x,y,cw,ch));
+        double fit=Math.Min(layer.Width*scale/cw,layer.Height*scale/ch),dw=cw*fit,dh=ch*fit;
+        dc.DrawImage(cropped,new Rect(layer.X*scale+(layer.Width*scale-dw)/2,layer.Y*scale+(layer.Height*scale-dh)/2,dw,dh));
     }
     internal static string Render(SceneLayout layout,int height)
     {
         layout.Validate();if(height is not (720 or 1080))throw new ArgumentException("Invalid scene size.");
-        if(layout.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Image)||!layout.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Image))throw new ArgumentException("Invalid static scene layers.");
+        if(layout.Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Screen or LayoutSource.Camera))||!layout.Layers.Any(l=>l.Visible))throw new ArgumentException("Invalid custom scene layers.");
         int w=layout.Vertical?height:height*16/9,h=layout.Vertical?height*16/9:height;
         double scale=w/(double)layout.Width;
         var drawing=new DrawingVisual();
@@ -60,6 +70,8 @@ internal static class CustomSceneLibrary
             dc.DrawRectangle(Brushes.Black,null,new Rect(0,0,w,h));
             foreach(var layer in layout.Layers.Where(l=>l.Visible))
             {
+                if(layer.Source==LayoutSource.Text){DrawLayer(dc,layer,SceneTextRaster.Bitmap(layer,new Dictionary<string,string>()),scale);continue;}
+                if(layer.Source==LayoutSource.Gif){using var animation=NativeSceneMedia.DecodeGif(layer.Path!);var gif=BitmapSource.Create(animation.Width,animation.Height,96,96,PixelFormats.Pbgra32,null,animation.Pixels(0),animation.Width*4);DrawLayer(dc,layer,gif,scale);continue;}
                 LayoutMedia.Preview(layer.Path!,LayoutSource.Image);
                 using var input=new FileStream(layer.Path!,FileMode.Open,FileAccess.Read,FileShare.Read);
                 if(input.Length is <8 or >LayoutMedia.MaxBytes)throw new ArgumentException("Invalid scene image size.");

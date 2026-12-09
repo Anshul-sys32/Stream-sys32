@@ -187,6 +187,7 @@ public partial class MainWindow
         bool available=session?.CanSwitchScene==true;
         bool cameraAvailable=session?.CanSwitchCamera==true;
         SceneToggle.IsEnabled=available&&!sceneBusy&&!endingActive&&!bitrateRestarting;
+        LiveDataToggle.IsEnabled=session?.LiveValues?.AllowedKeys.Length>0;
         CustomSceneToggle.IsEnabled=session?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting;
         CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting;
         EndingToggle.IsEnabled=session?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting;

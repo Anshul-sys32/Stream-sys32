@@ -5,6 +5,18 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+var liveTextTest=new SceneLiveValues(new[]{"valorant.wins","valorant.rank"});
+liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"3","valorant.rank":"Diamond 2","unbound.secret":"ignored"}}"""));
+Check(SceneLiveValues.Resolve("Wins: {{valorant.wins}} | {{valorant.rank}}",liveTextTest.Snapshot().Values)=="Wins: 3 | Diamond 2","Live text template resolution.");
+Check(!liveTextTest.Snapshot().Values.ContainsKey("unbound.secret")&&!liveTextTest.SetManual("unbound.secret","value"),"Only declared keys can update.");
+Check(liveTextTest.SetManual("valorant.wins","5"),"Manual override.");
+liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"4"}}"""));
+Check(SceneLiveValues.Resolve("{{valorant.wins}} / {{valorant.rank}}",liveTextTest.Snapshot().Values)=="5 / —","Manual overrides and absent fields.");
+liveTextTest.SetManual("valorant.wins",null);
+Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Clear override restores producer value.");
+try{liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"1","valorant.wins":"2"}}"""));throw new Exception("Duplicate field accepted.");}catch(ArgumentException){}
+Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Invalid snapshots never replace last valid data.");
+
 Check(NativeAudioGap.Plan(4800)==default,"Small native drift is smoothed.");
 Check(NativeAudioGap.Plan(11591.7072)==new NativeAudioGap.Decision(11592,false,false),"Recover observed 241.5 ms stall with silence.");
 Check(NativeAudioGap.Plan(-6000)==new NativeAudioGap.Decision(0,true,false),"Drop ahead-of-clock block.");

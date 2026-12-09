@@ -30,3 +30,16 @@ Settings persist locally. No source paths, audio content or scene names are incl
 5. Test a saved custom composition assigned to FFmpeg break and ending. The existing FFmpeg encoding options and normal layout editor should remain unchanged.
 
 Smoke tests cover scene generation/confirmation and WAV parsing, gain, anti-click ramp, clipping and sample cursor. Actual desktop rendering, audio playback and live output require device validation.
+
+
+## v0.4.49 text, GIF and live data
+
+Add text or GIF in the custom scene editor; text also works in the regular gameplay layout. Text settings include size, color, bold and alignment. Use double-brace placeholders such as `{{valorant.rank}}`, `{{valorant.rr}}` or `{{valorant.wins}}` in any text layer. The app renders missing values as an em dash. The native live monitor offers **Edit live text values**; manual overrides have priority until cleared.
+
+Optionally select one local JSON file under Scenes before native streaming:
+```json
+{"schema":1,"values":{"valorant.wins":"3","valorant.losses":"1","valorant.rank":"Diamond 2","valorant.rr":"64"}}
+```
+A future extension can write this file with atomic replacement once a match completes. The app polls once per second, accepts only declared keys, rejects malformed or oversized data, keeps the last valid snapshot on failure and never evaluates code. Values are text only; no arbitrary URL/file loading or provider authentication. External values are not persisted in logs. The tracker/provider extension itself is not included.
+
+Native layout text uploads independent rasterized textures on changes. Custom scene image/GIF/text compositing uses a dedicated STA raster worker and existing GPU scene upload, capped at five scene updates per second; encoding stays at configured cadence. GIFs remain limited to small opaque full-canvas frames (one per custom orientation, 640x480, 120 frames, 32 MiB decoded); optimized transparent GIFs are not supported. Custom scene decoded asset budget: 128 MiB per encoder group plus bounded scene/output buffers. FFmpeg text is baked at startup, and break/ending assignments on either engine are static snapshots (GIF first frame). No engine DLL change. Physical performance and output testing required.

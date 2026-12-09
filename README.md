@@ -78,3 +78,5 @@ Test performance without going live: select standard Phone relay, pair Android, 
 Optional **Settings → Extensions** includes a store, manual JSON integration and installed Video Enhancement settings. v1.0.0 requires native engine v0.2.1 for GPU high-quality cubic scaling and bounded sharpening/color correction; settings take effect at the next stream. Private catalog downloads require manual browser access until public. FFmpeg remains unchanged.
 
 **Scenes → Scene editor & library** saves named static image compositions with drag/resize/crop/layer ordering. Native users can switch saved scenes live; FFmpeg users can assign saved scenes to break/ending. Optional short PCM WAV sound plays on confirmed user scene changes, locally or in the native outgoing audio mix. No automatic privacy-slate sound.
+
+Custom scene and layout text layers accept bounded live data templates; native sessions may use manual updates or explicitly selected local JSON from future extensions. Native custom scenes also support bounded GIF playback. FFmpeg text is static at startup. See [custom scenes](docs/CUSTOM_SCENES.md).

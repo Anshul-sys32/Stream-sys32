@@ -54,8 +54,8 @@ internal sealed partial class NativeEngineModule
         uint? previous=null;byte[]? sps=null,pps=null;
         int cameraUploads=0;double cameraUploadMs=0,cameraUploadMax=0;
         Action? updateCamera=null;bool cameraLayerFresh=false;long cameraSeen=0;int cameraSlot=-1;byte[]? cameraPixels=null,cameraMask=null;
-        var customImages=new List<(byte[] Pixels,int Width,int Height)>();
-        int slotTenMode=1;
+        SceneRasterWorker? raster=null;
+        int slotTenMode=1;long customRevision=-1;var textUploads=new List<Action>();
         NativeSceneMedia.Animation? animation=null;Action<int>? uploadAnimation=null;int animationFrame=-1;
         try
         {
@@ -89,14 +89,14 @@ internal sealed partial class NativeEngineModule
             {
                 if(config.BreakImage!=null)Upload(10,config.BreakImage,0,0,1,1,0,0,1,1);
                 if(config.EndingImage!=null)Upload(11,config.EndingImage,0,0,1,1,0,0,1,1);
-                foreach(var custom in config.CustomScenes??Array.Empty<PreparedCustomScene>())
-                    customImages.Add(NativeSceneMedia.Decode((spec.Vertical?custom.Vertical:custom.Horizontal)??throw new IOException("Custom scene orientation missing.")));
+                if(config.CustomScenes is {Count:>0}||config.Layouts?.For(spec.Vertical).Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Text)==true)
+                    raster=new SceneRasterWorker(config,spec.Vertical,index,ct);
             }
             if(config.Layouts!=null)
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -125,6 +125,14 @@ internal sealed partial class NativeEngineModule
                             if(!cameraLayerFresh)NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);
                             cameraLayerFresh=true;
                         };
+                    }
+                    else if(item.Source==LayoutSource.Text)
+                    {
+                        int slot=z;long seen=-1;
+                        void UpdateText(){var frame=raster?.Text(slot);if(frame==null||frame.Revision==seen)return;
+                            UploadPixels(slot,frame.Pixels,frame.Width,frame.Height,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                            seen=frame.Revision;NativeDiagnosticLog.Write("native.text.layer",index,slot);}
+                        UpdateText();textUploads.Add(UpdateText);
                     }
                     else if(item.Source==LayoutSource.Gif)
                     {
@@ -166,13 +174,14 @@ internal sealed partial class NativeEngineModule
                 ReportTiming();
                 late+=pacer.Wait(cadence.Current,ct);
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
+                raster?.Check();raster?.Select(request.Mode>=4?request.Mode-4:-1);
                 bool approved=Approved();
                 if(monitorMode&&!approved){NativeDiagnosticLog.Write("native.display.change",index);throw new IOException("Selected monitor identity or geometry changed.");}
                 if(!approved||request.Mode!=0){needFresh=true;lastFresh=0;}
                 int r=0,age=1000;IntPtr texture=IntPtr.Zero;
                 if(approved&&(request.Mode==0||encoder==IntPtr.Zero))
                 {
-                    updateCamera?.Invoke();
+                    updateCamera?.Invoke();foreach(var updateText in textUploads)updateText();
                     if(camera!=null&&!cameraLayerFresh&&encoder==IntPtr.Zero)continue;
                     if(animation!=null&&origin!=0&&request.Mode==0)
                     {
@@ -206,11 +215,15 @@ internal sealed partial class NativeEngineModule
                 if(scene!=0)
                 {
                     stage=13;needFresh=true;lastFresh=0;
-                    if(scene>=4&&slotTenMode!=scene)
+                    if(scene>=4)
                     {
-                        var image=customImages[scene-4];
-                        UploadPixels(10,image.Pixels,image.Width,image.Height,0,0,1,1,0,0,1,1);
-                        slotTenMode=scene;NativeDiagnosticLog.Write("native.custom.scene",index,scene-4,request.Generation);
+                        var image=raster?.Custom(scene-4)??throw new IOException("Custom scene raster unavailable.");
+                        if(slotTenMode!=scene||customRevision!=image.Revision)
+                        {
+                            UploadPixels(10,image.Pixels,image.Width,image.Height,0,0,1,1,0,0,1,1);
+                            if(slotTenMode!=scene)NativeDiagnosticLog.Write("native.custom.scene",index,scene-4,request.Generation);
+                            slotTenMode=scene;customRevision=image.Revision;
+                        }
                     }
                     else if(scene==1&&slotTenMode!=1)
                     {
@@ -292,7 +305,7 @@ internal sealed partial class NativeEngineModule
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){NativeDiagnosticLog.Write("native.group.failure",index,stage,error,ex.HResult);throw;}
-        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();foreach(var image in customImages)Array.Clear(image.Pixels);if(cameraPixels!=null)Array.Clear(cameraPixels);if(cameraMask!=null)Array.Clear(cameraMask);Array.Clear(encoded);}
+        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();raster?.Dispose();if(cameraPixels!=null)Array.Clear(cameraPixels);if(cameraMask!=null)Array.Clear(cameraMask);Array.Clear(encoded);}
     }
 }
 

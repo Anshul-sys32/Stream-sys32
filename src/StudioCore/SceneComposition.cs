@@ -59,6 +59,7 @@ public static class SceneComposition
                     layer=layer with {X=x,Y=y,Width=right-x,Height=bottom-y};
                 }
                 if(!layer.Visible)continue;
+                if(layer.Source==LayoutSource.Text)throw new ArgumentException("Text must be staged as a static image for FFmpeg.");
                 string source;
                 if(layer.Source==LayoutSource.Screen){if(defaultFit)continue;source=$"screen{i}";}
                 else if(layer.Source==LayoutSource.Camera)
