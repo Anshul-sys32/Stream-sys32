@@ -13,7 +13,7 @@ internal sealed record NativeVideoStart(long Origin,AppWindowIdentity Identity,b
 internal sealed partial class NativeEngineModule
 {
     internal void RunApprovedVideo(CaptureConfig config,AppWindowCapture.Approval approval,
-        TaskCompletionSource<NativeVideoStart> started,Action<FlvPacket> emit,Action<string> state,CancellationToken ct)
+        TaskCompletionSource<NativeVideoStart> started,Task audioReady,Action<FlvPacket> emit,Action<string> state,CancellationToken ct)
     {
         int w=config.OutputHeight==720?1280:1920,h=config.OutputHeight;
         var openCapture=Export<TextureCaptureOpen>("ss32_gpu_texture_open");
@@ -25,6 +25,7 @@ internal sealed partial class NativeEngineModule
         var encoded=new byte[4*1024*1024];
         int stage=0,error=0,frames=0,misses=0;
         long bytes=0;double elapsed=0,max=0;
+        long startup=Stopwatch.GetTimestamp();
         try
         {
             var wait=Stopwatch.StartNew();
@@ -37,8 +38,10 @@ internal sealed partial class NativeEngineModule
             }
             ct.ThrowIfCancellationRequested();
             if(selected is not {} id)throw new IOException("No approved foreground window.");
-            source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
+            NativeDiagnosticLog.Write("native.video.window",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+            stage=1;source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
             if(source==IntPtr.Zero){stage=1;error=Error();throw new IOException("GPU capture initialization failed.");}
+            NativeDiagnosticLog.Write("native.video.capture.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
             long origin=0,lastFresh=Stopwatch.GetTimestamp(),lastReport=lastFresh,next=lastFresh;
             long interval=Stopwatch.Frequency/config.Fps;
             uint? previous=null;
@@ -46,7 +49,7 @@ internal sealed partial class NativeEngineModule
             while(!ct.IsCancellationRequested)
             {
                 if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus; native session stopped.");
-                int r=readTexture(source,out IntPtr texture,out int age);
+                stage=2;int r=readTexture(source,out IntPtr texture,out int age);
                 long now=Stopwatch.GetTimestamp();
                 if(r<0){stage=2;error=Error();throw new IOException("GPU frame capture failed.");}
                 if(r==1&&texture!=IntPtr.Zero&&age is >=0 and <=180)
@@ -56,8 +59,11 @@ internal sealed partial class NativeEngineModule
                     {
                         encoder=openEncoder(texture,w,h,config.Fps,config.Bitrate,out stage,out error);
                         if(encoder==IntPtr.Zero)throw new IOException("NVENC initialization failed.");
+                        NativeDiagnosticLog.Write("native.video.encoder.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
                     }
                     if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus.");
+                    // Keep capture fresh while audio warms up; do not encode or queue pre-roll.
+                    if(!audioReady.IsCompletedSuccessfully){lastFresh=Stopwatch.GetTimestamp();ct.WaitHandle.WaitOne(10);next=lastFresh;continue;}
                     long frameAt=now-age*Stopwatch.Frequency/1000;
                     if(origin==0)origin=frameAt;
                     var clock=new NativeMediaClock(origin,Stopwatch.Frequency);
@@ -79,10 +85,13 @@ internal sealed partial class NativeEngineModule
                         if(!started.Task.IsCompleted)
                         {
                             if(!packet.IsKeyframe||sps==null||pps==null)throw new IOException("Missing native IDR configuration.");
+                            // Queue the initial IDR before releasing audio and mux consumers.
+                            emit(packet);
                             started.TrySetResult(new(origin,id,sps,pps));
+                            NativeDiagnosticLog.Write("native.video.first",Stopwatch.GetElapsedTime(startup).TotalMilliseconds,timestamp,length);
                             state("Native zero-copy GPU capture · approved foreground app");
                         }
-                        emit(packet);previous=timestamp;frames++;bytes+=length;elapsed+=ms;max=Math.Max(max,ms);
+                        else emit(packet);previous=timestamp;frames++;bytes+=length;elapsed+=ms;max=Math.Max(max,ms);
                     }
                     lastFresh=Stopwatch.GetTimestamp();
                 }
@@ -117,14 +126,16 @@ internal sealed partial class NativeEngineModule
         }
     }
 
-    internal void RunLiveAac(Stream pcm,NativeVideoStart start,Action<FlvPacket> emit,CancellationToken ct)
+    internal void RunLiveAac(Stream pcm,Task<NativeVideoStart> videoStart,TaskCompletionSource<bool> audioReady,Action<FlvPacket> emit,CancellationToken ct)
     {
         var open=Export<AudioOpen>("ss32_aac_open");
         var push=Export<AacPush>("ss32_aac_push");
         var pull=Export<AacPull>("ss32_aac_pull");
         var closeAudio=Export<CloseCall>("ss32_aac_close");
-        IntPtr handle=open();if(handle==IntPtr.Zero)throw new IOException("Native AAC initialization failed.");
-        var clock=new NativeMediaClock(start.Origin,Stopwatch.Frequency);
+        long startup=Stopwatch.GetTimestamp();int stage=1;
+        IntPtr handle=open();if(handle==IntPtr.Zero){NativeDiagnosticLog.Write("native.audio.failure",stage,Error());throw new IOException("Native AAC initialization failed.");}
+        NativeDiagnosticLog.Write("native.audio.encoder.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+        NativeVideoStart? start=null;NativeMediaClock? clock=null;
         var input=new byte[3840];var block=new short[2048];var encoded=new byte[65536];
         int pending=0;long submitted=0,received=0,firstTick=0,lastReport=0;long? firstTimestamp=null;
         double filtered=0;int corrected=0,packets=0;
@@ -139,7 +150,8 @@ internal sealed partial class NativeEngineModule
                 long delta=timestamp-firstTimestamp.Value;
                 if(delta<0)throw new IOException("Native AAC timestamp moved backwards.");
                 long offset=(long)((Int128)delta*Stopwatch.Frequency/10_000_000);
-                uint ts=clock.VideoMilliseconds(firstTick+offset);
+                uint ts=clock!.VideoMilliseconds(firstTick+offset);
+                if(firstTimestamp==timestamp&&packets==0)NativeDiagnosticLog.Write("native.audio.first",Stopwatch.GetElapsedTime(startup).TotalMilliseconds,ts,length);
                 emit(NativeFlvMuxer.AacAccessUnit(encoded.AsSpan(0,length),ts));packets++;
             }
             throw new IOException("Native AAC output did not settle.");
@@ -148,16 +160,21 @@ internal sealed partial class NativeEngineModule
         {
             while(!ct.IsCancellationRequested)
             {
-                pcm.ReadExactly(input);
+                stage=2;pcm.ReadExactly(input);
                 ct.ThrowIfCancellationRequested();
                 long now=Stopwatch.GetTimestamp();
+                if(audioReady.TrySetResult(true))NativeDiagnosticLog.Write("native.audio.pcm.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                // Drain and discard warm-up PCM instead of buffering stale samples.
+                if(!videoStart.IsCompletedSuccessfully)continue;
+                if(start==null){start=videoStart.GetAwaiter().GetResult();clock=new NativeMediaClock(start.Origin,Stopwatch.Frequency);}
                 if(firstTick==0){firstTick=Math.Max(start.Origin,now-Stopwatch.Frequency/50);lastReport=now;}
+                stage=3;
                 received+=960;
                 // Bounded rate correction against the monotonic session clock. Smooth
                 // scheduling jitter; adjust at most two stereo samples per 20 ms block.
                 double expected=(now-firstTick)*(48000.0/Stopwatch.Frequency);
                 double error=expected-(submitted+pending+960);
-                if(Math.Abs(error)>4800)throw new IOException("Native audio clock discontinuity exceeds 100 ms.");
+                if(Math.Abs(error)>4800){NativeDiagnosticLog.Write("native.audio.discontinuity",error,received,submitted,pending);throw new IOException("Native audio clock discontinuity exceeds 100 ms.");}
                 filtered=filtered*0.98+error*0.02;
                 int adjustment=Math.Abs(filtered)<60?0:Math.Clamp((int)Math.Round(filtered/120),-2,2);
                 int samples=960+adjustment;corrected+=adjustment;
@@ -173,7 +190,7 @@ internal sealed partial class NativeEngineModule
                     }
                     if(++pending==1024)
                     {
-                        int result=push(handle,block,1024,submitted);
+                        stage=4;int result=push(handle,block,1024,submitted);
                         if(result==0){Pull();result=push(handle,block,1024,submitted);}
                         if(result!=1)throw new IOException("Native AAC input failed.");
                         submitted+=1024;pending=0;Pull();
@@ -186,6 +203,7 @@ internal sealed partial class NativeEngineModule
                 }
             }
         }
+        catch(Exception e) when(!ct.IsCancellationRequested){NativeDiagnosticLog.Write("native.audio.failure",stage,e.HResult);throw;}
         finally{closeAudio(handle);Array.Clear(input);Array.Clear(block);Array.Clear(encoded);}
     }
 }
@@ -198,7 +216,7 @@ internal static class NativeLivePipeline
     private static Task Worker(Action run)=>Task.Factory.StartNew(run,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
 
     internal static async Task RunAsync(CaptureConfig config,int feedPort,Func<bool> muted,Func<int> gameDb,Func<int> micDb,
-        Action<string> appState,Action<string> audioState,Action<string> status,CancellationToken ct)
+        Action<string> appState,Action<string> audioState,Action<string> status,Action mediaReady,CancellationToken ct)
     {
         var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
         var approval=AppWindowCapture.CreateApproval(config.ApprovedApps??throw new ArgumentException("Approved window required."));
@@ -206,39 +224,59 @@ internal static class NativeLivePipeline
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;
         var tasks=new List<Task>();
         var start=new TaskCompletionSource<NativeVideoStart>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var audioReady=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure=new NativeWorkerFailure();
+        long startup=Stopwatch.GetTimestamp();
+        void Report(int worker,Exception e)
+        {
+            if(!token.IsCancellationRequested&&failure.TryReport(worker,e))
+            {
+                NativeDiagnosticLog.Write("native.worker.failure",worker,e.HResult,e is OperationCanceledException?1:0,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                status($"Native worker {worker} failed (HRESULT 0x{e.HResult:X8}).");
+            }
+        }
+        async Task Observe(int worker,Func<Task> run)
+        {
+            try{await run();if(!token.IsCancellationRequested)throw new IOException("Native worker ended unexpectedly.");}
+            catch(Exception e){Report(worker,e);throw;}
+        }
         var queue=Channel.CreateBounded<FlvPacket>(new BoundedChannelOptions(64){SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
-        long pendingBytes=0;
+        long pendingBytes=0;int pendingPackets=0;
         void Emit(FlvPacket packet)
         {
             token.ThrowIfCancellationRequested();
-            if(Interlocked.Add(ref pendingBytes,packet.Raw.Length)>8*1024*1024||!queue.Writer.TryWrite(packet))
-            {Interlocked.Add(ref pendingBytes,-packet.Raw.Length);throw new IOException("Native encoded media queue overflow.");}
+            int count=Interlocked.Increment(ref pendingPackets);
+            long bytes=Interlocked.Add(ref pendingBytes,packet.Raw.Length);
+            if(bytes>8*1024*1024||!queue.Writer.TryWrite(packet))
+            {Interlocked.Decrement(ref pendingPackets);Interlocked.Add(ref pendingBytes,-packet.Raw.Length);NativeDiagnosticLog.Write("native.queue.failure",count,bytes);throw new IOException("Native encoded media queue overflow.");}
         }
         using var feed=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
         using var close=token.Register(feed.Dispose);
         try
         {
             await feed.ConnectAsync(IPAddress.Loopback,feedPort,token);
-            var video=Worker(()=>{using var module=new NativeEngineModule(install);module.RunApprovedVideo(config,approval,start,Emit,appState,token);});
+            var video=Observe(1,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunApprovedVideo(config,approval,start,audioReady.Task,Emit,appState,token);}));
             tasks.Add(video);
             async Task Audio()
             {
-                var begin=await start.Task.WaitAsync(token);
                 using var listener=new TcpListener(IPAddress.Loopback,0);listener.Start(1);
                 int port=((IPEndPoint)listener.LocalEndpoint).Port;
-                var mixer=GpuAudioPipeline.RunAsync(config,listener,null,()=>true,muted,gameDb,micDb,audioState,status,token);
+                var mixer=Observe(2,()=>Task.Run(()=>GpuAudioPipeline.RunAsync(config,listener,null,()=>true,muted,gameDb,micDb,audioState,status,token)));
                 using var peer=new TcpClient(AddressFamily.InterNetwork){NoDelay=true,ReceiveTimeout=2500};
                 using var dispose=token.Register(peer.Dispose);
                 try
                 {
                     await peer.ConnectAsync(IPAddress.Loopback,port,token);
-                    var aac=Worker(()=>{using var module=new NativeEngineModule(install);module.RunLiveAac(peer.GetStream(),begin,Emit,token);});
+                    var aac=Observe(3,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunLiveAac(peer.GetStream(),start.Task,audioReady,Emit,token);}));
                     try{await await Task.WhenAny(mixer,aac);}
+                    catch(Exception e){Report(3,e);throw;}
                     finally{stop.Cancel();peer.Dispose();try{await Task.WhenAll(mixer,aac);}catch{}}
                 }
+                catch(Exception e){Report(2,e);throw;}
                 finally{stop.Cancel();listener.Stop();try{await mixer;}catch{}}
             }
-            tasks.Add(Audio());
+            tasks.Add(Observe(2,Audio));
             async Task Mux()
             {
                 var begin=await start.Task.WaitAsync(token);
@@ -252,18 +290,35 @@ internal static class NativeLivePipeline
                 }
                 await Write(NativeFlvMuxer.Header());await Write(NativeFlvMuxer.AvcConfig(begin.Sps,begin.Pps).Raw);
                 await Write(NativeFlvMuxer.AacConfig().Raw);
+                bool hasAudio=false,hasVideo=false;
+                long lastReport=Stopwatch.GetTimestamp();
                 await foreach(var packet in queue.Reader.ReadAllAsync(token))
                 {
-                    Interlocked.Add(ref pendingBytes,-packet.Raw.Length);
-                    foreach(var item in interleave.Offer(packet))await Write(item.Raw);
+                    Interlocked.Decrement(ref pendingPackets);Interlocked.Add(ref pendingBytes,-packet.Raw.Length);
+                    IReadOnlyList<FlvPacket> outputPackets;
+                    try{outputPackets=interleave.Offer(packet);}
+                    catch{NativeDiagnosticLog.Write("native.mux.failure",packet.Type,packet.Timestamp,interleave.PendingPackets,interleave.PendingBytes);throw;}
+                    foreach(var item in outputPackets){await Write(item.Raw);hasAudio|=item.Type==8;hasVideo|=item.Type==9;}
+                    if(hasAudio&&hasVideo&&ready.TrySetResult(true))
+                    {
+                        NativeDiagnosticLog.Write("native.session.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                        mediaReady();status("Native video and audio ready; opening outputs.");
+                    }
+                    if(Stopwatch.GetElapsedTime(lastReport).TotalSeconds>=1){NativeDiagnosticLog.Write("native.queue.sample",Volatile.Read(ref pendingPackets),Interlocked.Read(ref pendingBytes),interleave.PendingPackets,interleave.PendingBytes,packet.Timestamp);lastReport=Stopwatch.GetTimestamp();}
                 }
             }
-            tasks.Add(Mux());
-            await await Task.WhenAny(tasks);
-            if(!ct.IsCancellationRequested)throw new IOException("Native media worker ended unexpectedly.");
+            tasks.Add(Observe(4,Mux));
+            async Task StartupWatchdog(){await ready.Task.WaitAsync(TimeSpan.FromSeconds(25),token);await Task.Delay(Timeout.InfiniteTimeSpan,token);}
+            tasks.Add(Observe(5,StartupWatchdog));
+            await Task.WhenAny(tasks.Append((Task)failure.Signal));
+            ct.ThrowIfCancellationRequested();
+            failure.ThrowIfReported();
+            throw new IOException("Native media worker ended unexpectedly.");
         }
+        catch(Exception e) when(!ct.IsCancellationRequested){Report(6,e);failure.ThrowIfReported();throw;}
         finally
         {
+            NativeDiagnosticLog.Write("native.session.stop",ct.IsCancellationRequested?1:0,failure.Worker,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
             stop.Cancel();feed.Dispose();queue.Writer.TryComplete();
             var all=Task.WhenAll(tasks);
             try{await all.WaitAsync(TimeSpan.FromSeconds(5));}catch{}
