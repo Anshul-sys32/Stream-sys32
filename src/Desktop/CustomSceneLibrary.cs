@@ -101,7 +101,7 @@ public partial class MainWindow
     private string? breakCustomId,endingCustomId,sceneCuePath;
     private int customActive=-1;
     private SceneTransitionCue? previewCue;
-    private bool customSceneSettingsReady,sceneLoadFailed;
+    private bool customSceneSettingsReady,sceneLoadFailed,sceneAssetIncomplete;
     private static string CustomScenesPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","custom-scenes.json");
     private sealed record SceneSettings(CustomScene[] Scenes,string? BreakId,string? EndingId,bool Enabled,string? CuePath,bool CueEnabled,int CueOutput,double Volume,bool BreakEnabled=false,bool EndingEnabled=false,string? BreakPath=null,string? EndingPath=null);
     private bool SceneEditIdle=>session==null&&Config.IsEnabled&&!captureProbeBusy&&!pairingBusy&&youtubeOperation==null;
@@ -142,13 +142,15 @@ public partial class MainWindow
             var scenes=customScenes.Select(s=>s with {Layouts=assets.Layouts(s.Layouts)}).ToArray();
             var cue=assets.Sound(sceneCuePath);var br=assets.Image(customBreakPath);var end=assets.Image(customEndingPath);
             File.WriteAllText(temp,JsonSerializer.Serialize(new SceneSettings(scenes,breakCustomId,endingCustomId,CustomScenesEnabled.IsChecked==true,cue,SceneCueEnabled.IsChecked==true,SceneCueOutput.SelectedIndex,SceneCueVolume.Value,EnableBreak.IsChecked==true,EnableEnding.IsChecked==true,br,end)));
-            File.Move(temp,CustomScenesPath,true);temp=null;
+            if(File.Exists(CustomScenesPath))File.Replace(temp,CustomScenesPath,CustomScenesPath+".bak",true);else File.Move(temp,CustomScenesPath);
+            temp=null;
             customScenes=scenes.ToList();sceneCuePath=cue;customBreakPath=br;customEndingPath=end;
-            if(assets.Incomplete)CustomSceneStatus.Text="Some media could not be copied to AppData. Original paths retained; reselect missing assets.";
+            sceneAssetIncomplete=assets.Incomplete;
+            if(sceneAssetIncomplete)CustomSceneStatus.Text="Some media could not be copied to AppData. Original paths retained; reselect missing assets.";
         }catch{CustomSceneStatus.Text="Settings could not be saved to disk.";}
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}
     }
-    private void RefreshCustomLibrary(){CustomSceneList.ItemsSource=customScenes.ToArray();CustomSceneStatus.Text=$"{customScenes.Count}/4 saved scenes.";RefreshSceneShortcutRows();}
+    private void RefreshCustomLibrary(){CustomSceneList.ItemsSource=customScenes.ToArray();CustomSceneStatus.Text=sceneLoadFailed?"Saved scene file is unreadable; original retained.":$"{customScenes.Count}/4 saved scenes."+(sceneAssetIncomplete?" Some media could not be copied to AppData; reselect missing assets.":"");RefreshSceneShortcutRows();}
     private void OpenCustomSceneLibrary(object sender,RoutedEventArgs e){if(!SceneEditIdle)return;RefreshCustomLibrary();NavigateCard(Config.Items.IndexOf(CustomSceneLibraryPage));}
     private string? AskSceneName(string initial)
     {
