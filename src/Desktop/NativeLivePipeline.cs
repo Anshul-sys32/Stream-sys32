@@ -37,7 +37,7 @@ internal sealed partial class NativeEngineModule
                 ct.WaitHandle.WaitOne(30);
             }
             ct.ThrowIfCancellationRequested();
-            if(selected is not {} id)throw new IOException("No approved foreground window.");
+            if(selected is not {} id){stage=12;throw new IOException("No approved foreground window.");}
             NativeDiagnosticLog.Write("native.video.window",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
             stage=1;source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
             if(source==IntPtr.Zero){stage=1;error=Error();throw new IOException("GPU capture initialization failed.");}
@@ -48,20 +48,20 @@ internal sealed partial class NativeEngineModule
             byte[]? sps=null,pps=null;
             while(!ct.IsCancellationRequested)
             {
-                if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus; native session stopped.");
+                if(AppWindowCapture.Foreground(approval)!=id){stage=10;throw new IOException("Approved window lost focus; native session stopped.");}
                 stage=2;int r=readTexture(source,out IntPtr texture,out int age);
                 long now=Stopwatch.GetTimestamp();
                 if(r<0){stage=2;error=Error();throw new IOException("GPU frame capture failed.");}
                 if(r==1&&texture!=IntPtr.Zero&&age is >=0 and <=180)
                 {
-                    if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus.");
+                    if(AppWindowCapture.Foreground(approval)!=id){stage=10;throw new IOException("Approved window lost focus.");}
                     if(encoder==IntPtr.Zero)
                     {
                         encoder=openEncoder(texture,w,h,config.Fps,config.Bitrate,out stage,out error);
                         if(encoder==IntPtr.Zero)throw new IOException("NVENC initialization failed.");
                         NativeDiagnosticLog.Write("native.video.encoder.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
                     }
-                    if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus.");
+                    if(AppWindowCapture.Foreground(approval)!=id){stage=10;throw new IOException("Approved window lost focus.");}
                     // Keep capture fresh while audio warms up; do not encode or queue pre-roll.
                     if(!audioReady.IsCompletedSuccessfully){lastFresh=Stopwatch.GetTimestamp();ct.WaitHandle.WaitOne(10);next=lastFresh;continue;}
                     long frameAt=now-age*Stopwatch.Frequency/1000;
@@ -74,7 +74,7 @@ internal sealed partial class NativeEngineModule
                         if(encode(encoder,encoded,encoded.Length,out int length,out stage,out error)!=1||length<=0||length>encoded.Length)
                             throw new IOException("Native video encode failed.");
                         double ms=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
-                        if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus; encoded media discarded.");
+                        if(AppWindowCapture.Foreground(approval)!=id){stage=10;throw new IOException("Approved window lost focus; encoded media discarded.");}
                         var units=NativeAnnexB.Parse(encoded.AsSpan(0,length));
                         foreach(var nal in units)
                         {
@@ -97,7 +97,7 @@ internal sealed partial class NativeEngineModule
                 }
                 else misses++;
                 now=Stopwatch.GetTimestamp();
-                if(Stopwatch.GetElapsedTime(lastFresh,now)>TimeSpan.FromSeconds(2))throw new IOException("Native video frames unavailable.");
+                if(Stopwatch.GetElapsedTime(lastFresh,now)>TimeSpan.FromSeconds(2)){stage=11;throw new IOException("Native video frames unavailable.");}
                 if(Stopwatch.GetElapsedTime(lastReport,now)>=TimeSpan.FromSeconds(5))
                 {
                     double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
@@ -110,10 +110,9 @@ internal sealed partial class NativeEngineModule
                 if(remaining>0)ct.WaitHandle.WaitOne(TimeSpan.FromSeconds((double)remaining/Stopwatch.Frequency));
             }
         }
-        catch(OperationCanceledException) when(ct.IsCancellationRequested){started.TrySetCanceled(ct);}
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception e)
         {
-            started.TrySetException(e);
             NativeDiagnosticLog.Write("video.live.failure",stage,error,e.HResult);
             throw;
         }
@@ -122,7 +121,6 @@ internal sealed partial class NativeEngineModule
             if(encoder!=IntPtr.Zero)closeEncoder(encoder);
             if(source!=IntPtr.Zero)close(source);
             Array.Clear(encoded);
-            started.TrySetCanceled(ct);
         }
     }
 
@@ -163,7 +161,11 @@ internal sealed partial class NativeEngineModule
                 stage=2;pcm.ReadExactly(input);
                 ct.ThrowIfCancellationRequested();
                 long now=Stopwatch.GetTimestamp();
-                if(audioReady.TrySetResult(true))NativeDiagnosticLog.Write("native.audio.pcm.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                if(audioReady.TrySetResult(true))
+                {
+                    pcm.ReadTimeout=2500; // normal runtime bound starts only after the first PCM block
+                    NativeDiagnosticLog.Write("native.audio.pcm.ready",Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                }
                 // Drain and discard warm-up PCM instead of buffering stale samples.
                 if(!videoStart.IsCompletedSuccessfully)continue;
                 if(start==null){start=videoStart.GetAwaiter().GetResult();clock=new NativeMediaClock(start.Origin,Stopwatch.Frequency);}
@@ -233,7 +235,8 @@ internal static class NativeLivePipeline
             if(!token.IsCancellationRequested&&failure.TryReport(worker,e))
             {
                 NativeDiagnosticLog.Write("native.worker.failure",worker,e.HResult,e is OperationCanceledException?1:0,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
-                status($"Native worker {worker} failed (HRESULT 0x{e.HResult:X8}).");
+                string label=worker switch{1=>"video capture/encode",2=>"GPU audio mixer",3=>"AAC encoder",4=>"FLV mux",5=>"startup timeout",_=>"session setup"};
+                status($"Native {label} failed (HRESULT 0x{e.HResult:X8}).");
             }
         }
         async Task Observe(int worker,Func<Task> run)
@@ -263,7 +266,7 @@ internal static class NativeLivePipeline
                 using var listener=new TcpListener(IPAddress.Loopback,0);listener.Start(1);
                 int port=((IPEndPoint)listener.LocalEndpoint).Port;
                 var mixer=Observe(2,()=>Task.Run(()=>GpuAudioPipeline.RunAsync(config,listener,null,()=>true,muted,gameDb,micDb,audioState,status,token)));
-                using var peer=new TcpClient(AddressFamily.InterNetwork){NoDelay=true,ReceiveTimeout=2500};
+                using var peer=new TcpClient(AddressFamily.InterNetwork){NoDelay=true,ReceiveTimeout=25000};
                 using var dispose=token.Register(peer.Dispose);
                 try
                 {
@@ -284,7 +287,7 @@ internal static class NativeLivePipeline
                 async Task Write(byte[] data)
                 {
                     token.ThrowIfCancellationRequested();
-                    if(AppWindowCapture.Foreground(approval)!=begin.Identity)throw new IOException("Approved window lost focus; native media output stopped.");
+                    if(AppWindowCapture.Foreground(approval)!=begin.Identity){NativeDiagnosticLog.Write("privacy.stop");throw new IOException("Approved window lost focus; native media output stopped.");}
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(3));
                     await output.WriteAsync(data,deadline.Token);
                 }
