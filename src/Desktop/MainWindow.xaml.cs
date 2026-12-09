@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
         Closing += async (_, e) => {
+            previewCue?.Dispose();previewCue=null;
             youtubeOperation?.Cancel();
             StopIngestHealth(); StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
             if(session==null) { youtube?.Dispose(); }

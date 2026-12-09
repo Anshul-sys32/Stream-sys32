@@ -88,8 +88,9 @@ public partial class MainWindow
     private string? breakCustomId,endingCustomId,sceneCuePath;
     private int customActive=-1;
     private SceneTransitionCue? previewCue;
+    private bool customSceneSettingsReady;
     private static string CustomScenesPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","custom-scenes.json");
-    private sealed record SceneSettings(CustomScene[] Scenes,string? BreakId,string? EndingId,bool Enabled,string? CuePath,bool CueEnabled,int CueOutput,double Volume);
+    private sealed record SceneSettings(CustomScene[] Scenes,string? BreakId,string? EndingId,bool Enabled,string? CuePath,bool CueEnabled,int CueOutput,double Volume,bool BreakEnabled=false,bool EndingEnabled=false);
     private bool SceneEditIdle=>session==null&&Config.IsEnabled&&!captureProbeBusy&&!pairingBusy&&youtubeOperation==null;
     private CustomScene? FindCustom(string? id)=>customScenes.FirstOrDefault(s=>s.Id==id);
     private void LoadCustomScenes()
@@ -104,20 +105,23 @@ public partial class MainWindow
             foreach(var s in saved.Scenes)CustomSceneLibrary.Validate(s);
             customScenes=saved.Scenes.ToList();breakCustomId=FindCustom(saved.BreakId)?.Id;endingCustomId=FindCustom(saved.EndingId)?.Id;
             CustomScenesEnabled.IsChecked=saved.Enabled;
-            if(FindCustom(breakCustomId) is {} b){BreakImageLabel.Text=b.Name;EnableBreak.IsChecked=true;}
-            if(FindCustom(endingCustomId) is {} e){EndingImageLabel.Text=e.Name;EnableEnding.IsChecked=true;}
+            if(FindCustom(breakCustomId) is {} b){BreakImageLabel.Text=b.Name;EnableBreak.IsChecked=saved.BreakEnabled;}
+            if(FindCustom(endingCustomId) is {} e){EndingImageLabel.Text=e.Name;EnableEnding.IsChecked=saved.EndingEnabled;}
             sceneCuePath=saved.CuePath;SceneCueLabel.Text=sceneCuePath==null?"No sound selected":Path.GetFileName(sceneCuePath);
             SceneCueEnabled.IsChecked=saved.CueEnabled&&sceneCuePath!=null;SceneCueOutput.SelectedIndex=Math.Clamp(saved.CueOutput,0,1);
             SceneCueVolume.Value=double.IsFinite(saved.Volume)?Math.Clamp(saved.Volume,0,100):50;
         }catch{CustomSceneStatus.Text="Saved custom scenes could not be loaded.";}
+        finally{customSceneSettingsReady=true;}
     }
+    private void SceneSettingsChanged(object sender,RoutedEventArgs e){if(customSceneSettingsReady&&session==null)SaveCustomScenes();}
+    private void SaveSceneSoundSettings(object sender,RoutedEventArgs e){if(SceneEditIdle)SaveCustomScenes();}
     private void SaveCustomScenes()
     {
         string? temp=null;
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(CustomScenesPath)!);
             temp=CustomScenesPath+"."+Guid.NewGuid().ToString("N")+".tmp";
-            File.WriteAllText(temp,JsonSerializer.Serialize(new SceneSettings(customScenes.ToArray(),breakCustomId,endingCustomId,CustomScenesEnabled.IsChecked==true,sceneCuePath,SceneCueEnabled.IsChecked==true,SceneCueOutput.SelectedIndex,SceneCueVolume.Value)));
+            File.WriteAllText(temp,JsonSerializer.Serialize(new SceneSettings(customScenes.ToArray(),breakCustomId,endingCustomId,CustomScenesEnabled.IsChecked==true,sceneCuePath,SceneCueEnabled.IsChecked==true,SceneCueOutput.SelectedIndex,SceneCueVolume.Value,EnableBreak.IsChecked==true,EnableEnding.IsChecked==true)));
             File.Move(temp,CustomScenesPath,true);temp=null;
         }catch{CustomSceneStatus.Text="Settings could not be saved to disk.";}
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}

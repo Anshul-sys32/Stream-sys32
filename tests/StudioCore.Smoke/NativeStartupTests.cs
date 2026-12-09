@@ -30,7 +30,26 @@ internal static class NativeStartupTests
         scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await custom)throw new Exception();
         var cover=scene.Request(true,true);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await cover||state.Mode!=2)throw new Exception();
         var uncover=scene.Request(true,false);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await uncover||state.Mode!=6)throw new Exception("Ending must restore custom scene.");
+        var pauseCustom=scene.Request(false,true);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await pauseCustom||state.Mode!=1)throw new Exception();
+        var resumeCustom=scene.Request(false,false);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await resumeCustom||state.Mode!=6)throw new Exception("Break must restore custom scene.");
         var reset=scene.RequestCustom(-1);state=scene.Snapshot;scene.Confirm(0,state.Generation);scene.Confirm(1,state.Generation);if(!await reset||state.Mode!=0)throw new Exception();
+        using(var wave=new MemoryStream())
+        {
+            const int frames=1000;
+            using(var w=new BinaryWriter(wave,System.Text.Encoding.ASCII,true))
+            {
+                w.Write("RIFF"u8);w.Write(36+frames*4);w.Write("WAVEfmt "u8);w.Write(16);
+                w.Write((short)1);w.Write((short)2);w.Write(48000);w.Write(192000);w.Write((short)4);w.Write((short)16);w.Write("data"u8);w.Write(frames*4);
+                for(int i=0;i<frames*2;i++)w.Write((short)20000);
+            }
+            var bytes=wave.ToArray();var cue=SceneCuePcm.Decode(bytes,50);
+            if(cue.Length!=frames*4||BitConverter.ToInt16(cue,0)!=0||BitConverter.ToInt16(cue,240*4)!=10000||BitConverter.ToInt16(cue,cue.Length-2)!=0)throw new Exception("WAV cue volume or anti-click ramp failed.");
+            var mixed=new byte[3840];
+            for(int i=0;i<mixed.Length;i+=2)System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(mixed.AsSpan(i,2),30000);
+            int cursor=SceneCuePcm.Mix(mixed,cue,0);if(cursor!=3840||BitConverter.ToInt16(mixed,240*4)!=31130)throw new Exception("Cue clipping or cursor failed.");
+            if(SceneCuePcm.Mix(mixed,cue,cursor)!=cue.Length)throw new Exception("Cue must end after its last sample.");
+            bytes[24]=0;try{SceneCuePcm.Decode(bytes,100);throw new Exception("Wrong sample rate accepted.");}catch(ArgumentException){}
+        }
         using(var flv=new MemoryStream())
         {
             flv.Write(NativeFlvMuxer.Header());flv.Write(NativeFlvMuxer.AvcConfig(new byte[]{0x67,0x42,0,0x1f},new byte[]{0x68,0xce}).Raw);

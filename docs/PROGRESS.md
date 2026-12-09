@@ -137,3 +137,5 @@ Private SYS32-Extensions catalog initialized; first data-only video enhancement 
 
 ## Custom scenes and scene cue
 Reused the layout editor in image-only static scene mode with persistent named compositions, independent horizontal/vertical canvases and bounded four-scene library. Native live selection reuses existing break-layer GPU slot and forces IDR on scene change; ending restores previous custom scene. FFmpeg can assign a custom scene to existing break/ending slots (landscape composition fitted to output). Added validated short PCM WAV cue, local notification on both engines or outgoing native mixer insertion after capture privacy checks. No new native DLL required. Hardware and UI validation pending.
+
+Follow-up: break and ending both restore the previous custom scene; persist custom settings and cue controls. Added CPU-only tests for the short WAV parser, gain/ramp, saturating mix, exact cursor, and rejected invalid sample rate. Native transition sound is a bounded CPU mix after GPU audio (not an extra GPU dispatch).

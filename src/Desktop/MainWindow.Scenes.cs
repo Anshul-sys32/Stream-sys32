@@ -207,7 +207,7 @@ public partial class MainWindow
         {
             bool requested=camera?!cameraActive:!breakActive;
             bool ok=camera?await active.SetCameraAsync(requested):await active.SetBreakAsync(requested);
-            if(ok&&session==active){if(camera)cameraActive=requested;else{breakActive=requested;customActive=-1;}}
+            if(ok&&session==active){if(camera)cameraActive=requested;else breakActive=requested;}
         }
         finally {sceneBusy=false;RenderSceneControls();}
     }

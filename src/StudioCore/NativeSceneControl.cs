@@ -20,8 +20,8 @@ public sealed class NativeSceneControl
     {
         lock(gate)
         {
-            if(ending?endingOn==enabled:breakOn==enabled&&customMode==0)return pending?.Task??Task.FromResult(true);
-            if(ending)endingOn=enabled;else{breakOn=enabled;customMode=0;}
+            if(ending?endingOn==enabled:breakOn==enabled)return pending?.Task??Task.FromResult(true);
+            if(ending)endingOn=enabled;else breakOn=enabled;
             generation=checked(generation+1);pending?.TrySetResult(false);
             pending=new(TaskCreationOptions.RunContinuationsAsynchronously);return pending.Task;
         }
