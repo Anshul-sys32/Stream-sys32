@@ -1,0 +1,43 @@
+# Local native relay validation
+
+This harness runs on your Windows PC in an unlocked interactive session. It uses built-in Windows UI Automation and ADB; it does not require an external AI agent or FlaUI package. It never performs pairing or manipulates account credentials.
+
+## Preparation
+
+1. Install matching Windows and Android v0.4.42 builds and the authorized native extension v0.1.4. Enable the full native pipeline and persistent native diagnostics in Settings → Experimental.
+2. Authorize USB debugging with exactly one Android device. Launch Stream-sys32, start its relay and pair the desktop using the normal trusted UI. Confirm distinct adapters, approve a test application with non-sensitive synthetic content, select 1080p60 / 4500 kbps, and leave camera off.
+3. Navigate to Go Live, enable **Phone relay stress test (no publishing)**, and verify the summary begins LOCAL STRESS TEST. Do not use a public broadcast. Keep the approved capture application running. Do not operate the studio concurrently with the harness.
+4. From the repository root in PowerShell, run:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\Test-LocalRelay.ps1
+powershell.exe -NoProfile -File .\tools\Test-LocalRelay.ps1 -Run -Seconds 60
+```
+
+Optional `-LaunchAndroid` opens only the known app activity, not relay configuration. Optional `-ReportPath` writes the aggregate JSON to a chosen location. The default is a timestamped file under `%LOCALAPPDATA%\Stream-sys32\diagnostics`. The harness requires the exact visible stress checkbox, local-only summary and start button name; it never selects a destination or clicks normal Start streaming. It attempts Stop stress test in cleanup and does not kill processes or clear application data. If cleanup cannot confirm a stop, stop manually immediately. UI Automation access or app changes can block a test; failure to read a control is not permission to bypass the guard.
+
+## Results
+
+- `preflight`: no stream started; check stressReady, Android version and relayServiceListed.
+- `pass`: desktop observed native readiness, first audio/video, timing samples and clean shutdown for the requested window; **not** a guarantee of media quality, phone receipt, target FPS or performance.
+- `fail`: recorded native failure or unexpected publishing event.
+- `inconclusive`: missing readiness, incomplete logs, blocked UI or shutdown not confirmed. Check the app before retrying.
+
+Reports contain numeric aggregate diagnostics only (no raw logcat, UI dump, screenshots, pairing material or account data). Report exit code is nonzero for a non-passing requested run. The user must keep the Windows desktop unlocked; device pairing and initial settings are manual. Android ADB service presence is a preflight hint, not proof of a working relay. A protected foreground capture may need user focus after the Start action.
+
+## Acceptance sequence
+
+| Phase | Evidence |
+|---|---|
+| 60 s baseline | Desktop JSON report, Android local encoded relay end counters |
+| Privacy | Alt+Tab to an unapproved window, return; confirm slate and fresh-frame resume |
+| Controls | Test mute/PTT, preview, break and ending screens, manual bitrate |
+| Dual-format | Two local feeds, confirm both group indices and phone receipt |
+| Endurance | Repeat with `-Seconds 1800`; compare FPS, CPU, GPU, thermal and shutdown |
+| Recording | Separate local recording test, inspect audio/video; not automated by this harness |
+
+Use a manual test application with no private information. Keep raw phone event logs local until reviewed and share only redacted diagnostics. Test results should be associated with the exact installed app and extension versions. No physical test is claimed by merely committing the harness.
+
+## Implementation status
+
+Initial local runner; UI automation start/stop and ADB preflight still require real Windows/Android validation. This does not automate pairing, all scene controls, focus switches, audio verification or internet broadcasts.
