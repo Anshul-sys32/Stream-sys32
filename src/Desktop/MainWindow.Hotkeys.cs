@@ -311,7 +311,7 @@ public partial class MainWindow
         int newId=0;
         if(binding!=null)
         {
-            if(nextLiveShortcutId>0xbfff){ShortcutStatus.Text="Live shortcut ID limit reached. Keep the existing binding until the next session.";return false;}
+            if(nextLiveShortcutId>0xbfff){ShortcutStatus.Text="Live shortcut ID limit reached. Keep the existing binding until the app is restarted.";return false;}
             newId=nextLiveShortcutId++;
             if(!InstallSessionShortcut(newId,binding,action.Run))
             {
