@@ -36,9 +36,9 @@ public partial class MainWindow
         if(!SceneEditIdle)return;
         var picker=new OpenFileDialog{Title="Select extension live data JSON",Filter="JSON (*.json)|*.json"};
         if(picker.ShowDialog(this)!=true)return;
-        liveDataPath=picker.FileName;LiveDataLabel.Text=Path.GetFileName(liveDataPath);EnableLiveData.IsChecked=true;
+        liveDataPath=picker.FileName;LiveDataLabel.Text=Path.GetFileName(liveDataPath);EnableLiveData.IsChecked=true;QueuePreferenceSave();
     }
-    private void ClearLiveDataFile(object sender,RoutedEventArgs e){if(!SceneEditIdle)return;liveDataPath=null;LiveDataLabel.Text="No data source selected";EnableLiveData.IsChecked=false;}
+    private void ClearLiveDataFile(object sender,RoutedEventArgs e){if(!SceneEditIdle)return;liveDataPath=null;LiveDataLabel.Text="No data source selected";EnableLiveData.IsChecked=false;QueuePreferenceSave();}
     private void EditLiveData(object sender,RoutedEventArgs e)
     {
         var active=session;var data=active?.LiveValues;

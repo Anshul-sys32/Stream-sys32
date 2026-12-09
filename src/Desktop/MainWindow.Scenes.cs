@@ -17,14 +17,14 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog {Title="Choose break screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        breakCustomId=null;SaveCustomScenes();customBreakPath=picker.FileName;
+        breakCustomId=null;customBreakPath=picker.FileName;
         BreakImageLabel.Text=Path.GetFileName(customBreakPath);
-        EnableBreak.IsChecked=true;
+        EnableBreak.IsChecked=true;SaveCustomScenes();
     }
     private void ResetBreakImage(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        breakCustomId=null;SaveCustomScenes();customBreakPath=null;BreakImageLabel.Text="Built-in break screen";
+        breakCustomId=null;customBreakPath=null;BreakImageLabel.Text="Built-in break screen";SaveCustomScenes();
     }
     private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?(FindCustom(breakCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customBreakPath,false)):null;
     private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?(FindCustom(endingCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customEndingPath,true)):null;
@@ -65,10 +65,10 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog{Title="Choose ending screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        endingCustomId=null;SaveCustomScenes();customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;
+        endingCustomId=null;customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;SaveCustomScenes();
     }
     private void ResetEndingImage(object sender,RoutedEventArgs e)
-    {if(session!=null)return;endingCustomId=null;SaveCustomScenes();customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
+    {if(session!=null)return;endingCustomId=null;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";SaveCustomScenes();}
     private async void ToggleEndingScene(object sender,RoutedEventArgs e)=>await SwitchEndingSceneAsync();
     private async Task SwitchEndingSceneAsync()
     {

@@ -72,6 +72,7 @@ public partial class MainWindow : Window
         Config.IsEnabledChanged += (_,_) => RefreshWorkflow();
         WorkflowMonitor.SelectionChanged += (_,e) => {if(ReferenceEquals(e.OriginalSource,WorkflowMonitor)){if(!ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage))RestoreLiveSettingsDetail();RefreshWorkflow();}};
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
+        InitPreferences();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
@@ -493,8 +494,8 @@ public partial class MainWindow : Window
         summary.Click += (_,_) => NavigateCard(Config.Items.IndexOf(detailPage));
         vaultButton.Click += (_,_) => NavigateCard(Config.Items.IndexOf(keyPage));
         var row = new DestinationRow { Panel=panel, Label=label, Server=url, Key=key, Format=format, Rate=rate, RemoteIp=ip, RemoteIpPanel=ipPanel, Enabled=enabled, DetailPage=detailPage, KeyPage=keyPage, Manage=summary, Remove=remove };
-        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); RefreshDestinationEmpty(); };
-        rows.Add(row); RefreshDestinationEmpty();
+        remove.Click += (_, _) => { rows.Remove(row); Destinations.Children.Remove(card); key.Clear(); detailPage.Content=null; keyPage.Content=null; Config.Items.Remove(detailPage); Config.Items.Remove(keyPage); RefreshPlatformAccounts(); RefreshDestinationEmpty(); QueuePreferenceSave(); };
+        rows.Add(row); WireDestinationPreferences(row); RefreshDestinationEmpty();
         Destinations.Children.Add(card);
         ipPanel.Visibility = NetworkMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -535,6 +536,7 @@ public partial class MainWindow : Window
             {
                 AddRow(output.Label,output.Server); var row=rows[^1]; row.Format.SelectedIndex=output.Vertical?1:0; row.Rate.Text=output.BitrateOverride?.ToString()??""; row.Enabled.IsChecked=output.Enabled;
             }
+            QueuePreferenceSave();
             Log("Profile imported. Enter stream keys before starting.");
         }
         catch { MessageBox.Show(this,"Invalid, oversized or unsupported profile.","Import profile",MessageBoxButton.OK,MessageBoxImage.Warning); }
@@ -667,6 +669,7 @@ public partial class MainWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
+        SavePreferences();
         captureStopRequested=false;
         RemoteCameraEffects? pendingPhoneEffects=null;
         PreparedLayouts? preparedLayouts=null;
@@ -773,6 +776,7 @@ public partial class MainWindow : Window
             if(approvedApps!=null&&approvedApps.Count==0)throw new ArgumentException("Select at least one application in Display & apps.");
             bool appAudio=approvedApps!=null&&UseSelectedAppAudio;
             if(appAudio&&!SelectedAppAudio.Supported)throw new ArgumentException("Selected-app audio requires Windows build 20348 or newer. Disable app audio in Audio & camera to stream silently.");
+            if(approvedApps==null&&CaptureDisplay.SelectedItem==null)throw new ArgumentException("Select a display explicitly; the saved display may be unavailable.");
             var display=approvedApps==null?CaptureDisplay.SelectedItem as DisplayCapture:null;
             if(display!=null&&!DisplayCapture.Enumerate().Contains(display))throw new ArgumentException("The display layout changed. Refresh capture displays and choose a monitor again.");
             var consent=approvedApps!=null?$"Only the {approvedApps.Count} approved sources will be captured in the foreground. Executable approvals include new windows from that exact executable during this session. Other windows are replaced by a privacy screen. Audio and optional camera remain as configured. Some games may not support this capture mode.":display==null?"Your entire desktop, including all displays and visible private windows, will be captured.":"Your selected display ("+display+") will be captured. Close sensitive windows before streaming.";
