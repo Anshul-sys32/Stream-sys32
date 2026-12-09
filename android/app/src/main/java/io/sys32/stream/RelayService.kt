@@ -32,6 +32,8 @@ class RelayService : Service() {
         private val discardActive = AtomicInteger()
         fun snapshot() = "${if(discardActive.get()>0) "Ready • local stress test (discarding, no publishing)" else state}\nActive connections: ${count.get()}\n${if(discardActive.get()>0 || discarded.get()>0) "Discarded: ${discarded.get() / 1048576} MiB • Uploaded: ${uploaded.get() / 1048576} MiB" else "Uploaded: ${uploaded.get() / 1048576} MiB"}\nAuthenticated relay connections: ${authenticated.get()} · last TLS: ${lastAuthenticatedProtocol.ifBlank { "none" }}\nFailed/abandoned handshakes: ${handshakeFailures.get()}\n$tlsDiagnostic\n$aiStatus"
         fun pairing() = pair
+        fun updateBlocked() = relayInUse
+        @Volatile private var relayInUse = false
     }
     private val cm by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val workers = Executors.newCachedThreadPool()
@@ -97,7 +99,7 @@ class RelayService : Service() {
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Stream-sys32 ${choice.label} relay").setContentText("Publishing uses only the selected validated uplink")
             .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build())
-        PhoneEventLog.add("Relay starting"); running = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); discarded.set(0); state = "Starting relay"; stopReason = null
+        PhoneEventLog.add("Relay starting"); running = true; relayInUse = true; pair = ""; tlsDiagnostic = ""; authenticated.set(0); handshakeFailures.set(0); lastAuthenticatedProtocol = ""; aiStatus = "Camera AI: idle"; uploaded.set(0); discarded.set(0); state = "Starting relay"; stopReason = null
         try {
             wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StreamSys32:Relay").apply {
                 setReferenceCounted(false); acquire()
@@ -482,6 +484,7 @@ class RelayService : Service() {
         wake?.let { if (it.isHeld) it.release() }
         aiStatus = "Camera AI: idle"
         state = stopReason ?: "Stopped"
+        relayInUse = false
         super.onDestroy()
     }
 }
