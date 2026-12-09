@@ -56,6 +56,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Parse local relay test harness
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './tools/Test-LocalRelay.ps1').Path,[ref]$tokens,[ref]$parseErrors)
+          if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
       - name: Build native GPU window capture
         shell: pwsh
         run: ./tools/Build-WindowCapture.ps1

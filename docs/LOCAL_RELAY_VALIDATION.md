@@ -19,11 +19,11 @@ Optional `-LaunchAndroid` opens only the known app activity, not relay configura
 ## Results
 
 - `preflight`: no stream started; check stressReady, Android version and relayServiceListed.
-- `pass`: desktop observed native readiness, first audio/video, timing samples and clean shutdown for the requested window; **not** a guarantee of media quality, phone receipt, target FPS or performance.
+- `pass`: desktop observed native readiness, first audio/video, positive timing samples and clean shutdown for the requested window, with matching phone discard counters; **not** a guarantee of decoded media quality, target FPS or performance.
 - `fail`: recorded native failure or unexpected publishing event.
 - `inconclusive`: missing readiness, incomplete logs, blocked UI or shutdown not confirmed. Check the app before retrying.
 
-Reports contain numeric aggregate diagnostics only (no raw logcat, UI dump, screenshots, pairing material or account data). Report exit code is nonzero for a non-passing requested run. The user must keep the Windows desktop unlocked; device pairing and initial settings are manual. Android ADB service presence is a preflight hint, not proof of a working relay. A protected foreground capture may need user focus after the Start action.
+Reports contain fixed event identifiers, numeric diagnostics and a bounded event timeline (no raw logcat, UI dump, screenshots, pairing material or account data). Report exit code is nonzero for a non-passing requested run. The user must keep the Windows desktop unlocked; device pairing and initial settings are manual. Android ADB service presence is a preflight hint, not proof of a working relay. A protected foreground capture may need user focus after the Start action.
 
 ## Acceptance sequence
 
