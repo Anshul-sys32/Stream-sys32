@@ -49,7 +49,7 @@ internal static class WindowsUpdater
         using var parent=Process.GetCurrentProcess();
         var plan=new Plan(install,parent.Id,parent.StartTime.ToUniversalTime().Ticks,version,token,hash);
         File.WriteAllText(Path.Combine(work,"plan.json"),JsonSerializer.Serialize(plan));
-        Start(Path.Combine(stage,"Desktop.exe"),stage,"--apply-update",token);
+        Start(Path.Combine(stage,"Desktop.exe"),stage,"--apply-update",token).Dispose();
     }
     private static Process Start(string exe,string directory,params string[] args)
     {
