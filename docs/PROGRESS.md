@@ -128,3 +128,6 @@ Cross-device evidence added: Android discard begin/end numeric logcat events, de
 
 ## Physical local-relay test follow-up
 Phone received 2542 AVC frames, 2109 AAC frames, 27 IDRs, 11908450 bytes in 49158 ms; ended EOF. Desktop native audio clock measured +11591.7072 samples before worker 3 failed. Bounded native-only recovery fills positive transient gaps up to 750 ms with silence, discards the delayed block, and drops ahead-of-clock blocks. Longer discontinuities still stop the session; no timestamp regression or FFmpeg fallback. GPU mixer processing over 60 ms is muted and logged. Capture slate diagnostics now distinguish stale approved source from lost approval without weakening 180 ms freshness. Regression tests cover the observed sample error. Physical retest required.
+
+## v0.4.46 live trial
+Remove only the local-relay restriction on optional native v0.2.0 NVENC completion events. Keep experimental opt-in, explicit start consent, destination validation, privacy/freshness checks, bounded audio recovery, and no automatic fallback. The Android raw encoder and automated discard harness retain their local-only guards. No private engine rebuild is needed. User reports smooth local tests; real platform interoperability is not yet verified.
