@@ -27,6 +27,8 @@ internal object AndroidUpdateState {
     private const val CHANNEL = "app_updates"
     private const val NOTICE = 9241
     private var foreground: WeakReference<MainActivity>? = null
+    private var waitingConfirmation: Intent? = null
+    val workerActive = AtomicBoolean(false)
     fun attach(activity: MainActivity) { foreground = WeakReference(activity) }
     fun detach(activity: MainActivity) { if (foreground?.get() === activity) foreground = null }
     fun prefs(context: Context) = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
@@ -55,9 +57,11 @@ internal object AndroidUpdateState {
         if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
             if (runCatching { activity.startActivity(intent) }.isSuccess) return
         }
+        waitingConfirmation = intent
         notify(context, "Confirm Stream-sys32 update", "Tap to open Android's package installer.", intent)
     }
     fun failed(context: Context, message: String) {
+        waitingConfirmation = null
         prefs(context).edit().remove("session").remove("installRequested").putString("result", message).commit()
         val activity = foreground?.get()
         if (activity != null && !activity.isFinishing && !activity.isDestroyed) Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
@@ -72,10 +76,17 @@ internal object AndroidUpdateState {
         p.edit().clear().putString("result", "Updated to v$current.").commit()
         // Android 10+ restricts foreground launches from package-replaced broadcasts.
         notify(context, "Stream-sys32 updated", "Version $current is ready. Tap to open.")
-        if (Build.VERSION.SDK_INT < 29) runCatching {
+        // Best-effort relaunch after an explicitly requested install; the OS may refuse it.
+        runCatching {
             context.startActivity(Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
+    }
+    fun resumeConfirmation(activity: MainActivity): Boolean {
+        val intent = waitingConfirmation ?: return false
+        if (!runCatching { activity.startActivity(intent) }.isSuccess) return false
+        waitingConfirmation = null
+        return true
     }
     fun reconcile(context: Context) {
         installed(context)
@@ -114,12 +125,12 @@ internal class AndroidUpdater(private val activity: MainActivity, private val re
     private val prefs get() = AndroidUpdateState.prefs(context)
     private val apk get() = AndroidUpdateState.apk(context)
     private fun alive() = !activity.isFinishing && !activity.isDestroyed
-    fun blocksRelay() = working || AndroidUpdateState.pending(context)
+    fun blocksRelay() = AndroidUpdateState.workerActive.get() || AndroidUpdateState.pending(context)
     fun destroy() { cancel?.set(true) }
     private fun toast(text: String) { if (alive()) Toast.makeText(activity, text, Toast.LENGTH_LONG).show() }
     private fun idle() = !relayBusy() && !AndroidUpdateState.pending(context)
-    private fun <T> run(title: String, operation: (() -> Boolean, (String, Int?) -> Unit) -> T, complete: (Result<T>) -> Unit) {
-        if (working) return
+    private fun <T> run(title: String, operation: (() -> Boolean, (String, Int?) -> Unit) -> T, abandoned: (T) -> Unit = {}, complete: (Result<T>) -> Unit) {
+        if (working || !AndroidUpdateState.workerActive.compareAndSet(false,true)) return
         working = true
         val cancelled = AtomicBoolean(false)
         cancel = cancelled
@@ -146,8 +157,8 @@ internal class AndroidUpdater(private val activity: MainActivity, private val re
                 }
             } }
             activity.runOnUiThread {
-                working = false; cancel = null
-                if (!alive()) return@runOnUiThread
+                working = false; cancel = null; AndroidUpdateState.workerActive.set(false)
+                if (!alive()) { result.onSuccess(abandoned); return@runOnUiThread }
                 dialog.dismiss()
                 if (cancelled.get() && result.isFailure) toast("Update cancelled.")
                 else complete(result)
@@ -157,7 +168,20 @@ internal class AndroidUpdater(private val activity: MainActivity, private val re
     fun check() {
         if (working) return
         AndroidUpdateState.reconcile(context)
-        if (!idle()) { toast("Stop the relay or finish the existing installation before updating."); return }
+        if (AndroidUpdateState.pending(context)) {
+            AlertDialog.Builder(activity).setTitle("Installation pending")
+                .setMessage("Finish the Android package installer, or cancel the pending installation to retry.")
+                .setNegativeButton("Close",null).setNeutralButton("Cancel installation") { _, _ ->
+                    val id = prefs.getInt("session",-1)
+                    if (runCatching { context.packageManager.packageInstaller.abandonSession(id) }.isSuccess)
+                        AndroidUpdateState.failed(context,"Installation cancelled. Check for updates to retry.")
+                    else toast("Android is processing the install. Finish it in the system installer.")
+                }.setPositiveButton("Continue") { _, _ ->
+                    if (!AndroidUpdateState.resumeConfirmation(activity)) toast("Use Android’s installer or the update notification.")
+                }.show()
+            return
+        }
+        if (!idle() || AndroidUpdateState.workerActive.get()) { toast("Stop the relay or finish the existing update before updating."); return }
         val current = ReleaseVersion.parse(BuildConfig.VERSION_NAME) ?: return
         AndroidUpdateState.ready(context)?.let { showReady(it); return }
         run("Checking for updates…", { cancelled, _ -> UpdateIntegrity.find(current, cancelled) }) { result ->
@@ -261,7 +285,7 @@ internal class AndroidUpdater(private val activity: MainActivity, private val re
                 check(!cancelled())
                 id
             } catch (e: Exception) { runCatching { installer.abandonSession(id) }; throw e }
-        }) { result ->
+        }, abandoned = { id -> runCatching { context.packageManager.packageInstaller.abandonSession(id) } }) { result ->
             val id = result.getOrNull()
             if (id == null) { toast("Could not prepare Android installer. Retry."); return@run }
             val installer = context.packageManager.packageInstaller
