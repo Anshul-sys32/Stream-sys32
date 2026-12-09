@@ -7,7 +7,7 @@ This harness runs on your Windows PC in an unlocked interactive session. It uses
 1. Install matching Windows and Android v0.4.42 builds and the authorized native extension v0.1.4. Enable the full native pipeline and persistent native diagnostics in Settings → Experimental.
 2. Authorize USB debugging with exactly one Android device. Launch Stream-sys32, start its relay and pair the desktop using the normal trusted UI. Confirm distinct adapters, approve a test application with non-sensitive synthetic content, select 1080p60 / 4500 kbps, and leave camera off.
 3. Navigate to Go Live, enable **Phone relay stress test (no publishing)**, and verify the summary begins LOCAL STRESS TEST. Do not use a public broadcast. Keep the approved capture application running. Do not operate the studio concurrently with the harness.
-4. From the repository root in PowerShell, run:
+4. From the repository root in PowerShell, run. After starting, manually accept the native local-test confirmation and focus the approved test application within its startup window. The harness never approves generic dialogs:
 
 ```powershell
 powershell.exe -NoProfile -File .\tools\Test-LocalRelay.ps1

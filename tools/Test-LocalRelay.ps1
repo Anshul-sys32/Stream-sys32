@@ -15,7 +15,7 @@ $folder=Join-Path $env:LOCALAPPDATA 'Stream-sys32\diagnostics'
 if (-not $ReportPath) { $ReportPath=Join-Path $folder ('relay-test-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'.json') }
 $report=[ordered]@{schema=1; mode='preflight'; startedUtc=[DateTime]::UtcNow.ToString('o'); requestedSeconds=$Seconds; status='inconclusive'; reason=''; desktop=$null; androidBefore=$null; androidAfter=$null; events=@{}; metrics=@{}}
 function Find-Window {
-    $apps=@(Get-Process -Name Desktop -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'Stream-sys32 '+[char]0xB7+' Studio'})
+    $apps=@(Get-Process -Name Desktop -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq ('Stream-sys32 '+[char]0xB7+' Studio')})
     if ($apps.Count -ne 1) { throw 'Expected exactly one Stream-sys32 desktop main window.' }
     return $AE::FromHandle($apps[0].MainWindowHandle)
 }
@@ -117,6 +117,7 @@ try {
         $start=Start-Guard
         $since=[DateTimeOffset]::UtcNow
         $attempted=$true
+        Write-Host 'Review and accept the native local-test confirmation manually, then focus the approved test app. The script will not approve generic dialogs.'
         $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         $readyAt=$null
         $deadline=[DateTimeOffset]::UtcNow.AddSeconds(45)

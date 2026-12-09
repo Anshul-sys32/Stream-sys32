@@ -12,7 +12,7 @@ internal sealed class NativeFramePacer:IDisposable
     private sealed class TimerHandle:WaitHandle
     {internal TimerHandle(IntPtr handle){SafeWaitHandle=new SafeWaitHandle(handle,true);}}
     private readonly TimerHandle? timer;
-    private long next;
+    private readonly StreamSys32.Studio.NativeFrameSchedule schedule=new(Stopwatch.Frequency);
     internal NativeFramePacer()
     {
         try{var handle=CreateWaitableTimerExW(IntPtr.Zero,null,2,0x00100002);if(handle!=IntPtr.Zero)timer=new(handle);}catch{}
@@ -20,19 +20,18 @@ internal sealed class NativeFramePacer:IDisposable
     internal bool HighResolution=>timer!=null;
     internal int Wait(int fps,CancellationToken token)
     {
-        long interval=Stopwatch.Frequency/fps,now=Stopwatch.GetTimestamp();
-        if(next==0)next=now;
-        int skipped=0;
-        if(now-next>=interval){skipped=(int)Math.Min(10000,(now-next)/interval);next=now;}
-        long remaining=next-now;next+=interval;
-        if(remaining>0)
+        token.ThrowIfCancellationRequested();
+        var plan=schedule.Plan(Stopwatch.GetTimestamp(),fps);
+        while(true)
         {
+            long remaining=plan.Due-Stopwatch.GetTimestamp();if(remaining<=0)break;
             long due=-Math.Max(1,(long)((Int128)remaining*10_000_000/Stopwatch.Frequency));
             if(timer!=null&&SetWaitableTimer(timer.SafeWaitHandle.DangerousGetHandle(),ref due,0,IntPtr.Zero,IntPtr.Zero,false))
                 WaitHandle.WaitAny(new WaitHandle[]{timer,token.WaitHandle});
-            else token.WaitHandle.WaitOne(TimeSpan.FromSeconds((double)remaining/Stopwatch.Frequency));
+            else token.WaitHandle.WaitOne(Math.Max(1,(int)Math.Ceiling(remaining*1000.0/Stopwatch.Frequency)));
+            token.ThrowIfCancellationRequested();
         }
-        token.ThrowIfCancellationRequested();return skipped;
+        token.ThrowIfCancellationRequested();schedule.Started(Stopwatch.GetTimestamp());return plan.Skipped;
     }
     public void Dispose()=>timer?.Dispose();
 }

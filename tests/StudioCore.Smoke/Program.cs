@@ -5,6 +5,26 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+var nativeScheduleTest=new NativeFrameSchedule(60000);
+Check(nativeScheduleTest.Plan(0,60)==(0L,0),"Native initial frame is immediately due.");
+nativeScheduleTest.Started(0);
+Check(nativeScheduleTest.Plan(700,60)==(1000L,0),"Native start spacing.");
+nativeScheduleTest.Started(1300);
+Check(nativeScheduleTest.Plan(1400,60)==(2300L,0),"No catch-up burst after delayed wake.");
+Check(nativeScheduleTest.Plan(5600,60)==(5600L,3),"Native missed slot count.");
+nativeScheduleTest.Started(5600);
+Check(nativeScheduleTest.Plan(5700,30)==(7600L,0),"Cadence changes respect the last start.");
+var nativeAutoTest=new NativeAdaptiveRate(4500);
+var nativeSlow=new RelayMetrics("publishing",1000000,150,1500,0,2800,0);
+var nativeHealthy=new RelayMetrics("publishing",100,1,100,0,4500,0);
+for(int n=0;n<30;n++)Check(nativeAutoTest.Observe(n*1000L,4500,false,new[]{nativeSlow})==null,"Native adaptive cooldown.");
+Check(nativeAutoTest.Observe(30000,4500,false,new[]{nativeSlow}) is int reduced&&reduced<4500,"Native shared congestion reduction.");
+Check(nativeAutoTest.Observe(31000,4500,true,new[]{nativeSlow})==null,"No overlap with pending rate request.");
+for(int n=32;n<121;n++)Check(nativeAutoTest.Observe(n*1000L,2000,false,new[]{nativeHealthy})==null,"Native slow recovery.");
+Check(nativeAutoTest.Observe(121000,2000,false,new[]{nativeHealthy}) is int restored&&restored>2000&&restored<=4500,"Native bounded recovery.");
+var nativeIsolation=new NativeAdaptiveRate(4500);
+for(int n=0;n<60;n++)Check(nativeIsolation.Observe(n*1000L,4500,false,new[]{nativeSlow,nativeHealthy})==null,"Do not reduce for isolated congestion.");
+
 await NativeRtmpTests.Run();
 await NativeStartupTests.Run();
 Check(RelayMetrics.TryParse("M 0 discarding 0 0 0 0 4500 0 -1",1,out var testIndex,out var testReport)&&testIndex==0&&testReport?.State=="discarding"&&testReport.UploadKbps==4500,"Local discard telemetry is distinct from publishing.");

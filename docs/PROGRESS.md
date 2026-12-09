@@ -114,3 +114,7 @@ Official Windows releases embed only the installed desktop OAuth client ID and c
 ## Official branding
 
 The approved navy-and-teal relay/play/broadcast logo is now the project wordmark. Small app icons use the cropped symbol with a light mint backing for legibility, including the Windows application resource and Android adaptive/themed launcher. README uses the full logo. Google consent branding remains configured separately in Google Cloud.
+
+## Native engine milestone iteration — 2026-12-09
+
+FFmpeg remains a supported permanent option for AMD/Intel/NVIDIA and CPU users; native engine remains private, imported and experimental. Native frame pacing now schedules actual start-to-start intervals, skips missed slots without bursts, and logs timing even when output stalls. Opt-in native in-place adaptive bitrate is limited to a single shared phone publishing group with complete fresh reports; manual requests disable it for the session. Local relay harness is built-in UI Automation/ADB; initial pairing and start confirmation remain manual. Physical validation, asynchronous multi-buffer NVENC, camera, GPU background effects, GIFs, display/multi-monitor and engine promotion are separate gates. No silent engine fallback.

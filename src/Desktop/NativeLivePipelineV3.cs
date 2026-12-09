@@ -84,8 +84,31 @@ internal sealed partial class NativeEngineModule
                     Upload(z,item.Path!,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
                 }
             }
+            void ReportTiming()
+            {
+                long now=Stopwatch.GetTimestamp();
+                if(origin!=0&&Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds>=5)
+                {
+                    double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
+                    var avg=frames==0?0:elapsed/frames;
+                    NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current,repeated);
+                    if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
+                    if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
+                    var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
+                    if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
+                    if(config.GamePriority)
+                    {
+                        bool overload=frames==0||gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
+                        bool healthy=(gpu.Item1<0||gpu.Item1<=80)&&(gpu.Item2<0||gpu.Item2<=80)&&late<cadence.Current*seconds/20&&frames>0&&avg<500.0/cadence.Current;
+                        int old=cadence.Current,next=cadence.Observe(overload,healthy);
+                        if(next!=old){NativeDiagnosticLog.Write("native.cadence.change",index,old,next);status($"Native encoder group {index+1}: game-priority capture cadence {next} FPS.");}
+                    }
+                    frames=misses=late=slates=discarded=repeated=0;bytes=0;elapsed=max=maxAge=0;lastReport=now;
+                }
+            }
             while(!ct.IsCancellationRequested)
             {
+                ReportTiming();
                 late+=pacer.Wait(cadence.Current,ct);
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
                 bool approved=AppWindowCapture.Foreground(approval)==id;
@@ -112,7 +135,7 @@ internal sealed partial class NativeEngineModule
                     lastFresh=0;needFresh=true;continue;
                 }
                 if(!commonOrigin.IsCompletedSuccessfully)continue;
-                if(origin==0)origin=commonOrigin.GetAwaiter().GetResult();
+                if(origin==0){origin=commonOrigin.GetAwaiter().GetResult();lastReport=Stopwatch.GetTimestamp();misses=late=0;}
                 // v4 may repeat only a native-validated, still-fresh approved texture.
                 // Manual scenes use only explicitly uploaded local images; no desktop acquisition.
                 int scene=request.Mode!=0?request.Mode:!approved||(!fresh&&!repeat&&(lastFresh==0||Stopwatch.GetElapsedTime(lastFresh,now).TotalMilliseconds>=180||previousScene is >0))?3:0;
@@ -190,25 +213,7 @@ internal sealed partial class NativeEngineModule
                     finally{if(previewPixels!=null)Array.Clear(previewPixels);}
                 }
                 previousScene=scene;previous=timestamp;forceIdr=false;frames++;if(scene!=0)slates++;if(scene==0&&repeat)repeated++;bytes+=length;elapsed+=ms;max=Math.Max(max,ms);
-                now=Stopwatch.GetTimestamp();
-                if(Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds>=5)
-                {
-                    double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
-                    var avg=frames==0?0:elapsed/frames;
-                    NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current,repeated);
-                    if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
-                    if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
-                    var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
-                    if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
-                    if(config.GamePriority)
-                    {
-                        bool overload=gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
-                        bool healthy=(gpu.Item1<0||gpu.Item1<=80)&&(gpu.Item2<0||gpu.Item2<=80)&&late<cadence.Current*seconds/20&&avg<500.0/cadence.Current;
-                        int old=cadence.Current,next=cadence.Observe(overload,healthy);
-                        if(next!=old){NativeDiagnosticLog.Write("native.cadence.change",index,old,next);status($"Native encoder group {index+1}: game-priority capture cadence {next} FPS.");}
-                    }
-                    frames=misses=late=slates=discarded=repeated=0;bytes=0;elapsed=max=maxAge=0;lastReport=now;
-                }
+
             }
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
