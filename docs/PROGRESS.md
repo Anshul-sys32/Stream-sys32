@@ -144,3 +144,6 @@ Added text style/template layers, GIF support in custom scenes, a session-scoped
 
 ## v0.4.50 dynamic image providers
 Bound image assets by ID, manual mapping or explicitly imported sibling-file manifest, bounded validation/staging/cache, fallback/transparent rendering, live GPU layer upload on selection change. Text and image keys share the same atomic snapshot. Fix the v0.4.49 duplicate local variable build failure. Native engine unchanged; FFmpeg static fallback only. No actual rank provider yet.
+
+## Configurable scene hotkeys
+Removed Ctrl/Alt requirement, added individual keys, mouse buttons and modifier combinations, per-scene persistent ID mappings plus ending/return shortcuts. Existing default chords and emergency stop remain; non-consuming single/mouse observation only during sessions. Conflict validation and press-gate tests. No native engine change.

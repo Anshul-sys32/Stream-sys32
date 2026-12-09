@@ -225,6 +225,7 @@ internal sealed class StreamingSession
     private volatile int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
     public bool HasBreakScene=>config.BreakImage!=null;
+    public bool HasEndingScene=>config.EndingImage!=null;
     public bool HasCameraScene=>config.CameraDevice!=null;
     public bool CanSwitchScene=>config.BreakImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
     public bool CanSwitchEnding=>config.EndingImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;

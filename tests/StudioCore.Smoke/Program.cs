@@ -5,6 +5,14 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+Check(ShortcutRules.Valid(0,0x41)&&ShortcutRules.Valid(0,0x05)&&ShortcutRules.Valid(0,0x09)&&ShortcutRules.Valid(4,0x70)&&ShortcutRules.Valid(0,0xA0),"Single, mouse, Tab, Shift chord and modifier-only shortcuts.");
+Check(!ShortcutRules.Valid(16,0x41)&&!ShortcutRules.Valid(4,0xA0),"Reject invalid or self-modified shortcut.");
+Check(ShortcutRules.Conflict(0,0xA0,4,0x70)&&!ShortcutRules.Conflict(0,0x41,2,0x41),"Modifier overlap and distinct chords.");
+Check(!ShortcutRules.UseRegistration(0,0x41)&&!ShortcutRules.UseRegistration(2,5)&&ShortcutRules.UseRegistration(3,0x41),"Non-consuming single and mouse bindings.");
+var shortcutGate=new ShortcutPressGate();
+Check(!shortcutGate.Observe(true,true)&&!shortcutGate.Observe(false,true)&&shortcutGate.Observe(true,true)&&!shortcutGate.Observe(true,true),"Held-at-start and repeat protection.");
+shortcutGate.Observe(false,true);Check(!shortcutGate.Observe(true,false)&&!shortcutGate.Observe(true,true),"Changing modifiers while key held must not trigger.");
+
 var liveTextTest=new SceneLiveValues(new[]{"valorant.wins","valorant.rank"});
 liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"3","valorant.rank":"Diamond 2","unbound.secret":"ignored"}}"""));
 Check(SceneLiveValues.Resolve("Wins: {{valorant.wins}} | {{valorant.rank}}",liveTextTest.Snapshot().Values)=="Wins: 3 | Diamond 2","Live text template resolution.");

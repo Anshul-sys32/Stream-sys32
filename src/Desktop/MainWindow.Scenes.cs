@@ -69,7 +69,8 @@ public partial class MainWindow
     }
     private void ResetEndingImage(object sender,RoutedEventArgs e)
     {if(session!=null)return;endingCustomId=null;SaveCustomScenes();customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
-    private async void ToggleEndingScene(object sender,RoutedEventArgs e)
+    private async void ToggleEndingScene(object sender,RoutedEventArgs e)=>await SwitchEndingSceneAsync();
+    private async Task SwitchEndingSceneAsync()
     {
         var active=session;if(active?.CanSwitchEnding!=true||sceneBusy||bitrateRestarting)return;
         sceneBusy=true;RenderSceneControls();

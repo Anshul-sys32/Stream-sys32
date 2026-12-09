@@ -10,7 +10,7 @@ using StreamSys32.Studio;
 namespace StreamSys32.Desktop;
 
 internal sealed record CustomScene(string Id,string Name,SceneLayouts Layouts);
-internal sealed record PreparedCustomScene(string Name,string? Horizontal,string? Vertical,SceneLayouts Layouts);
+internal sealed record PreparedCustomScene(string Id,string Name,string? Horizontal,string? Vertical,SceneLayouts Layouts);
 internal sealed class PreparedCustomScenes : IDisposable
 {
     internal IReadOnlyList<PreparedCustomScene> Scenes{get;}
@@ -29,7 +29,7 @@ internal sealed class PreparedCustomScenes : IDisposable
                 string? h=null,v=null;
                 if(horizontal){h=CustomSceneLibrary.Render(assets.Layouts.Horizontal,height);files.Add(h);}
                 if(vertical){v=CustomSceneLibrary.Render(assets.Layouts.Vertical,height);files.Add(v);}
-                result.Add(new(scene.Name,h,v,assets.Layouts));
+                result.Add(new(scene.Id,scene.Name,h,v,assets.Layouts));
             }
             return new(result,files,staged);
         }catch{foreach(var item in staged)item.Dispose();foreach(var path in files)try{File.Delete(path);}catch{}throw;}
@@ -139,7 +139,7 @@ public partial class MainWindow
         }catch{CustomSceneStatus.Text="Settings could not be saved to disk.";}
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}
     }
-    private void RefreshCustomLibrary(){CustomSceneList.ItemsSource=customScenes.ToArray();CustomSceneStatus.Text=$"{customScenes.Count}/4 saved scenes.";}
+    private void RefreshCustomLibrary(){CustomSceneList.ItemsSource=customScenes.ToArray();CustomSceneStatus.Text=$"{customScenes.Count}/4 saved scenes.";RefreshSceneShortcutRows();}
     private void OpenCustomSceneLibrary(object sender,RoutedEventArgs e){if(!SceneEditIdle)return;RefreshCustomLibrary();NavigateCard(Config.Items.IndexOf(CustomSceneLibraryPage));}
     private string? AskSceneName(string initial)
     {
@@ -178,7 +178,7 @@ public partial class MainWindow
     private void DeleteCustomScene(object sender,RoutedEventArgs e)
     {
         if(!SceneEditIdle||CustomSceneList.SelectedItem is not CustomScene selected||MessageBox.Show(this,"Delete this saved composition? Original images are not deleted.","Delete scene",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-        customScenes.RemoveAll(s=>s.Id==selected.Id);
+        customScenes.RemoveAll(s=>s.Id==selected.Id);if(sceneShortcuts.Remove(selected.Id))SaveShortcutSettings();
         if(breakCustomId==selected.Id){breakCustomId=null;customBreakPath=null;BreakImageLabel.Text="Built-in break screen";}
         if(endingCustomId==selected.Id){endingCustomId=null;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
         SaveCustomScenes();RefreshCustomLibrary();

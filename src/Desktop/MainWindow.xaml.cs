@@ -57,6 +57,8 @@ public partial class MainWindow : Window
         InitLiveControls();
         LoadCaptureDisplays();
         LoadLayoutSettings();layoutReady=true;RefreshLayoutStatus();LoadCustomScenes();
+        foreach(var id in sceneShortcuts.Keys.Where(id=>FindCustom(id)==null).ToArray())sceneShortcuts.Remove(id);
+        RefreshSceneShortcutRows();
         CameraOptionsChanged(this,new RoutedEventArgs());
         AudioChoices.ItemsSource = new[] {"No audio (silence)"};
         AudioChoices.SelectedIndex=0;
