@@ -11,13 +11,17 @@ public static class ShortcutRules
     public static bool UseRegistration(uint mods,int key)=>mods!=0&&!PushToTalkGate.IsMouseButton(key)&&ModifierBit(key)==0&&key!=0x7B;
 }
 /// <summary>One trigger per physical press; never trigger a key held at session startup or on modifier changes while held.</summary>
-public sealed class ShortcutPressGate
+public sealed class ShortcutPressGate(bool onRelease=false)
 {
-    private bool released,down;
+    private bool released,down,eligible;
     public bool Observe(bool pressed,bool matches)
     {
-        if(!pressed){released=true;down=false;return false;}
-        if(down)return false;
-        down=true;return released&&matches;
+        if(!pressed)
+        {
+            bool fire=onRelease&&released&&down&&eligible&&matches;
+            released=true;down=false;eligible=false;return fire;
+        }
+        if(down){if(!matches)eligible=false;return false;}
+        down=true;eligible=released&&matches;return !onRelease&&eligible;
     }
 }

@@ -12,6 +12,9 @@ Check(!ShortcutRules.UseRegistration(0,0x41)&&!ShortcutRules.UseRegistration(2,5
 var shortcutGate=new ShortcutPressGate();
 Check(!shortcutGate.Observe(true,true)&&!shortcutGate.Observe(false,true)&&shortcutGate.Observe(true,true)&&!shortcutGate.Observe(true,true),"Held-at-start and repeat protection.");
 shortcutGate.Observe(false,true);Check(!shortcutGate.Observe(true,false)&&!shortcutGate.Observe(true,true),"Changing modifiers while key held must not trigger.");
+var modifierGate=new ShortcutPressGate(true);
+Check(!modifierGate.Observe(false,true)&&!modifierGate.Observe(true,true)&&modifierGate.Observe(false,true),"Modifier-only shortcut triggers once on release.");
+Check(!modifierGate.Observe(true,true)&&!modifierGate.Observe(true,false)&&!modifierGate.Observe(true,true)&&!modifierGate.Observe(false,true),"Multi-modifier chord cancels modifier-only shortcut.");
 
 var liveTextTest=new SceneLiveValues(new[]{"valorant.wins","valorant.rank"});
 liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"3","valorant.rank":"Diamond 2","unbound.secret":"ignored"}}"""));

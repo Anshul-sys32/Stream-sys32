@@ -49,7 +49,8 @@ public partial class MainWindow
         if((shortcut.Modifiers&1)!=0)parts.Add("Alt");
         if((shortcut.Modifiers&4)!=0)parts.Add("Shift");
         if((shortcut.Modifiers&8)!=0)parts.Add("Win");
-        parts.Add(PushToTalkGate.IsMouseButton(shortcut.VirtualKey)?PushToTalkGate.KeyLabel(shortcut.VirtualKey):KeyInterop.KeyFromVirtualKey(shortcut.VirtualKey).ToString());
+        var key=KeyInterop.KeyFromVirtualKey(shortcut.VirtualKey);
+        parts.Add(PushToTalkGate.IsMouseButton(shortcut.VirtualKey)?PushToTalkGate.KeyLabel(shortcut.VirtualKey):key==Key.None?$"VK 0x{shortcut.VirtualKey:X2}":key.ToString());
         return string.Join("+",parts);
     }
     private IEnumerable<(string Target,Shortcut Binding)> Bindings()
@@ -62,7 +63,7 @@ public partial class MainWindow
         foreach(var kv in sceneShortcuts)yield return (kv.Key,kv.Value);
     }
     private bool Conflict(string target,Shortcut candidate)
-        =>candidate.VirtualKey==pushToTalkKey||ShortcutRules.Conflict(candidate.Modifiers,candidate.VirtualKey,Emergency.Modifiers,Emergency.VirtualKey)||
+        =>candidate.VirtualKey==pushToTalkKey||candidate==Emergency||
           Bindings().Any(b=>b.Target!=target&&ShortcutRules.Conflict(candidate.Modifiers,candidate.VirtualKey,b.Binding.Modifiers,b.Binding.VirtualKey));
     private void AssignShortcut(string target,Shortcut? binding)
     {
@@ -174,7 +175,7 @@ public partial class MainWindow
             int logical=args.ChangedButton switch{MouseButton.Left=>1,MouseButton.Right=>2,MouseButton.Middle=>4,MouseButton.XButton1=>5,MouseButton.XButton2=>6,_=>0};
             if(logical!=0)Accept(PushToTalkGate.PhysicalMouseKey(logical,GetSystemMetrics(23)!=0),WpfModifiers());
         };
-        dialog.Content=panel;
+        dialog.Content=panel;dialog.Loaded+=(_,_)=>cancel.Focus();
         if(dialog.ShowDialog()==true&&captured!=null){AssignShortcut(target,captured);SaveShortcutSettings();}
     }
     private void ClearSceneShortcut(object sender,RoutedEventArgs e)
@@ -267,7 +268,7 @@ public partial class MainWindow
                 {registeredHotkeys.Add(id);Log(name+": "+ShortcutText(binding));return;}
                 sessionShortcutActions.Remove(id);Log(name+" unavailable ("+ShortcutText(binding)+"); Windows or another app may reserve it. Use the studio button.");return;
             }
-            observedShortcuts.Add((id,binding,new ShortcutPressGate()));Log(name+": "+ShortcutText(binding)+" (non-consuming)");
+            observedShortcuts.Add((id,binding,new ShortcutPressGate(ShortcutRules.ModifierBit(binding.VirtualKey)!=0)));Log(name+": "+ShortcutText(binding)+" (non-consuming)");
         }
         if(StopHotkeyEnabled.IsChecked==true)Register(StopHotkeyId,Emergency,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop();});
         if(active.HasBreakScene)Register(BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false));
@@ -292,7 +293,7 @@ public partial class MainWindow
     }
     private void PollSceneShortcuts(object? sender,EventArgs e)
     {
-        if(session==null)return;
+        if(session==null||session.IsStopping||session.Completion.IsCompleted)return;
         uint mods=CurrentShortcutModifiers();
         foreach(var item in observedShortcuts.ToArray())
         {
@@ -315,7 +316,7 @@ public partial class MainWindow
     private IntPtr HandleSessionHotkey(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
     {
         int id=(int)wParam.ToInt64();
-        if(message!=0x0312||!registeredHotkeys.Contains(id)||session==null)return IntPtr.Zero;
+        if(message!=0x0312||!registeredHotkeys.Contains(id)||session==null||session.IsStopping||session.Completion.IsCompleted)return IntPtr.Zero;
         handled=true;if(sessionShortcutActions.TryGetValue(id,out var run))run();
         return IntPtr.Zero;
     }
