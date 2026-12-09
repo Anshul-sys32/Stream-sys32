@@ -39,6 +39,7 @@ public partial class MainWindow
         Adapter.SelectionChanged+=(_,_)=>QueuePreferenceSave();
         GameAdapter.SelectionChanged+=(_,_)=>QueuePreferenceSave();
         preferencesReady=true;
+        if(!File.Exists(PreferencePath))QueuePreferenceSave();
         Closing+=(_,_)=>{preferenceTimer.Stop();SavePreferences();};
     }
     private void QueuePreferenceSave()
@@ -88,7 +89,7 @@ public partial class MainWindow
                 SelectedAppWindows().Select(w=>w.Executable).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(128).ToArray(),
                 (CaptureDisplay.SelectedItem as DisplayCapture)?.Device??(CaptureDisplay.SelectedItem is string?"*":missingDisplay),
                 (Adapter.SelectedItem as AdapterChoice)?.Label,(GameAdapter.SelectedItem as AdapterChoice)?.Label,
-                destinations,liveDataPath,InstalledNativeHash());
+                destinations,liveDataPath,PreferenceChecks().Any(c=>NativePreference(c)&&c.IsChecked==true)?InstalledNativeHash():null);
             Directory.CreateDirectory(Path.GetDirectoryName(PreferencePath)!);
             temp=PreferencePath+"."+Guid.NewGuid().ToString("N")+".tmp";
             File.WriteAllText(temp,JsonSerializer.Serialize(state,new JsonSerializerOptions{WriteIndented=true}));
