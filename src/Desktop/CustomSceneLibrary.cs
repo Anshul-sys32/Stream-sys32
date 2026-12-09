@@ -70,6 +70,7 @@ internal static class CustomSceneLibrary
             dc.DrawRectangle(Brushes.Black,null,new Rect(0,0,w,h));
             foreach(var layer in layout.Layers.Where(l=>l.Visible))
             {
+                if(layer.ImageBinding is {} binding){DrawLayer(dc,layer,BoundImageMedia.Fallback(binding),scale);continue;}
                 if(layer.Source==LayoutSource.Text){DrawLayer(dc,layer,SceneTextRaster.Bitmap(layer,new Dictionary<string,string>()),scale);continue;}
                 if(layer.Source==LayoutSource.Gif){using var animation=NativeSceneMedia.DecodeGif(layer.Path!);var gif=BitmapSource.Create(animation.Width,animation.Height,96,96,PixelFormats.Pbgra32,null,animation.Pixels(0),animation.Width*4);DrawLayer(dc,layer,gif,scale);continue;}
                 LayoutMedia.Preview(layer.Path!,LayoutSource.Image);

@@ -772,11 +772,11 @@ public partial class MainWindow : Window
                     (nativeV3?rateGroups.Length is <1 or >2:rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)||
                     fps is not (30 or 60)||EnableCamera.IsChecked==true&&!nativeV2||!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true)||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
                     throw new ArgumentException("Native end-to-end: select one approved GPU-captured app (v0.2.0 also supports an explicitly selected monitor), native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI PTT and screen-only layouts. v0.1.4 adds static PNG/JPEG overlays and break/ending scenes. Camera requires v0.2.0 and a visible custom-layout camera layer. Native GIFs are limited to one small opaque full-frame animation per group. v0.1.2 retains one horizontal feed.");
-                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
+                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
                 if(nativeV2&&EnableCamera.IsChecked==true&&(!UseCustomLayout.IsChecked.GetValueOrDefault()||rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Camera)!=1)))throw new ArgumentException("Native camera requires exactly one visible camera layer in each active custom layout.");
                 if(nativeV2&&approvedApps==null&&AudioDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)throw new ArgumentException("Native monitor audio requires the explicit WASAPI input option.");
                 if(enhancement!=null)consent+="\n\nVideo Enhancement enabled (GPU scaling and post-processing).";
-                if(EnableLiveData.IsChecked==true)consent+="\n\nThe selected local JSON data file may update only declared text bindings during this session. Verify the source; values may be visible to viewers.";
+                if(EnableLiveData.IsChecked==true)consent+="\n\nThe selected local JSON data file may update only declared text or image bindings during this session. Verify the source; values may be visible to viewers.";
                 if(nativeV4&&CustomScenesEnabled.IsChecked==true&&customScenes.Count>0)consent+="\n\nCustom scenes with images, text and bounded GIF playback available in the live monitor; no additional capture sources.";
                 if(nativeAsync)consent+="\n\nExperimental NVENC completion-event mode: one frame in flight, no automatic fallback. "+(relayTest?"Local relay test; no internet publishing.":"Live publishing/recording is enabled for this selected route. Hardware stability and platform interoperability are not yet established; monitor output and stop if errors occur.");
                 if(nativeV2&&EnableCamera.IsChecked==true)consent+="\n\nNative camera remains enabled until the session stops. AI segmentation is CPU inference with GPU blur/removal composition. Camera is omitted on the privacy slate or if frames are stale.";
@@ -921,12 +921,12 @@ public partial class MainWindow : Window
                 void Add(SceneLayouts layout){if(h)activeLayouts.Add(layout.Horizontal);if(v)activeLayouts.Add(layout.Vertical);}
                 if(preparedLayouts!=null)Add(preparedLayouts.Layouts);
                 if(preparedCustom!=null)foreach(var custom in preparedCustom.Scenes)Add(custom.Layouts);
-                var keys=activeLayouts.SelectMany(l=>l.Layers).Where(l=>l.Visible&&l.Text!=null).SelectMany(l=>SceneLiveValues.Keys(l.Text!.Template)).Distinct(StringComparer.Ordinal).ToArray();
-                if(keys.Length>0)liveValues=new SceneLiveValues(keys);
+                var bindingKeys=activeLayouts.SelectMany(l=>l.Layers).Where(l=>l.Visible).SelectMany(l=>l.Text!=null?SceneLiveValues.Keys(l.Text.Template):l.ImageBinding!=null?new[]{l.ImageBinding.Key}:Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+                if(bindingKeys.Length>0)liveValues=new SceneLiveValues(bindingKeys);
             }
             if(EnableLiveData.IsChecked==true)
             {
-                if(liveValues==null||liveDataPath==null)throw new ArgumentException("External live data requires native streaming with visible text bindings and an explicitly selected JSON file.");
+                if(liveValues==null||liveDataPath==null)throw new ArgumentException("External live data requires native streaming with visible text or image bindings and an explicitly selected JSON file.");
                 liveDataFile=new SceneDataFile(liveDataPath,liveValues);
             }
 

@@ -22,7 +22,7 @@ public sealed class SceneLiveValues
         allowed=keys.ToHashSet(StringComparer.Ordinal);
         if(allowed.Count>64||allowed.Any(k=>!ValidKey(k)))throw new ArgumentException("Use at most 64 valid bindings.");
     }
-    private static bool ValidKey(string key)=>key.Length is >0 and <=64&&Regex.IsMatch(key,@"\A[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*\z");
+    internal static bool ValidKey(string key)=>key.Length is >0 and <=64&&Regex.IsMatch(key,@"\A[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*\z");
     private static bool ValidValue(string value)=>value.Length<=160&&!value.Any(c=>char.IsControl(c)||char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format);
     public static string[] Keys(string template)=>Token.Matches(template).Cast<Match>().Select(m=>m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
     public string[] AllowedKeys=>allowed.OrderBy(k=>k,StringComparer.Ordinal).ToArray();
@@ -55,4 +55,15 @@ public sealed class SceneLiveValues
         var result=Token.Replace(template,m=>values.TryGetValue(m.Groups[1].Value,out var v)?v:"—");
         return result.Length>1024?result[..1024]:result;
     }
+}
+public sealed record SceneImageBinding(string Key,IReadOnlyDictionary<string,string> Assets,string? Fallback=null)
+{
+    public void Validate()
+    {
+        if(Key==null||!SceneLiveValues.ValidKey(Key)||Assets==null||Assets.Count is <1 or >32||
+            Assets.Any(kv=>!ValidId(kv.Key)||string.IsNullOrWhiteSpace(kv.Value)||kv.Value.Length>1024||kv.Value.Any(char.IsControl)||!System.IO.Path.IsPathFullyQualified(kv.Value))||
+            Fallback!=null&&!Assets.ContainsKey(Fallback))throw new ArgumentException("Invalid image binding or asset map.");
+    }
+    public static bool ValidId(string id)=>id!=null&&id.Length is >0 and <=64&&Regex.IsMatch(id,@"\A[a-z0-9][a-z0-9_-]*\z");
+    public string? Select(IReadOnlyDictionary<string,string> values)=>values.TryGetValue(Key,out var id)&&ValidId(id)&&Assets.ContainsKey(id)?id:Fallback;
 }

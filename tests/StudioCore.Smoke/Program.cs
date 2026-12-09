@@ -16,6 +16,15 @@ liveTextTest.SetManual("valorant.wins",null);
 Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Clear override restores producer value.");
 try{liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"1","valorant.wins":"2"}}"""));throw new Exception("Duplicate field accepted.");}catch(ArgumentException){}
 Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Invalid snapshots never replace last valid data.");
+var rankAssets=new Dictionary<string,string>{{"diamond_2",Path.GetFullPath("diamond2.png")},{"diamond_3",Path.GetFullPath("diamond3.png")}};
+var rankBinding=new SceneImageBinding("valorant.rank_icon",rankAssets,"diamond_2");rankBinding.Validate();
+var rankData=new SceneLiveValues(new[]{rankBinding.Key});
+Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Image fallback for missing data.");
+rankData.SetManual(rankBinding.Key,"diamond_3");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_3","Rank-up changes the selected image.");
+rankData.SetManual(rankBinding.Key,"diamond_2");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Rank-down changes the selected image.");
+rankData.SetManual(rankBinding.Key,"../../secret.png");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Runtime input cannot specify paths.");
+Check((rankBinding with {Fallback=null}).Select(rankData.Snapshot().Values)==null,"Unknown asset can be transparent.");
+
 
 Check(NativeAudioGap.Plan(4800)==default,"Small native drift is smoothed.");
 Check(NativeAudioGap.Plan(11591.7072)==new NativeAudioGap.Decision(11592,false,false),"Recover observed 241.5 ms stall with silence.");

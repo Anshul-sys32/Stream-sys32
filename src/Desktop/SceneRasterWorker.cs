@@ -34,6 +34,8 @@ internal sealed class SceneRasterWorker : IDisposable
     {
         internal readonly LayoutLayer Layer;
         private readonly BitmapSource? image;
+        private readonly Dictionary<string,BitmapSource> bound=new(StringComparer.Ordinal);
+        private BitmapSource? blank;
         private readonly NativeSceneMedia.Animation? animation;
         private int prior=-1;
         private BitmapSource? gif,textBitmap;
@@ -41,6 +43,7 @@ internal sealed class SceneRasterWorker : IDisposable
         internal Media(LayoutLayer layer)
         {
             Layer=layer;
+            if(layer.ImageBinding is {} binding){blank=BoundImageMedia.Blank();foreach(var kv in binding.Assets)bound.Add(kv.Key,BoundImageMedia.Load(kv.Value));}
             if(layer.Source==LayoutSource.Gif)animation=NativeSceneMedia.DecodeGif(layer.Path!);
             if(layer.Source==LayoutSource.Image)
             {
@@ -52,9 +55,10 @@ internal sealed class SceneRasterWorker : IDisposable
                 var bmp=new FormatConvertedBitmap(frame,PixelFormats.Pbgra32,null,0);bmp.Freeze();image=bmp;
             }
         }
-        internal long Bytes=>animation!=null?(long)animation.Width*animation.Height*4*animation.Count:image!=null?(long)image.PixelWidth*image.PixelHeight*4:(long)Layer.Width*Layer.Height*4;
+        internal long Bytes=>bound.Count>0?bound.Values.Sum(b=>(long)b.PixelWidth*b.PixelHeight*4)+4096:animation!=null?(long)animation.Width*animation.Height*4*animation.Count:image!=null?(long)image.PixelWidth*image.PixelHeight*4:(long)Layer.Width*Layer.Height*4;
         internal BitmapSource Get(long ms,IReadOnlyDictionary<string,string> values)
         {
+            if(Layer.ImageBinding is {} binding){var id=binding.Select(values);return id==null?blank!:bound[id];}
             if(Layer.Source==LayoutSource.Text){string resolved=SceneLiveValues.Resolve(Layer.Text!.Template,values);if(textBitmap==null||textValue!=resolved){textBitmap=SceneTextRaster.Bitmap(Layer,values);textValue=resolved;}return textBitmap;}
             if(animation==null)return image!;
             int n=animation.FrameAt(ms);if(prior!=n||gif==null){gif=BitmapSource.Create(animation.Width,animation.Height,96,96,PixelFormats.Pbgra32,null,animation.Pixels(n),animation.Width*4);gif.Freeze();prior=n;}
@@ -97,9 +101,22 @@ internal sealed class SceneRasterWorker : IDisposable
                 var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);return Make(bitmap);
             }
             var priorText=new string?[10];
+            var normalImages=new Dictionary<int,Media>();
+            if(normal!=null)for(int i=0;i<normal.Layers.Count;i++)if(normal.Layers[i] is {Visible:true,Source:LayoutSource.DynamicImage} layer)
+            {
+                var media=new Media(layer);all.Add(media);bytes+=media.Bytes;
+                if(bytes>128L*1024*1024)throw new IOException("Scene decoded asset budget exceeded (128 MiB per encoder group).");
+                normalImages.Add(i,media);
+            }
             void UpdateText(IReadOnlyDictionary<string,string> values)
             {
                 if(normal==null)return;
+                foreach(var kv in normalImages)
+                {
+                    string selected=kv.Value.Layer.ImageBinding!.Select(values)??"";
+                    if(priorText[kv.Key]==selected)continue;
+                    Volatile.Write(ref text[kv.Key],Make(kv.Value.Get(0,values)));priorText[kv.Key]=selected;
+                }
                 for(int i=0;i<normal.Layers.Count;i++)if(normal.Layers[i] is {Visible:true,Source:LayoutSource.Text} l)
                 {
                     string resolved=SceneLiveValues.Resolve(l.Text!.Template,values);

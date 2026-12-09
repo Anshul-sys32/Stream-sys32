@@ -83,7 +83,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -126,7 +126,7 @@ internal sealed class LayoutEditorWindow : Window
     {
         bool was=updating;updating=true;
         var layer=Layers[selected];selectionLabel.Text=layer.Name;
-        visible.IsEnabled=!staticScene||layer.Source is LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text;
+        visible.IsEnabled=!staticScene||layer.Source is LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage;
         visible.IsChecked=layer.Visible;
         int[] v={layer.X,layer.Y,layer.Width,layer.Height,layer.Crop.Left,layer.Crop.Top,layer.Crop.Right,layer.Crop.Bottom};
         for(int i=0;i<v.Length;i++)values[i].Text=v[i].ToString(CultureInfo.InvariantCulture);
@@ -166,6 +166,42 @@ internal sealed class LayoutEditorWindow : Window
             Layers.Add(new(kind,name,(W-w)/2,(H-h)/2,w,h,new(),picker.FileName,show));selected=Layers.Count-1;message.Text=show?"Media added.":"Media added hidden; only two GIFs may be visible.";Refresh();
         }
         catch(Exception ex){message.Text=ex is ArgumentException?ex.Message:"Could not decode this local media file.";}
+    }
+    private void AddBoundImage()
+    {
+        if(!ApplyFields()||Layers.Count>=10)return;
+        var binding=ImageBindingDialog(null);if(binding==null)return;
+        Layers.Add(new(LayoutSource.DynamicImage,"Dynamic image",32,32,256,256,new(),ImageBinding:binding));selected=Layers.Count-1;Refresh();
+    }
+    private void EditBoundImage()
+    {
+        if(!ApplyFields()||Layers[selected].ImageBinding is not {} existing){message.Text="Select a dynamic image layer first.";return;}
+        var binding=ImageBindingDialog(existing);if(binding!=null){Layers[selected]=Layers[selected] with {ImageBinding=binding};Refresh();}
+    }
+    private SceneImageBinding? ImageBindingDialog(SceneImageBinding? initial)
+    {
+        var dialog=new Window{Owner=this,Title="Dynamic image binding",Width=580,Height=570,WindowStartupLocation=WindowStartupLocation.CenterOwner};MainWindow.ApplySecondaryTheme(dialog,this);
+        var panel=new StackPanel{Margin=new Thickness(16)};panel.Children.Add(Label("Binding key (e.g. valorant.rank_icon)",ink));
+        var key=new TextBox{Text=initial?.Key??"valorant.rank_icon",MaxLength=64};panel.Children.Add(key);
+        var assets=initial==null?new Dictionary<string,string>(StringComparer.Ordinal):new Dictionary<string,string>(initial.Assets,StringComparer.Ordinal);
+        var list=new ListBox{Height=160};panel.Children.Add(list);
+        var fallback=new ComboBox();panel.Children.Add(Label("Fallback asset (empty = transparent)",ink));panel.Children.Add(fallback);
+        void RefreshMap(string? preferred){list.ItemsSource=assets.Keys.OrderBy(x=>x).ToArray();fallback.ItemsSource=new[]{""}.Concat(assets.Keys.OrderBy(x=>x)).ToArray();fallback.SelectedItem=preferred!=null&&assets.ContainsKey(preferred)?preferred:"";}
+        RefreshMap(initial?.Fallback);
+        var id=new TextBox{MaxLength=64};panel.Children.Add(Label("Asset ID (e.g. diamond_2)",ink));panel.Children.Add(id);
+        list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is string selectedId)id.Text=selectedId;};
+        var hint=Label("Choose local PNG/JPEG images up to 512 × 512. Providers only send asset IDs.",muted);
+        var row=new WrapPanel();panel.Children.Add(row);
+        row.Children.Add(Button("Choose / replace image",()=>{try{
+            if(!SceneImageBinding.ValidId(id.Text)||assets.Count>=32&&!assets.ContainsKey(id.Text))throw new ArgumentException();
+            var picker=new OpenFileDialog{Filter="PNG or JPEG|*.png;*.jpg;*.jpeg"};if(picker.ShowDialog(dialog)!=true)return;
+            BoundImageMedia.Load(picker.FileName);assets[id.Text]=picker.FileName;RefreshMap(fallback.SelectedItem as string);hint.Text="Asset mapped.";
+        }catch{hint.Text="Invalid image or ID; maximum 32 assets.";}}));
+        row.Children.Add(Button("Remove selected",()=>{if(list.SelectedItem is string selectedId){assets.Remove(selectedId);RefreshMap(fallback.SelectedItem as string);}}));
+        row.Children.Add(Button("Import asset map",()=>{try{var picker=new OpenFileDialog{Filter="Image asset map (*.json)|*.json"};if(picker.ShowDialog(dialog)!=true)return;var imported=BoundImageMedia.ImportMap(picker.FileName);key.Text=imported.Key;assets=new Dictionary<string,string>(imported.Assets,StringComparer.Ordinal);RefreshMap(imported.Fallback);hint.Text="Map imported; review before saving.";}catch{hint.Text="Asset map rejected.";}}));
+        panel.Children.Add(hint);SceneImageBinding? result=null;
+        panel.Children.Add(Button("Save binding",()=>{try{var selected=fallback.SelectedItem as string;var candidate=new SceneImageBinding(key.Text,new Dictionary<string,string>(assets,StringComparer.Ordinal),string.IsNullOrEmpty(selected)?null:selected);candidate.Validate();result=candidate;dialog.DialogResult=true;}catch(ArgumentException ex){hint.Text=ex.Message;}}));
+        dialog.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true?result:null;
     }
     private void AddText()
     {
@@ -207,6 +243,7 @@ internal sealed class LayoutEditorWindow : Window
     {
         BitmapSource? source=null;
         if(layer.Source==LayoutSource.Screen)source=screenPreview;
+        if(layer.ImageBinding is {} binding){try{source=BoundImageMedia.Load(binding.Assets[binding.Fallback??binding.Assets.Keys.First()]);}catch{return null;}}
         if(layer.Source is LayoutSource.Image or LayoutSource.Gif&&layer.Path!=null)
         {
             if(!media.TryGetValue(layer.Path,out source))

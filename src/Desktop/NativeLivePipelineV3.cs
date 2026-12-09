@@ -89,14 +89,14 @@ internal sealed partial class NativeEngineModule
             {
                 if(config.BreakImage!=null)Upload(10,config.BreakImage,0,0,1,1,0,0,1,1);
                 if(config.EndingImage!=null)Upload(11,config.EndingImage,0,0,1,1,0,0,1,1);
-                if(config.CustomScenes is {Count:>0}||config.Layouts?.For(spec.Vertical).Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Text)==true)
+                if(config.CustomScenes is {Count:>0}||config.Layouts?.For(spec.Vertical).Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Text or LayoutSource.DynamicImage))==true)
                     raster=new SceneRasterWorker(config,spec.Vertical,index,ct);
             }
             if(config.Layouts!=null)
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -126,12 +126,12 @@ internal sealed partial class NativeEngineModule
                             cameraLayerFresh=true;
                         };
                     }
-                    else if(item.Source==LayoutSource.Text)
+                    else if(item.Source is LayoutSource.Text or LayoutSource.DynamicImage)
                     {
                         int slot=z;long seen=-1;
                         void UpdateText(){var frame=raster?.Text(slot);if(frame==null||frame.Revision==seen)return;
                             UploadPixels(slot,frame.Pixels,frame.Width,frame.Height,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
-                            seen=frame.Revision;NativeDiagnosticLog.Write("native.text.layer",index,slot);}
+                            seen=frame.Revision;NativeDiagnosticLog.Write(item.Source==LayoutSource.DynamicImage?"native.image.layer":"native.text.layer",index,slot);}
                         UpdateText();textUploads.Add(UpdateText);
                     }
                     else if(item.Source==LayoutSource.Gif)
