@@ -270,6 +270,56 @@ foreach (var badRelease in new[] { releaseJson.Replace("\"draft\":false","\"draf
 }
 Console.WriteLine("Stable release version tests passed.");
 
+void RejectUpdate(Action action)
+{
+    try{action();throw new Exception("Unsafe update accepted.");}
+    catch(InvalidDataException){}
+}
+string hashText=new string('A',64);
+Check(WindowsUpdatePackage.ParseChecksum(hashText+"  "+WindowsUpdatePackage.ArchiveName+"\n")==hashText,"Exact Windows package checksum.");
+RejectUpdate(()=>WindowsUpdatePackage.ParseChecksum(hashText+"  another.zip"));
+RejectUpdate(()=>WindowsUpdatePackage.ParseChecksum(hashText+"  "+WindowsUpdatePackage.ArchiveName+"\n"+hashText+" *"+WindowsUpdatePackage.ArchiveName));
+foreach(var unsafePath in new[]{"../Desktop.exe","a/../../x","C:/x","/x","a\\b","a:stream","CON.dll","a/..","name.","a//b"})
+    RejectUpdate(()=>WindowsUpdatePackage.RelativePath(unsafePath));
+var updateTestRoot=Path.Combine(Path.GetTempPath(),"ss32-update-test-"+Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(updateTestRoot);
+try
+{
+    string[] packageFiles={"Desktop.exe","Desktop.dll","Desktop.deps.json","Desktop.runtimeconfig.json","StudioCore.dll","runtimes/win-x64/native/test.dll"};
+    string MakePackage(string name,string? extra=null,bool manifestMismatch=false,bool link=false)
+    {
+        var path=Path.Combine(updateTestRoot,name+".zip");
+        using var zip=System.IO.Compression.ZipFile.Open(path,System.IO.Compression.ZipArchiveMode.Create);
+        void Entry(string file,string value,bool isLink=false)
+        {
+            var entry=zip.CreateEntry(file);
+            if(isLink)entry.ExternalAttributes=unchecked((int)0xA0000000);
+            using var writer=new StreamWriter(entry.Open());writer.Write(value);
+        }
+        foreach(var file in packageFiles)Entry(file,"fixture");
+        Entry(WindowsUpdatePackage.ManifestName,System.Text.Json.JsonSerializer.Serialize(manifestMismatch?packageFiles[..^1]:packageFiles));
+        if(extra!=null)Entry(extra,"extra",link);
+        return path;
+    }
+    string good=MakePackage("good");
+    string goodHash;
+    using(var file=File.OpenRead(good))goodHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+    WindowsUpdatePackage.VerifyHash(good,goodHash);
+    RejectUpdate(()=>WindowsUpdatePackage.VerifyHash(good,new string('0',64)));
+    string stage=Path.Combine(updateTestRoot,"valid");
+    WindowsUpdatePackage.Extract(good,stage,default);
+    Check(WindowsUpdatePackage.ReadManifest(stage).Length==packageFiles.Length+1&&File.Exists(Path.Combine(stage,"Desktop.exe")),"Valid bounded package extracts.");
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("traversal","../escaped.txt"),Path.Combine(updateTestRoot,"bad1"),default));
+    Check(!File.Exists(Path.Combine(updateTestRoot,"escaped.txt")),"Traversal wrote no outside file.");
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("duplicate","desktop.EXE"),Path.Combine(updateTestRoot,"bad2"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("mismatch",manifestMismatch:true),Path.Combine(updateTestRoot,"bad3"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("link","link.dll",link:true),Path.Combine(updateTestRoot,"bad4"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("unexpected","extra.dll"),Path.Combine(updateTestRoot,"bad5"),default));
+}
+finally{Directory.Delete(updateTestRoot,true);}
+Console.WriteLine("Windows update checksum and archive validation tests passed.");
+
+
 byte[] FlvTag(byte type, uint ts, byte[] payload)
 {
     var raw = new byte[payload.Length+15];

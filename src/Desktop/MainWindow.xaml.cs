@@ -1059,45 +1059,6 @@ public partial class MainWindow : Window
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
         finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
-    private static readonly System.Net.Http.HttpClient UpdateClient = new()
-    {
-        Timeout = TimeSpan.FromSeconds(12),
-        MaxResponseContentBufferSize = 1_048_576
-    };
-    private async void CheckForUpdates(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button || session is not null) return;
-        button.IsEnabled = false;
-        button.Content = "Checking…";
-        try
-        {
-            var assembly = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version!;
-            var current = new Version(assembly.Major, assembly.Minor, assembly.Build);
-            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,
-                "https://api.github.com/repos/Anshul-sys32/Stream-sys32/releases/latest");
-            request.Headers.UserAgent.ParseAdd("Stream-sys32/" + current.ToString(3));
-            request.Headers.Accept.ParseAdd("application/vnd.github+json");
-            using var response = await UpdateClient.SendAsync(request);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                MessageBox.Show(this, "No stable release has been published yet.", "Updates");
-                return;
-            }
-            response.EnsureSuccessStatusCode();
-            var latest = ReleaseVersion.ParseLatest(await response.Content.ReadAsStringAsync(), "Stream-sys32-Windows-x64.zip");
-            if (latest <= current)
-            {
-                MessageBox.Show(this, $"You are up to date (v{current.ToString(3)}).", "Updates");
-                return;
-            }
-            if (MessageBox.Show(this, $"Installed: v{current.ToString(3)}\nAvailable: v{latest.ToString(3)}\n\nOpen the official release page to download the Windows update?", "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                    "https://github.com/Anshul-sys32/Stream-sys32/releases/tag/v" + latest.ToString(3)) { UseShellExecute = true });
-        }
-        catch { MessageBox.Show(this, "Could not check for updates. Check your connection or try again later.", "Updates"); }
-        finally { button.Content = "Check for updates"; button.IsEnabled = session is null; }
-    }
-
     private void OpenDeveloperProfile(object sender, RoutedEventArgs e)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/Anshul-sys32") { UseShellExecute = true }); }
