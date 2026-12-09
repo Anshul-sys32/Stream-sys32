@@ -24,7 +24,7 @@ internal static class NativeDiagnosticLog
         "privacy.stop","codec.nvenc.api","codec.nvenc.encode","codec.aac.test","codec.failure",
         "process.sample","diagnostic.export","wasapi.enabled","codec.av.record","rtmp.connected","rtmp.failure","video.zero_copy","video.live.timing","video.live.failure","audio.live.clock",
         "native.video.window","native.video.capture.ready","native.video.encoder.ready","native.video.first",
-        "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity",
+        "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity","native.audio.recovery","native.audio.mixer.stall","native.capture.slate",
         "native.worker.failure","native.queue.failure","native.queue.sample","native.mux.failure","native.session.ready","native.session.stop",
         "native.group.capture.ready","native.group.encoder.ready","native.group.first","native.group.failure","native.group.timing","native.group.mux.failure","native.group.queue",
         "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.bitrate.auto","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.gif.ready","native.configuration","native.source.mode","native.camera.ready","native.camera.timing","native.camera.failure","native.camera.stop","native.camera.layer","native.camera.layer.timing","native.camera.stale","native.display.change","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure"

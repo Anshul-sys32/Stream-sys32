@@ -120,3 +120,19 @@ public sealed class NativePacketInterleaver
         throw new InvalidOperationException(message);
     }
 }
+
+/// <summary>Bounded discontinuity policy for 48 kHz, 20 ms PCM. A transient
+/// missing interval is filled with silence, never repeated captured audio.
+/// An ahead-of-clock input block is discarded rather than moving timestamps backwards.</summary>
+public static class NativeAudioGap
+{
+    public const int BlockFrames=960, SoftLimit=4800, HardLimit=36000;
+    public readonly record struct Decision(int SilenceFrames,bool DropInput,bool Fatal);
+    public static Decision Plan(double error)
+    {
+        if(!double.IsFinite(error)||Math.Abs(error)>HardLimit)return new(0,false,true);
+        if(error>SoftLimit)return new((int)Math.Round(error),false,false);
+        if(error< -SoftLimit)return new(0,true,false);
+        return default;
+    }
+}

@@ -5,6 +5,12 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+Check(NativeAudioGap.Plan(4800)==default,"Small native drift is smoothed.");
+Check(NativeAudioGap.Plan(11591.7072)==new NativeAudioGap.Decision(11592,false,false),"Recover observed 241.5 ms stall with silence.");
+Check(NativeAudioGap.Plan(-6000)==new NativeAudioGap.Decision(0,true,false),"Drop ahead-of-clock block.");
+Check(NativeAudioGap.Plan(36000)==new NativeAudioGap.Decision(36000,false,false),"Bounded silence recovery.");
+Check(NativeAudioGap.Plan(36001).Fatal&&NativeAudioGap.Plan(-36001).Fatal&&NativeAudioGap.Plan(double.NaN).Fatal,"Fail closed outside bounded recovery.");
+
 var nativeScheduleTest=new NativeFrameSchedule(60000);
 Check(nativeScheduleTest.Plan(0,60)==(0L,0),"Native initial frame is immediately due.");
 nativeScheduleTest.Started(0);

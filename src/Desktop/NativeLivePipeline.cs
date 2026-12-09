@@ -154,6 +154,16 @@ internal sealed partial class NativeEngineModule
             }
             throw new IOException("Native AAC output did not settle.");
         }
+        void CommitSample(short left,short right)
+        {
+            block[pending*2]=left;block[pending*2+1]=right;
+            if(++pending!=1024)return;
+            ct.ThrowIfCancellationRequested();
+            stage=4;int result=push(handle,block,1024,submitted);
+            if(result==0){Pull();result=push(handle,block,1024,submitted);}
+            if(result!=1)throw new IOException("Native AAC input failed.");
+            submitted+=1024;pending=0;Pull();
+        }
         try
         {
             while(!ct.IsCancellationRequested)
@@ -176,7 +186,19 @@ internal sealed partial class NativeEngineModule
                 // scheduling jitter; adjust at most two stereo samples per 20 ms block.
                 double expected=(now-firstTick)*(48000.0/Stopwatch.Frequency);
                 double error=expected-(submitted+pending+960);
-                if(Math.Abs(error)>4800){NativeDiagnosticLog.Write("native.audio.discontinuity",error,received,submitted,pending);throw new IOException("Native audio clock discontinuity exceeds 100 ms.");}
+                var gap=NativeAudioGap.Plan(error);
+                if(gap.Fatal){NativeDiagnosticLog.Write("native.audio.discontinuity",error,received,submitted,pending);throw new IOException("Native audio clock discontinuity exceeds 750 ms.");}
+                if(gap.SilenceFrames!=0||gap.DropInput)
+                {
+                    NativeDiagnosticLog.Write("native.audio.recovery",error,gap.SilenceFrames,gap.DropInput?1:0,received,submitted,pending);
+                    filtered=0;
+                    if(gap.DropInput){Array.Clear(input);continue;}
+                    // Replace the delayed block as well: it may contain pre-stall capture.
+                    // Preserve the continuous AAC sample clock, with no timestamp jump.
+                    Array.Clear(input);
+                    for(int i=0;i<gap.SilenceFrames;i++)CommitSample(0,0);
+                    error=0;
+                }
                 filtered=filtered*0.98+error*0.02;
                 int adjustment=Math.Abs(filtered)<60?0:Math.Clamp((int)Math.Round(filtered/120),-2,2);
                 int samples=960+adjustment;corrected+=adjustment;
@@ -184,19 +206,13 @@ internal sealed partial class NativeEngineModule
                 {
                     double source=j*959.0/Math.Max(1,samples-1);
                     int a=(int)source,b=Math.Min(959,a+1);double frac=source-a;
-                    for(int ch=0;ch<2;ch++)
+                    short Interpolate(int ch)
                     {
                         short x=BinaryPrimitives.ReadInt16LittleEndian(input.AsSpan(a*4+ch*2,2));
                         short y=BinaryPrimitives.ReadInt16LittleEndian(input.AsSpan(b*4+ch*2,2));
-                        block[pending*2+ch]=(short)Math.Round(x+(y-x)*frac);
+                        return (short)Math.Round(x+(y-x)*frac);
                     }
-                    if(++pending==1024)
-                    {
-                        stage=4;int result=push(handle,block,1024,submitted);
-                        if(result==0){Pull();result=push(handle,block,1024,submitted);}
-                        if(result!=1)throw new IOException("Native AAC input failed.");
-                        submitted+=1024;pending=0;Pull();
-                    }
+                    CommitSample(Interpolate(0),Interpolate(1));
                 }
                 if(Stopwatch.GetElapsedTime(lastReport,now)>=TimeSpan.FromSeconds(5))
                 {

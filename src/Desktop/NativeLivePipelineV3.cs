@@ -238,11 +238,12 @@ internal sealed partial class NativeEngineModule
                 if(transition)
                 {
                     NativeDiagnosticLog.Write("native.privacy.transition",index,scene==3?1:0,timestamp,approved?1:0);
+                    if(scene==3)NativeDiagnosticLog.Write("native.capture.slate",index,approved?1:0,r,age,fresh?1:0,repeat?1:0);
                     NativeDiagnosticLog.Write("native.scene.transition",index,scene,timestamp,request.Generation);
                     if(index==0)
                     {
                         preview.ClearNative();
-                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>"Native privacy slate active; waiting for approved window.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
+                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?"Native privacy slate active; approved source has no fresh frame.":"Native privacy slate active; waiting for approved window.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
                         state(label);status(label);
                     }
                 }

@@ -101,6 +101,7 @@ internal static class GpuAudioPipeline
                     module.MixAudio(g,m,output,selected?882:960,gg,mg);
                     double elapsed=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                     count++;total+=elapsed;max=Math.Max(max,elapsed);
+                    if(config.NativeFull&&elapsed>60){Array.Clear(output);NativeDiagnosticLog.Write("native.audio.mixer.stall",elapsed);}
                     // Fail closed if approval or mute changes while the GPU is processing.
                     if(gameAllowed&&!GameAllowed(id)||micAllowed&&!MicAllowed())Array.Clear(output);
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
