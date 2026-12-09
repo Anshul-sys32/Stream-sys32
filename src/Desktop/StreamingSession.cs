@@ -272,8 +272,8 @@ internal sealed class StreamingSession
         this.config = config; this.route = route; this.targets = targets;
         bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
-        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:103,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
+        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
         if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)

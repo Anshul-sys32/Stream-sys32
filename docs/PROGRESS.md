@@ -123,3 +123,5 @@ Native GIF iteration: managed WIC decoding and bounded per-group frame cache, on
 
 ## Combined native candidate v0.2.0 / desktop v0.4.44
 Experimental imported engine only. Adds selected-monitor WGC (explicit identity, topology guard), Media Foundation camera with exact unique name, one camera owner and bounded latest-frame cache, GPU mask compositing/blur, reusable GIF layer bitmaps, optional single-flight NVENC completion events limited to local tests. CPU inference and camera BGRA copy remain. No full multi-monitor mosaic, multi-flight live NVENC or stable promotion yet. Test all features together with new bounded numeric events and 4 MiB log rotation. FFmpeg remains independent and supported.
+
+Cross-device evidence added: Android discard begin/end numeric logcat events, desktop configuration/source/camera timing/failure events and bounded test timeline with phone frame and termination counters. Physical testing is still required; no target FPS or decoded-image guarantee.

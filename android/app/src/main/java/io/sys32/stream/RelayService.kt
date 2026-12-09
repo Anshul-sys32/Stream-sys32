@@ -361,11 +361,14 @@ class RelayService : Service() {
     private val rawEncoderPermit = Semaphore(1)
     private val rawAudioPermit = Semaphore(1)
     private val discardPermits = Semaphore(4)
+    private val diagnosticDiscardId=AtomicLong()
     private fun handleDiscard(client: SSLSocket,input: InputStream) {
         if(!discardPermits.tryAcquire())return
         count.incrementAndGet();discardActive.incrementAndGet()
         val previewId = RelayPreview.open()
         PhoneEventLog.add("Local encoded relay test started")
+        val diagnosticId=diagnosticDiscardId.incrementAndGet()
+        android.util.Log.i("SS32Native","discard.begin $diagnosticId")
         var endReason="eof";var videoFrames=0L;var audioFrames=0L;var idrs=0L;var totalBytes=0L
         val startedAt=System.nanoTime()/1_000_000
         val telemetry = Executors.newSingleThreadScheduledExecutor()
@@ -407,7 +410,11 @@ class RelayService : Service() {
             if(!running)endReason="relay-stopped"
             runCatching { client.close() };telemetry.shutdownNow()
             RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
-            PhoneEventLog.add("Local encoded relay test ended · $endReason · duration ${System.nanoTime()/1_000_000-startedAt} ms · video $videoFrames · AAC $audioFrames · keyframes $idrs · media bytes $totalBytes")
+            val duration=System.nanoTime()/1_000_000-startedAt
+            PhoneEventLog.add("Local encoded relay test ended · $endReason · duration $duration ms · video $videoFrames · AAC $audioFrames · keyframes $idrs · media bytes $totalBytes")
+            // Fixed event names and numeric counters only. Do not log peers, media or pairing material.
+            val reason=when(endReason){"eof"->0;"media-timeout"->1;"partial-eof"->2;"tls-closed"->3;"socket-closed"->4;"invalid-media"->5;"relay-stopped"->6;else->7}
+            android.util.Log.i("SS32Native","discard.end $diagnosticId $reason $duration $videoFrames $audioFrames $idrs $totalBytes")
         }
     }
     private fun handleFanout(client: SSLSocket, input: InputStream, allowed: Set<String>, telemetry: Boolean) {

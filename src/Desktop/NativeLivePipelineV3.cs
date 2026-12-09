@@ -52,6 +52,7 @@ internal sealed partial class NativeEngineModule
         double elapsed=0,max=0,maxAge=0;
         int? previousScene=null;bool forceIdr=true,needFresh=true;
         uint? previous=null;byte[]? sps=null,pps=null;
+        int cameraUploads=0;double cameraUploadMs=0,cameraUploadMax=0;
         Action? updateCamera=null;bool cameraLayerFresh=false;long cameraSeen=0;int cameraSlot=-1;byte[]? cameraPixels=null,cameraMask=null;
         NativeSceneMedia.Animation? animation=null;Action<int>? uploadAnimation=null;int animationFrame=-1;
         try
@@ -110,7 +111,8 @@ internal sealed partial class NativeEngineModule
                             float x=(float)item.X/scene.Width,y=(float)item.Y/scene.Height,dw=(float)item.Width/scene.Width,dh=(float)item.Height/scene.Height,sx=crop.Left/100f,sy=crop.Top/100f,cw=(100-crop.Left-crop.Right)/100f,ch=(100-crop.Top-crop.Bottom)/100f;
                             if(fx==null)UploadPixels(slot,cameraPixels,640,360,x,y,dw,dh,sx,sy,cw,ch);
                             else if(fx(source,slot,cameraPixels,cameraPixels.Length,cameraMask,cameraMask.Length,(int)config.CameraBackground,config.BlurStrength,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU camera effect failed.");}
-                            if(!cameraLayerFresh)NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,Stopwatch.GetElapsedTime(begin).TotalMilliseconds);
+                            double ms=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;cameraUploads++;cameraUploadMs+=ms;cameraUploadMax=Math.Max(cameraUploadMax,ms);
+                            if(!cameraLayerFresh)NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);
                             cameraLayerFresh=true;
                         };
                     }
@@ -135,6 +137,7 @@ internal sealed partial class NativeEngineModule
                     var avg=frames==0?0:elapsed/frames;
                     NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current,repeated);
                     if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
+                    if(camera!=null){NativeDiagnosticLog.Write("native.camera.layer.timing",index,cameraUploads/seconds,cameraUploads==0?0:cameraUploadMs/cameraUploads,cameraUploadMax);cameraUploads=0;cameraUploadMs=cameraUploadMax=0;}
                     if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
                     var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
                     if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
@@ -154,7 +157,7 @@ internal sealed partial class NativeEngineModule
                 late+=pacer.Wait(cadence.Current,ct);
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
                 bool approved=Approved();
-                if(monitorMode&&!approved)throw new IOException("Selected monitor identity or geometry changed.");
+                if(monitorMode&&!approved){NativeDiagnosticLog.Write("native.display.change",index);throw new IOException("Selected monitor identity or geometry changed.");}
                 if(!approved||request.Mode!=0){needFresh=true;lastFresh=0;}
                 int r=0,age=1000;IntPtr texture=IntPtr.Zero;
                 if(approved&&(request.Mode==0||encoder==IntPtr.Zero))

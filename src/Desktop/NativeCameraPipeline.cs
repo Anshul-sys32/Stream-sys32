@@ -40,11 +40,12 @@ internal sealed partial class NativeEngineModule
     internal void RunNativeCamera(CaptureConfig config,NativeCameraMailbox mailbox,CancellationToken token)
     {
         var open=Export<CameraOpenCall>("ss32_camera_open");var read=Export<CameraReadCall>("ss32_camera_read");var close=Export<CloseCall>("ss32_camera_close");
-        using var model=config.CameraBackground==CameraEffect.None?null:new CameraEffects(CameraEffects.ModelPath);
+        CameraEffects? model=null;
         var frame=new byte[NativeCameraMailbox.Bytes];var mask=new byte[NativeCameraMailbox.MaskBytes];var rgb=new byte[640*360*3];
         int error=0,stage=2;IntPtr camera=IntPtr.Zero;long last=Stopwatch.GetTimestamp(),next=0;int count=0;double total=0,max=0;
         try{
-            camera=open(config.CameraDevice!,out error);if(camera==IntPtr.Zero)throw new IOException("Native camera open failed.");
+            stage=1;if(config.CameraBackground!=CameraEffect.None)model=new CameraEffects(CameraEffects.ModelPath);
+            stage=2;camera=open(config.CameraDevice!,out error);if(camera==IntPtr.Zero)throw new IOException("Native camera open failed.");
             NativeDiagnosticLog.Write("native.camera.ready",640,360,(int)config.CameraBackground);
             while(!token.IsCancellationRequested){
                 stage=3;int r=read(camera,frame,frame.Length,out error);if(r<0)throw new IOException("Native camera read failed.");if(r==0){token.WaitHandle.WaitOne(5);continue;}
@@ -57,6 +58,6 @@ internal sealed partial class NativeEngineModule
             }
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
         catch(Exception e){NativeDiagnosticLog.Write("native.camera.failure",stage,error,e.HResult);throw;}
-        finally{mailbox.Clear();Array.Clear(frame);Array.Clear(mask);Array.Clear(rgb);if(camera!=IntPtr.Zero)close(camera);NativeDiagnosticLog.Write("native.camera.stop");}
+        finally{model?.Dispose();mailbox.Clear();Array.Clear(frame);Array.Clear(mask);Array.Clear(rgb);if(camera!=IntPtr.Zero)close(camera);NativeDiagnosticLog.Write("native.camera.stop");}
     }
 }
