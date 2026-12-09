@@ -19,8 +19,14 @@ public partial class MainWindow
     private System.Windows.Threading.DispatcherTimer? shortcutTimer;
     private HwndSource? hotkeySource;
     private readonly HashSet<int> registeredHotkeys=new();
+    private readonly Dictionary<string,int> liveShortcutIds=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,(string Name,Action Run)> liveShortcutTargets=new(StringComparer.Ordinal);
+    private readonly Dictionary<int,Shortcut> activeShortcutBindings=new();
+    private readonly HashSet<int> blockedShortcutIds=new();
+    private int nextLiveShortcutId=0x6000;
+    private bool shortcutCapture,restoringEmergency;
     public sealed record Shortcut(uint Modifiers,int VirtualKey);
-    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera,Shortcut? Microphone=null,bool HasMicrophoneSetting=false,int PushToTalkKey=PushToTalkGate.DefaultKey,Shortcut? Ending=null,Shortcut? Layout=null,Dictionary<string,Shortcut>? Scenes=null);
+    public sealed record ShortcutSettings(Shortcut? Break,Shortcut? Camera,Shortcut? Microphone=null,bool HasMicrophoneSetting=false,int PushToTalkKey=PushToTalkGate.DefaultKey,Shortcut? Ending=null,Shortcut? Layout=null,Dictionary<string,Shortcut>? Scenes=null,bool EmergencyEnabled=false);
     private static readonly Shortcut Emergency=new(7,0x7A);
     private static readonly Shortcut DefaultBreak=new(3,0x78);
     private static readonly Shortcut DefaultCamera=new(3,0x79);
@@ -93,6 +99,7 @@ public partial class MainWindow
                  var mic=saved.HasMicrophoneSetting?saved.Microphone:DefaultMicrophone;
                  microphoneShortcut=ValidShortcut(mic)&&mic!=Emergency&&(mic==null||mic!=breakShortcut&&mic!=cameraShortcut)?mic:null;
                  pushToTalkKey=PushToTalkGate.ValidKey(saved.PushToTalkKey)?saved.PushToTalkKey:PushToTalkGate.DefaultKey;
+                 StopHotkeyEnabled.IsChecked=saved.EmergencyEnabled;
                  foreach(var pair in new[]{("ending",saved.Ending),("layout",saved.Layout)})if(pair.Item2 is {} b&&ValidShortcut(b)&&!Conflict(pair.Item1,b))AssignShortcut(pair.Item1,b);
                  if(saved.Scenes!=null)foreach(var kv in saved.Scenes.Take(4))if(Guid.TryParseExact(kv.Key,"N",out _)&&kv.Value!=null&&ValidShortcut(kv.Value)&&!Conflict(kv.Key,kv.Value))sceneShortcuts[kv.Key]=kv.Value;}
             }
@@ -115,8 +122,8 @@ public partial class MainWindow
         {
             Directory.CreateDirectory(Path.GetDirectoryName(ShortcutPath)!);
             var temp=ShortcutPath+".tmp";
-            File.WriteAllText(temp,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut,microphoneShortcut,true,pushToTalkKey,endingShortcut,layoutShortcut,sceneShortcuts)));File.Move(temp,ShortcutPath,true);
-            ShortcutStatus.Text="Saved. Shortcuts register when a session starts.";
+            File.WriteAllText(temp,JsonSerializer.Serialize(new ShortcutSettings(breakShortcut,cameraShortcut,microphoneShortcut,true,pushToTalkKey,endingShortcut,layoutShortcut,sceneShortcuts,StopHotkeyEnabled.IsChecked==true)));File.Move(temp,ShortcutPath,true);
+            ShortcutStatus.Text=session==null?"Saved. Shortcuts register when a session starts.":"Saved. Available shortcuts are active; unavailable actions apply when enabled.";
         }
         catch {ShortcutStatus.Text="Shortcuts applied for this run, but could not be saved.";}
         RenderShortcutSettings();
@@ -141,7 +148,7 @@ public partial class MainWindow
     }
     private void BeginSceneShortcut(object sender,RoutedEventArgs e)
     {
-        if(session!=null||!Config.IsEnabled||sender is not Button {Tag:string target})return;
+        if(!CanEditSceneShortcuts||sender is not Button {Tag:string target})return;
         CancelPushToTalkBinding();
         var dialog=new Window{Owner=this,Title="Choose shortcut",Width=470,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize};
         ApplySecondaryTheme(dialog,this);
@@ -176,16 +183,36 @@ public partial class MainWindow
             if(logical!=0)Accept(PushToTalkGate.PhysicalMouseKey(logical,GetSystemMetrics(23)!=0),WpfModifiers());
         };
         dialog.Content=panel;dialog.Loaded+=(_,_)=>cancel.Focus();
-        if(dialog.ShowDialog()==true&&captured!=null){AssignShortcut(target,captured);SaveShortcutSettings();}
+        shortcutCapture=true;
+        try
+        {
+            if(dialog.ShowDialog()==true&&captured!=null&&CanEditSceneShortcuts)
+            {
+                if(Conflict(target,captured))ShortcutStatus.Text="Conflicts with another studio shortcut.";
+                else if(TryUpdateLiveShortcut(target,captured)){AssignShortcut(target,captured);SaveShortcutSettings();}
+            }
+        }
+        finally
+        {
+            shortcutCapture=false;
+            // A key used in the editor must be released before it can trigger a live action.
+            foreach(var pair in activeShortcutBindings)if(ShortcutHeld(pair.Value.VirtualKey))blockedShortcutIds.Add(pair.Key);
+            for(int i=0;i<observedShortcuts.Count;i++)
+            {
+                var item=observedShortcuts[i];
+                observedShortcuts[i]=(item.Id,item.Binding,new ShortcutPressGate(ShortcutRules.ModifierBit(item.Binding.VirtualKey)!=0));
+            }
+            RefreshShortcutPolling();
+        }
     }
     private void ClearSceneShortcut(object sender,RoutedEventArgs e)
     {
-        if(session!=null||sender is not Button {Tag:string target})return;
-        AssignShortcut(target,null);SaveShortcutSettings();
+        if(!CanEditSceneShortcuts||sender is not Button {Tag:string target})return;
+        if(TryUpdateLiveShortcut(target,null)){AssignShortcut(target,null);SaveShortcutSettings();}
     }
     private void ResetSceneShortcuts(object sender,RoutedEventArgs e)
     {
-        if(session!=null)return;
+        if(session!=null||!Config.IsEnabled)return;
         CancelPushToTalkBinding();breakShortcut=DefaultBreak;cameraShortcut=DefaultCamera;microphoneShortcut=DefaultMicrophone;
         endingShortcut=layoutShortcut=null;sceneShortcuts.Clear();pushToTalkKey=PushToTalkGate.DefaultKey;SaveShortcutSettings();
     }
@@ -250,62 +277,138 @@ public partial class MainWindow
     private static bool ShortcutHeld(int vk)=>(ShortcutKeyState(vk)&0x8000)!=0;
     private static uint CurrentShortcutModifiers()
         =>(ShortcutHeld(0x12)?1u:0u)|(ShortcutHeld(0x11)?2u:0u)|(ShortcutHeld(0x10)?4u:0u)|((ShortcutHeld(0x5B)||ShortcutHeld(0x5C))?8u:0u);
+    private bool InstallSessionShortcut(int id,Shortcut binding,Action action)
+    {
+        if(ShortcutRules.UseRegistration(binding.Modifiers,binding.VirtualKey))
+        {
+            if(hotkeySource==null||!RegisterHotKey(hotkeySource.Handle,id,binding.Modifiers|NoRepeat,(uint)binding.VirtualKey))return false;
+            registeredHotkeys.Add(id);
+        }
+        else observedShortcuts.Add((id,binding,new ShortcutPressGate(ShortcutRules.ModifierBit(binding.VirtualKey)!=0)));
+        sessionShortcutActions[id]=action;
+        activeShortcutBindings[id]=binding;
+        if(ShortcutHeld(binding.VirtualKey))blockedShortcutIds.Add(id);
+        return true;
+    }
+    private bool RemoveSessionShortcut(int id)
+    {
+        if(registeredHotkeys.Contains(id))
+        {
+            if(hotkeySource==null||!UnregisterHotKey(hotkeySource.Handle,id))return false;
+            registeredHotkeys.Remove(id);
+        }
+        observedShortcuts.RemoveAll(item=>item.Id==id);
+        sessionShortcutActions.Remove(id);activeShortcutBindings.Remove(id);blockedShortcutIds.Remove(id);
+        return true;
+    }
+    private bool TryUpdateLiveShortcut(string target,Shortcut? binding)
+    {
+        if(session==null)return true;
+        if(!CanEditSceneShortcuts){ShortcutStatus.Text="Session is stopping or reconnecting. Retry when ready.";return false;}
+        if(!liveShortcutTargets.TryGetValue(target,out var action))return true; // Action unavailable in this session.
+        bool hasOld=liveShortcutIds.TryGetValue(target,out int oldId);
+        if(hasOld&&activeShortcutBindings[oldId]==binding)return true;
+        int newId=0;
+        if(binding!=null)
+        {
+            if(nextLiveShortcutId>0xbfff){ShortcutStatus.Text="Live shortcut ID limit reached. Keep the existing binding until the app is restarted.";return false;}
+            newId=nextLiveShortcutId++;
+            if(!InstallSessionShortcut(newId,binding,action.Run))
+            {
+                ShortcutStatus.Text="Windows or another app reserves "+ShortcutText(binding)+". Previous binding kept.";
+                return false;
+            }
+        }
+        // UI-thread transaction: acquire replacement before releasing old registration.
+        if(hasOld&&!RemoveSessionShortcut(oldId))
+        {
+            if(newId!=0&&!RemoveSessionShortcut(newId))
+            {
+                // Retain the OS registration for end-of-session cleanup, but never dispatch it.
+                sessionShortcutActions.Remove(newId);activeShortcutBindings.Remove(newId);blockedShortcutIds.Remove(newId);
+            }
+            ShortcutStatus.Text="Could not release the old shortcut. Previous binding kept.";
+            return false;
+        }
+        if(newId==0)liveShortcutIds.Remove(target);else liveShortcutIds[target]=newId;
+        RefreshShortcutPolling();
+        return true;
+    }
+    private void EmergencyShortcutChanged(object sender,RoutedEventArgs e)
+    {
+        if(restoringEmergency)return;
+        bool enabled=StopHotkeyEnabled.IsChecked==true;
+        if(!TryUpdateLiveShortcut("emergency",enabled?Emergency:null))
+        {
+            restoringEmergency=true;
+            try{StopHotkeyEnabled.IsChecked=!enabled;}finally{restoringEmergency=false;}
+            return;
+        }
+        SaveShortcutSettings();
+    }
+    private void RefreshShortcutPolling()
+    {
+        bool needed=session!=null&&(observedShortcuts.Count>0||blockedShortcutIds.Count>0);
+        if(needed&&shortcutTimer==null)
+        {
+            shortcutTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(15)};
+            shortcutTimer.Tick+=PollSceneShortcuts;shortcutTimer.Start();
+        }
+        else if(!needed&&shortcutTimer!=null){shortcutTimer.Stop();shortcutTimer.Tick-=PollSceneShortcuts;shortcutTimer=null;}
+    }
     private void RegisterSessionHotkey()
     {
         ReleaseSessionHotkey();
         var active=session;if(active==null)return;
         hotkeySource=PresentationSource.FromVisual(this) as HwndSource;
         if(hotkeySource!=null)hotkeySource.AddHook(HandleSessionHotkey);
-        void Register(int id,Shortcut? binding,string name,Action action)
+        void Register(string target,int id,Shortcut? binding,string name,Action action)
         {
+            liveShortcutTargets[target]=(name,action);
             if(binding==null)return;
-            sessionShortcutActions[id]=action;
-            // Only ordinary modified keyboard shortcuts use Windows registration.
-            // Single keys, modifier-only and mouse buttons are observed, not consumed.
-            if(ShortcutRules.UseRegistration(binding.Modifiers,binding.VirtualKey))
+            if(InstallSessionShortcut(id,binding,action))
             {
-                if(hotkeySource!=null&&RegisterHotKey(hotkeySource.Handle,id,binding.Modifiers|NoRepeat,(uint)binding.VirtualKey))
-                {registeredHotkeys.Add(id);Log(name+": "+ShortcutText(binding));return;}
-                sessionShortcutActions.Remove(id);Log(name+" unavailable ("+ShortcutText(binding)+"); Windows or another app may reserve it. Use the studio button.");return;
+                liveShortcutIds[target]=id;
+                Log(name+": "+ShortcutText(binding)+(registeredHotkeys.Contains(id)?"":" (non-consuming)"));
             }
-            observedShortcuts.Add((id,binding,new ShortcutPressGate(ShortcutRules.ModifierBit(binding.VirtualKey)!=0)));Log(name+": "+ShortcutText(binding)+" (non-consuming)");
+            else Log(name+" unavailable ("+ShortcutText(binding)+"); Windows or another app may reserve it. Use the studio button.");
         }
-        if(StopHotkeyEnabled.IsChecked==true)Register(StopHotkeyId,Emergency,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop();});
-        if(active.HasBreakScene)Register(BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false));
-        if(active.HasCameraScene)Register(CameraHotkeyId,cameraShortcut,"Full-screen camera toggle",()=>_ = SwitchSceneAsync(true));
-        if(MicrophoneDevice.Text.Trim().Length>0)Register(MicrophoneHotkeyId,microphoneShortcut,active.PushToTalkEnabled?"Push-to-talk arm / disable":"Microphone mute toggle",()=>_ = ToggleMicrophoneAsync());
-        if(active.HasEndingScene)Register(EndingHotkeyId,endingShortcut,"Ending screen toggle",()=>_ = SwitchEndingSceneAsync());
+        Register("emergency",StopHotkeyId,StopHotkeyEnabled.IsChecked==true?Emergency:null,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop();});
+        if(active.HasBreakScene)Register("break",BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false));
+        if(active.HasCameraScene)Register("camera",CameraHotkeyId,cameraShortcut,"Full-screen camera toggle",()=>_ = SwitchSceneAsync(true));
+        if(MicrophoneDevice.Text.Trim().Length>0)Register("mic",MicrophoneHotkeyId,microphoneShortcut,active.PushToTalkEnabled?"Push-to-talk arm / disable":"Microphone mute toggle",()=>_ = ToggleMicrophoneAsync());
+        if(active.HasEndingScene)Register("ending",EndingHotkeyId,endingShortcut,"Ending screen toggle",()=>_ = SwitchEndingSceneAsync());
         if(active.CustomScenes.Count>0)
         {
-            Register(LayoutHotkeyId,layoutShortcut,"Return to stream layout",()=>{if(customActive!=-1||breakActive)_=SelectCustomScene(active,-1);});
+            Register("layout",LayoutHotkeyId,layoutShortcut,"Return to stream layout",()=>{if(customActive!=-1||breakActive)_=SelectCustomScene(active,-1);});
             for(int i=0;i<active.CustomScenes.Count;i++)
             {
                 int index=i;var scene=active.CustomScenes[i];
-                Register(CustomHotkeyBase+i,sceneShortcuts.GetValueOrDefault(scene.Id),"Scene: "+scene.Name,()=>{if(customActive!=index||breakActive)_=SelectCustomScene(active,index);});
+                Register(scene.Id,CustomHotkeyBase+i,sceneShortcuts.GetValueOrDefault(scene.Id),"Scene: "+scene.Name,()=>{if(customActive!=index||breakActive)_=SelectCustomScene(active,index);});
             }
         }
-        if(observedShortcuts.Count>0)
-        {
-            shortcutTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(15)};
-            shortcutTimer.Tick+=PollSceneShortcuts;shortcutTimer.Start();
-        }
+        RefreshShortcutPolling();
         if(active.PushToTalkEnabled)Log("Push to talk: hold "+PushToTalkKeyText()+"; release to mute.");
     }
     private void PollSceneShortcuts(object? sender,EventArgs e)
     {
         if(session==null||session.IsStopping||session.Completion.IsCompleted)return;
+        if(shortcutCapture)return;
+        foreach(int id in blockedShortcutIds.ToArray())if(!activeShortcutBindings.TryGetValue(id,out var binding)||!ShortcutHeld(binding.VirtualKey))blockedShortcutIds.Remove(id);
         uint mods=CurrentShortcutModifiers();
         foreach(var item in observedShortcuts.ToArray())
         {
+            if(blockedShortcutIds.Contains(item.Id))continue;
             bool held=ShortcutHeld(item.Binding.VirtualKey);
             bool match=(mods&~ShortcutRules.ModifierBit(item.Binding.VirtualKey))==item.Binding.Modifiers;
             if(item.Gate.Observe(held,match)&&sessionShortcutActions.TryGetValue(item.Id,out var run))run();
         }
+        RefreshShortcutPolling();
     }
     private void ReleaseSessionHotkey()
     {
         if(shortcutTimer!=null){shortcutTimer.Stop();shortcutTimer.Tick-=PollSceneShortcuts;shortcutTimer=null;}
-        observedShortcuts.Clear();sessionShortcutActions.Clear();
+        observedShortcuts.Clear();sessionShortcutActions.Clear();liveShortcutIds.Clear();liveShortcutTargets.Clear();activeShortcutBindings.Clear();blockedShortcutIds.Clear();
         if(hotkeySource!=null)
         {
             foreach(int id in registeredHotkeys)UnregisterHotKey(hotkeySource.Handle,id);
@@ -317,7 +420,7 @@ public partial class MainWindow
     {
         int id=(int)wParam.ToInt64();
         if(message!=0x0312||!registeredHotkeys.Contains(id)||session==null||session.IsStopping||session.Completion.IsCompleted)return IntPtr.Zero;
-        handled=true;if(sessionShortcutActions.TryGetValue(id,out var run))run();
+        handled=true;if(!shortcutCapture&&!blockedShortcutIds.Contains(id)&&sessionShortcutActions.TryGetValue(id,out var run))run();
         return IntPtr.Zero;
     }
 

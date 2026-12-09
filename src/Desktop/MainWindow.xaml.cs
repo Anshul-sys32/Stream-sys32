@@ -53,6 +53,8 @@ public partial class MainWindow : Window
         Ffmpeg.TextChanged+=(_,_)=>ResetEngineSelection();Encoder.SelectionChanged+=(_,_)=>ResetEngineSelection();
         LoadTheme();
         LoadShortcutSettings();
+        StopHotkeyEnabled.Checked+=EmergencyShortcutChanged;
+        StopHotkeyEnabled.Unchecked+=EmergencyShortcutChanged;
         LoadOfficialPlatformOAuth();
         InitLiveControls();
         LoadCaptureDisplays();
@@ -68,6 +70,7 @@ public partial class MainWindow : Window
         NetworkChanged(this, null);
         Config.SelectionChanged += (_,e) => { if (ReferenceEquals(e.OriginalSource,Config)) RefreshWorkflow(); };
         Config.IsEnabledChanged += (_,_) => RefreshWorkflow();
+        WorkflowMonitor.SelectionChanged += (_,e) => {if(ReferenceEquals(e.OriginalSource,WorkflowMonitor)){if(!ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage))RestoreLiveSettingsDetail();RefreshWorkflow();}};
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
@@ -102,10 +105,47 @@ public partial class MainWindow : Window
     {
         if(DestinationEmpty!=null)DestinationEmpty.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
     }
+    private TabItem? liveSettingsSource;
+    private bool IsLiveShortcutEditor=>monitoring&&ReferenceEquals(WorkflowMonitor?.SelectedItem,LiveSettingsDetailPage)&&ReferenceEquals(liveSettingsSource,ShortcutSettingsPage);
+    private bool CanEditSceneShortcuts=>session is {} active?IsLiveShortcutEditor&&!active.IsStopping&&!active.Completion.IsCompleted&&!bitrateRestarting:Config.IsEnabled||IsLiveShortcutEditor;
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
-        if (!Config.IsEnabled || monitoring || session != null) return;
+        if(monitoring){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();return;}
+        if (!Config.IsEnabled || session != null) return;
         NavigateCard(5);
+    }
+    private void OpenLiveSettingsDetail(object sender,RoutedEventArgs e)
+    {
+        if(!monitoring||sender is not Button b)return;
+        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,_=>null};
+        if(source==null)return;
+        RestoreLiveSettingsDetail();
+        // Reuse the existing editor without unlocking the session configuration.
+        var content=source.Content;
+        source.Content=null;
+        liveSettingsSource=source;
+        LiveSettingsDetailHost.Content=content;
+        LiveSettingsDetailPage.Header=source.Header;
+        WorkflowMonitor.SelectedItem=LiveSettingsDetailPage;
+        RefreshWorkflow();
+    }
+    private void RestoreLiveSettingsDetail()
+    {
+        if(liveSettingsSource==null)return;
+        var source=liveSettingsSource;
+        liveSettingsSource=null;
+        var content=LiveSettingsDetailHost.Content;
+        LiveSettingsDetailHost.Content=null;
+        source.Content=content;
+        RefreshLiveShortcutRestrictions();
+    }
+    private void RefreshLiveShortcutRestrictions()
+    {
+        if(ChangePttBinding==null||ResetShortcutBindings==null||LiveShortcutRestriction==null||Config==null)return;
+        bool locked=session!=null||!Config.IsEnabled;
+        ChangePttBinding.IsEnabled=!locked;
+        ResetShortcutBindings.IsEnabled=!locked;
+        LiveShortcutRestriction.Visibility=IsLiveShortcutEditor&&locked?Visibility.Visible:Visibility.Collapsed;
     }
     private void OpenWorkflowPage(object sender, RoutedEventArgs e)
     {
@@ -121,6 +161,7 @@ public partial class MainWindow : Window
     {
         if(sender is not Button b||b.Tag is not string key)return;
         if(key=="help"){ShowFirstStreamGuide(sender,e);return;}
+        if(key=="settings"&&monitoring){OpenSettings(sender,e);return;}
         if(key is "monitor" or "logs")
         {
             if(!monitoring)
@@ -152,14 +193,14 @@ public partial class MainWindow : Window
         if(NavHome==null||NavHelp==null)return;
         bool locked=busy||session!=null||monitoring&&StopButton.IsEnabled;
         var navs=new[]{NavHome,NavSetup,NavDestinations,NavScenes,NavMonitor,NavSettings,NavProfiles,NavTools,NavLogs};
-        Button? selected=monitoring?(WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
+        Button? selected=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsPage)||ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?NavSettings:WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
             ReferenceEquals(Config.SelectedItem,StudioHomePage)?NavHome:
             page is 0 or 1 or 13 or 33?NavSetup:page is 2 or 17 or 41 or 42?NavDestinations:page is 3 or 34 or 35 or 36?NavScenes:
             page==4?NavSetup:page==10||workflowParents.Contains(10)?NavProfiles:page==21?NavTools:NavSettings;
         foreach(var nav in navs)
         {
             bool liveNav=nav==NavMonitor||nav==NavLogs;
-            nav.IsEnabled=liveNav?(monitoring||!locked):!locked;
+            nav.IsEnabled=liveNav||nav==NavSettings?(monitoring||!locked):!locked;
             bool current=nav==selected;
             nav.SetResourceReference(Control.BackgroundProperty,current?"HoverBrush":"CanvasBrush");
             nav.SetResourceReference(Control.BorderBrushProperty,current?"AccentBrush":"CanvasBrush");
@@ -184,6 +225,7 @@ public partial class MainWindow : Window
     {
         if (monitoring)
         {
+            if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();return;}
             if(WorkflowMonitor.SelectedIndex!=0) { WorkflowMonitor.SelectedIndex=0; RefreshWorkflow(); return; }
             if(session!=null || !Config.IsEnabled) return;
             monitoring=false; WorkflowMonitor.Visibility=Visibility.Collapsed; Config.Visibility=Visibility.Visible; Config.SelectedIndex=4; RefreshWorkflow(); return;
@@ -217,6 +259,7 @@ public partial class MainWindow : Window
     {
         if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
+        RefreshLiveShortcutRestrictions();
         RefreshSidebar(page,!Config.IsEnabled);
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
@@ -231,7 +274,7 @@ public partial class MainWindow : Window
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0&&!ReferenceEquals(Config.SelectedItem,StudioHomePage)?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
-        WorkflowBack.Content=monitoring?(WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
+        WorkflowBack.Content=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?"Back to settings":WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
         WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
