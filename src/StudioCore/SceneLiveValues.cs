@@ -15,7 +15,7 @@ public sealed class SceneLiveValues
     private static readonly Regex Token=new(@"\{\{([a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*)\}\}",RegexOptions.CultureInvariant);
     private readonly object gate=new();
     private readonly HashSet<string> allowed;
-    private Dictionary<string,string> external=new(StringComparer.Ordinal),manual=new(StringComparer.Ordinal);
+    private Dictionary<string,string> external=new(StringComparer.Ordinal),tracker=new(StringComparer.Ordinal),manual=new(StringComparer.Ordinal);
     private long version;
     public SceneLiveValues(IEnumerable<string> keys)
     {
@@ -28,14 +28,14 @@ public sealed class SceneLiveValues
     public string[] AllowedKeys=>allowed.OrderBy(k=>k,StringComparer.Ordinal).ToArray();
     public (long Version,IReadOnlyDictionary<string,string> Values) Snapshot()
     {
-        lock(gate){var values=new Dictionary<string,string>(external,StringComparer.Ordinal);foreach(var kv in manual)values[kv.Key]=kv.Value;return(version,values);}
+        lock(gate){var values=new Dictionary<string,string>(external,StringComparer.Ordinal);foreach(var kv in tracker)values[kv.Key]=kv.Value;foreach(var kv in manual)values[kv.Key]=kv.Value;return(version,values);}
     }
     public bool SetManual(string key,string? value)
     {
         if(!allowed.Contains(key)||value!=null&&!ValidValue(value))return false;
         lock(gate){if(value==null){if(manual.Remove(key))version++;}else if(!manual.TryGetValue(key,out var old)||old!=value){manual[key]=value;version++;}return true;}
     }
-    public void ApplyJson(byte[] bytes)
+    public void ApplyJson(byte[] bytes,bool valorantTracker=false)
     {
         if(bytes.Length is <2 or >16384)throw new ArgumentException("Invalid data size.");
         using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=3});
@@ -46,9 +46,9 @@ public sealed class SceneLiveValues
         {
             if(seen.Count>=64||!seen.Add(p.Name)||!ValidKey(p.Name)||p.Value.ValueKind!=JsonValueKind.String)throw new ArgumentException("Invalid field.");
             var v=p.Value.GetString()!;if(!ValidValue(v))throw new ArgumentException("Invalid value.");
-            if(allowed.Contains(p.Name))next.Add(p.Name,v);
+            if(allowed.Contains(p.Name)&&(!valorantTracker||ValorantTrackerStats.Keys.Contains(p.Name,StringComparer.Ordinal)))next.Add(p.Name,v);
         }
-        lock(gate){if(external.Count!=next.Count||next.Any(kv=>!external.TryGetValue(kv.Key,out var old)||old!=kv.Value)){external=next;version++;}}
+        lock(gate){var previous=valorantTracker?tracker:external;if(previous.Count!=next.Count||next.Any(kv=>!previous.TryGetValue(kv.Key,out var old)||old!=kv.Value)){if(valorantTracker)tracker=next;else external=next;version++;}}
     }
     public static string Resolve(string template,IReadOnlyDictionary<string,string> values)
     {
