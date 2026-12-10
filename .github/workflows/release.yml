@@ -56,6 +56,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Parse local relay test harness
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './tools/Test-LocalRelay.ps1').Path,[ref]$tokens,[ref]$parseErrors)
+          if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
       - name: Build native GPU window capture
         shell: pwsh
         run: ./tools/Build-WindowCapture.ps1
@@ -145,7 +152,11 @@ jobs:
             $raw = $null; $minimal = $null; $secret = $null; $parsed = $null; $actual = $null
           }
       - shell: pwsh
-        run: Compress-Archive -Path artifacts/windows/* -DestinationPath Stream-sys32-Windows-x64.zip
+        run: |
+          $root = (Resolve-Path 'artifacts/windows').Path
+          $files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/') } | Sort-Object)
+          ConvertTo-Json -InputObject $files -Compress | Set-Content -LiteralPath (Join-Path $root 'update-files.json') -Encoding utf8NoBOM
+          [IO.Compression.ZipFile]::CreateFromDirectory($root, (Join-Path (Get-Location) 'Stream-sys32-Windows-x64.zip'), [IO.Compression.CompressionLevel]::Optimal, $false)
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release

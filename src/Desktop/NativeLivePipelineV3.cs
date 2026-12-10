@@ -21,13 +21,14 @@ internal sealed partial class NativeEngineModule
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int SceneCall(IntPtr source,int scene);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]private delegate int PreviewCall(IntPtr source,[Out]byte[] bytes,int length);
 
-    internal void RunV3Video(CaptureConfig config,NativeOutputSpec spec,int index,AppWindowCapture.Approval approval,
+    internal void RunV3Video(CaptureConfig config,NativeOutputSpec spec,int index,AppWindowCapture.Approval? approval,
         Task<AppWindowIdentity> chosen,TaskCompletionSource<bool> warm,Task<long> commonOrigin,TaskCompletionSource<NativeVideoStart> started,
-        Action<FlvPacket> emit,Action<string> state,Action<string> status,NativeSceneControl? scenes,StreamPreview preview,CancellationToken ct)
+        Action<FlvPacket> emit,Action<string> state,Action<string> status,NativeSceneControl? scenes,StreamPreview preview,NativeCameraMailbox? camera,CancellationToken ct)
     {
         var (w,h)=GpuVideoPipeline.Size(spec.Vertical,config.OutputHeight);
-        var openCapture=Export<TextureCaptureOpen>("ss32_gpu_texture_open");
-        bool v4=config.NativeEngine?.Version=="0.1.4";
+        bool monitorMode=config.ApprovedApps==null;
+        var openCapture=Export<TextureCaptureOpen>(monitorMode?"ss32_gpu_monitor_open":"ss32_gpu_texture_open");
+        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
         var readTexture=Export<TextureRead>(v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
         var layerUpload=v4?Export<LayerCall>("ss32_gpu_texture_layer"):null;
         var screenZ=v4?Export<SceneCall>("ss32_gpu_texture_screen_z"):null;
@@ -36,7 +37,7 @@ internal sealed partial class NativeEngineModule
         var clear=Export<SlateCall>("ss32_gpu_texture_slate");
         var layout=Export<LayoutCall>("ss32_gpu_texture_layout");
         var memory=Export<MemoryCall>("ss32_gpu_texture_memory");
-        var openEncoder=Export<TextureEncoderOpen>("ss32_nvenc_texture_open");
+        var openEncoder=Export<TextureEncoderOpen>(config.NativeAsync?"ss32_nvenc_texture_open_async":"ss32_nvenc_texture_open");
         var encode=Export<EncodeExCall>("ss32_nvenc_texture_frame_ex");
         var reconfigure=Export<BitrateCall>("ss32_nvenc_texture_bitrate");
         var closeEncoder=Export<CloseCall>("ss32_nvenc_texture_close");
@@ -51,16 +52,39 @@ internal sealed partial class NativeEngineModule
         double elapsed=0,max=0,maxAge=0;
         int? previousScene=null;bool forceIdr=true,needFresh=true;
         uint? previous=null;byte[]? sps=null,pps=null;
+        int cameraUploads=0;double cameraUploadMs=0,cameraUploadMax=0;
+        Action? updateCamera=null;bool cameraLayerFresh=false;long cameraSeen=0;int cameraSlot=-1;byte[]? cameraPixels=null,cameraMask=null;
+        SceneRasterWorker? raster=null;
+        int slotTenMode=1;long customRevision=-1;var textUploads=new List<Action>();
+        NativeSceneMedia.Animation? animation=null;Action<int>? uploadAnimation=null;int animationFrame=-1;
         try
         {
             var id=chosen.WaitAsync(ct).GetAwaiter().GetResult();
-            stage=1;source=openCapture(new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
+            IntPtr monitor=monitorMode?config.Display!.ResolveHandle():IntPtr.Zero;
+            if(monitorMode&&monitor==IntPtr.Zero)throw new IOException("Selected monitor no longer exists.");
+            bool Approved()=>monitorMode?config.Display!.Matches(monitor):AppWindowCapture.Foreground(approval!)==id;
+            stage=1;source=openCapture(monitorMode?monitor:new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
+            NativeDiagnosticLog.Write("native.source.mode",index,monitorMode?1:0,config.NativeAsync?1:0);
             if(source==IntPtr.Zero){error=Error();throw new IOException("Native GPU capture initialization failed.");}
+            var liveFilters=config.LiveEnhancement;
+            var applyFilter=liveFilters!=null||config.Enhancement!=null?Export<VideoFilterCall>("ss32_gpu_texture_filters"):null;
+            long filterRevision=0;
+            if(config.Enhancement is {} filter)
+            {
+                stage=18;var apply=applyFilter!;
+                if(apply(source,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation)!=1){error=Error();throw new IOException("Native video enhancement initialization failed.");}
+                NativeDiagnosticLog.Write("native.video.filters",index,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation);
+            }
             NativeDiagnosticLog.Write("native.group.capture.ready",index,w,h,Stopwatch.GetElapsedTime(startup).TotalMilliseconds,pacer.HighResolution?1:0);
+            void UploadPixels(int slot,byte[] pixels,int width,int height,float x,float y,float dw,float dh,float sx,float sy,float cw,float ch)
+            {
+                stage=16;
+                if(layerUpload==null||layerUpload(source,slot,pixels,width,height,pixels.Length,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU image upload failed.");}
+            }
             void Upload(int slot,string path,float x,float y,float dw,float dh,float sx,float sy,float cw,float ch)
             {
-                stage=16;var image=NativeSceneMedia.Decode(path);
-                try{if(layerUpload==null||layerUpload(source,slot,image.Pixels,image.Width,image.Height,image.Pixels.Length,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU image upload failed.");}
+                var image=NativeSceneMedia.Decode(path);
+                try{UploadPixels(slot,image.Pixels,image.Width,image.Height,x,y,dw,dh,sx,sy,cw,ch);
                     NativeDiagnosticLog.Write("native.layer.upload",index,slot,image.Width,image.Height,image.Pixels.Length);}
                 finally{Array.Clear(image.Pixels);}
             }
@@ -68,12 +92,14 @@ internal sealed partial class NativeEngineModule
             {
                 if(config.BreakImage!=null)Upload(10,config.BreakImage,0,0,1,1,0,0,1,1);
                 if(config.EndingImage!=null)Upload(11,config.EndingImage,0,0,1,1,0,0,1,1);
+                if(config.CustomScenes is {Count:>0}||config.Layouts?.For(spec.Vertical).Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Text or LayoutSource.DynamicImage))==true)
+                    raster=new SceneRasterWorker(config,spec.Vertical,index,ct);
             }
             if(config.Layouts!=null)
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source!=LayoutSource.Image)))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1" or "0.2.2")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -81,20 +107,104 @@ internal sealed partial class NativeEngineModule
                 {
                     var item=scene.Layers[z];if(item.Source==LayoutSource.Screen){if(screenZ!(source,z)!=1)throw new IOException("Native screen ordering rejected.");continue;}
                     if(!item.Visible)continue;var crop=item.Crop;
-                    Upload(z,item.Path!,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                    if(item.Source==LayoutSource.Camera)
+                    {
+                        if(camera==null)continue;
+                        if(cameraSlot>=0)throw new IOException("Only one native camera layer is supported.");
+                        cameraSlot=z;int slot=z;cameraPixels=new byte[NativeCameraMailbox.Bytes];cameraMask=new byte[NativeCameraMailbox.MaskBytes];
+                        var fx=config.CameraBackground==CameraEffect.None?null:Export<CameraLayerCall>("ss32_gpu_camera_layer");
+                        updateCamera=()=>{
+                            if(!camera.Copy(cameraPixels,cameraMask,ref cameraSeen,out bool changed))
+                            {
+                                if(cameraLayerFresh){if(Export<SceneCall>("ss32_gpu_texture_layer_clear")(source,slot)!=1)throw new IOException("Native camera layer clear failed.");cameraLayerFresh=false;needFresh=true;NativeDiagnosticLog.Write("native.camera.stale",index);}
+                                cameraSeen=0;return;
+                            }
+                            if(!changed&&cameraLayerFresh)return;
+                            long begin=Stopwatch.GetTimestamp();stage=17;
+                            float x=(float)item.X/scene.Width,y=(float)item.Y/scene.Height,dw=(float)item.Width/scene.Width,dh=(float)item.Height/scene.Height,sx=crop.Left/100f,sy=crop.Top/100f,cw=(100-crop.Left-crop.Right)/100f,ch=(100-crop.Top-crop.Bottom)/100f;
+                            if(fx==null)UploadPixels(slot,cameraPixels,640,360,x,y,dw,dh,sx,sy,cw,ch);
+                            else if(fx(source,slot,cameraPixels,cameraPixels.Length,cameraMask,cameraMask.Length,(int)config.CameraBackground,config.BlurStrength,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU camera effect failed.");}
+                            double ms=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;cameraUploads++;cameraUploadMs+=ms;cameraUploadMax=Math.Max(cameraUploadMax,ms);
+                            if(!cameraLayerFresh)NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);
+                            cameraLayerFresh=true;
+                        };
+                    }
+                    else if(item.Source is LayoutSource.Text or LayoutSource.DynamicImage)
+                    {
+                        int slot=z;long seen=-1;
+                        void UpdateText(){var frame=raster?.Text(slot);if(frame==null||frame.Revision==seen)return;
+                            UploadPixels(slot,frame.Pixels,frame.Width,frame.Height,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                            seen=frame.Revision;NativeDiagnosticLog.Write(item.Source==LayoutSource.DynamicImage?"native.image.layer":"native.text.layer",index,slot);}
+                        UpdateText();textUploads.Add(UpdateText);
+                    }
+                    else if(item.Source==LayoutSource.Gif)
+                    {
+                        if(animation!=null)throw new IOException("Only one native GIF overlay per encoder group is supported.");
+                        var gif=NativeSceneMedia.DecodeGif(item.Path!);animation=gif;
+                        int slot=z;
+                        uploadAnimation=frame=>UploadPixels(slot,gif.Pixels(frame),gif.Width,gif.Height,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                        uploadAnimation(0);animationFrame=0;
+                        NativeDiagnosticLog.Write("native.gif.ready",index,slot,gif.Width,gif.Height,gif.Count,gif.Duration);
+                    }
+                    else Upload(z,item.Path!,(float)item.X/scene.Width,(float)item.Y/scene.Height,(float)item.Width/scene.Width,(float)item.Height/scene.Height,crop.Left/100f,crop.Top/100f,(100-crop.Left-crop.Right)/100f,(100-crop.Top-crop.Bottom)/100f);
+                }
+            }
+            void ReportTiming()
+            {
+                long now=Stopwatch.GetTimestamp();
+                if(origin!=0&&Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds>=5)
+                {
+                    double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
+                    var avg=frames==0?0:elapsed/frames;
+                    NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current,repeated);
+                    if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
+                    if(camera!=null){NativeDiagnosticLog.Write("native.camera.layer.timing",index,cameraUploads/seconds,cameraUploads==0?0:cameraUploadMs/cameraUploads,cameraUploadMax);cameraUploads=0;cameraUploadMs=cameraUploadMax=0;}
+                    if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
+                    var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
+                    if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
+                    if(config.GamePriority)
+                    {
+                        bool overload=frames==0||gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
+                        bool healthy=(gpu.Item1<0||gpu.Item1<=80)&&(gpu.Item2<0||gpu.Item2<=80)&&late<cadence.Current*seconds/20&&frames>0&&avg<500.0/cadence.Current;
+                        int old=cadence.Current,next=cadence.Observe(overload,healthy);
+                        if(next!=old){NativeDiagnosticLog.Write("native.cadence.change",index,old,next);status($"Native encoder group {index+1}: game-priority capture cadence {next} FPS.");}
+                    }
+                    frames=misses=late=slates=discarded=repeated=0;bytes=0;elapsed=max=maxAge=0;lastReport=now;
                 }
             }
             while(!ct.IsCancellationRequested)
             {
+                ReportTiming();
                 late+=pacer.Wait(cadence.Current,ct);
+                if(liveFilters?.Snapshot is {} change&&change.Revision!=filterRevision)
+                {
+                    // Calls must remain on the D2D capture owner's thread. Neutral settings disable the chain.
+                    var liveFilter=change.Filter??new VideoEnhancement(0,0,0,1,1);
+                    bool ok=false;
+                    try{ok=applyFilter!(source,liveFilter.Scale,liveFilter.Sharpen,liveFilter.Brightness,liveFilter.Contrast,liveFilter.Saturation)==1;}catch{}
+                    filterRevision=change.Revision;
+                    if(ok){needFresh=true;lastFresh=0;forceIdr=true;}
+                    liveFilters.Acknowledge(index,change.Revision,ok);
+                    NativeDiagnosticLog.Write("native.video.filters",index,liveFilter.Scale,liveFilter.Sharpen,liveFilter.Brightness,liveFilter.Contrast,liveFilter.Saturation,ok?1:0);
+                    if(!ok)status($"Native encoder group {index+1}: video filter change rejected; restoring prior settings.");
+                }
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
-                bool approved=AppWindowCapture.Foreground(approval)==id;
+                raster?.Check();raster?.Select(request.Mode>=4?request.Mode-4:-1);
+                bool approved=Approved();
+                if(monitorMode&&!approved){NativeDiagnosticLog.Write("native.display.change",index);throw new IOException("Selected monitor identity or geometry changed.");}
                 if(!approved||request.Mode!=0){needFresh=true;lastFresh=0;}
                 int r=0,age=1000;IntPtr texture=IntPtr.Zero;
                 if(approved&&(request.Mode==0||encoder==IntPtr.Zero))
                 {
+                    updateCamera?.Invoke();foreach(var updateText in textUploads)updateText();
+                    if(camera!=null&&!cameraLayerFresh&&encoder==IntPtr.Zero)continue;
+                    if(animation!=null&&origin!=0&&request.Mode==0)
+                    {
+                        int frame=animation.FrameAt((long)Stopwatch.GetElapsedTime(origin).TotalMilliseconds);
+                        if(frame!=animationFrame){uploadAnimation!(frame);animationFrame=frame;}
+                    }
                     stage=2;r=readTexture(source,out texture,out age);
-                    approved=AppWindowCapture.Foreground(approval)==id;
+                    approved=Approved();
                     if(r<0&&approved){error=Error();throw new IOException("Native GPU frame capture failed.");}
                 }
                 long now=Stopwatch.GetTimestamp();
@@ -106,13 +216,13 @@ internal sealed partial class NativeEngineModule
                     if(!fresh)continue;
                     encoder=openEncoder(texture,w,h,config.Fps,spec.Rate.Applied,out stage,out error);
                     if(encoder==IntPtr.Zero)throw new IOException("Native NVENC initialization failed.");
-                    NativeDiagnosticLog.Write("native.group.encoder.ready",index,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
+                    NativeDiagnosticLog.Write("native.group.encoder.ready",index,Stopwatch.GetElapsedTime(startup).TotalMilliseconds,config.NativeAsync?1:0);
                     warm.TrySetResult(true);
                     // The first frame used to open NVENC may be stale by the time initialization returns.
                     lastFresh=0;needFresh=true;continue;
                 }
                 if(!commonOrigin.IsCompletedSuccessfully)continue;
-                if(origin==0)origin=commonOrigin.GetAwaiter().GetResult();
+                if(origin==0){origin=commonOrigin.GetAwaiter().GetResult();lastReport=Stopwatch.GetTimestamp();misses=late=0;}
                 // v4 may repeat only a native-validated, still-fresh approved texture.
                 // Manual scenes use only explicitly uploaded local images; no desktop acquisition.
                 int scene=request.Mode!=0?request.Mode:!approved||(!fresh&&!repeat&&(lastFresh==0||Stopwatch.GetElapsedTime(lastFresh,now).TotalMilliseconds>=180||previousScene is >0))?3:0;
@@ -120,9 +230,23 @@ internal sealed partial class NativeEngineModule
                 if(scene!=0)
                 {
                     stage=13;needFresh=true;lastFresh=0;
-                    if((scene==3?clear(source):sceneRender!(source,scene))!=1){error=Error();throw new IOException("Native scene rendering failed.");}
+                    if(scene>=4)
+                    {
+                        var image=raster?.Custom(scene-4)??throw new IOException("Custom scene raster unavailable.");
+                        if(slotTenMode!=scene||customRevision!=image.Revision)
+                        {
+                            UploadPixels(10,image.Pixels,image.Width,image.Height,0,0,1,1,0,0,1,1);
+                            if(slotTenMode!=scene)NativeDiagnosticLog.Write("native.custom.scene",index,scene-4,request.Generation);
+                            slotTenMode=scene;customRevision=image.Revision;
+                        }
+                    }
+                    else if(scene==1&&slotTenMode!=1)
+                    {
+                        Upload(10,config.BreakImage??throw new IOException("Break scene unavailable."),0,0,1,1,0,0,1,1);slotTenMode=1;
+                    }
+                    if((scene==3?clear(source):sceneRender!(source,scene>=4?1:scene))!=1){error=Error();throw new IOException("Native scene rendering failed.");}
                 }
-                if(scene==0&&AppWindowCapture.Foreground(approval)!=id){forceIdr=true;lastFresh=0;needFresh=true;if(index==0)preview.ClearNative();continue;}
+                if(scene==0&&!Approved()){forceIdr=true;lastFresh=0;needFresh=true;if(index==0)preview.ClearNative();continue;}
                 int requested=spec.Rate.Requested;
                 if(requested!=spec.Rate.Applied)
                 {
@@ -142,7 +266,7 @@ internal sealed partial class NativeEngineModule
                 double ms=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                 // Never emit a captured window frame when identity changed during capture/encode.
                 // Black slate is independent of foreground. Invalidate references after any discard.
-                if(scene==0&&AppWindowCapture.Foreground(approval)!=id){forceIdr=true;lastFresh=0;needFresh=true;discarded++;if(index==0)preview.ClearNative();continue;}
+                if(scene==0&&!Approved()){forceIdr=true;lastFresh=0;needFresh=true;discarded++;if(index==0)preview.ClearNative();continue;}
                 var units=NativeAnnexB.Parse(encoded.AsSpan(0,length));
                 foreach(var nal in units)
                 {
@@ -162,11 +286,12 @@ internal sealed partial class NativeEngineModule
                 if(transition)
                 {
                     NativeDiagnosticLog.Write("native.privacy.transition",index,scene==3?1:0,timestamp,approved?1:0);
+                    if(scene==3)NativeDiagnosticLog.Write("native.capture.slate",index,approved?1:0,r,age,fresh?1:0,repeat?1:0);
                     NativeDiagnosticLog.Write("native.scene.transition",index,scene,timestamp,request.Generation);
                     if(index==0)
                     {
                         preview.ClearNative();
-                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>"Native privacy slate active; waiting for approved window.",_=>"Native approved-window capture resumed."};
+                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?"Native privacy slate active; approved source has no fresh frame.":"Native privacy slate active; waiting for approved window.",>=4=>"Native custom scene active.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
                         state(label);status(label);
                     }
                 }
@@ -178,10 +303,10 @@ internal sealed partial class NativeEngineModule
                         int pw=spec.Vertical?270:480,ph=spec.Vertical?480:270;
                         previewPixels??=new byte[pw*ph*4];
                         if(previewRead(source,previewPixels,previewPixels.Length)!=1)throw new IOException("Native preview readback failed.");
-                        if(scene!=0||AppWindowCapture.Foreground(approval)==id)
+                        if(scene!=0||Approved())
                         {
                             var jpeg=NativeSceneMedia.PreviewJpeg(previewPixels,pw,ph);
-                            if(scene!=0||AppWindowCapture.Foreground(approval)==id)preview.OfferNative(jpeg);else preview.ClearNative();
+                            if(scene!=0||Approved())preview.OfferNative(jpeg);else preview.ClearNative();
                         }
                         else preview.ClearNative();
                         NativeDiagnosticLog.Write("native.preview.sample",Stopwatch.GetElapsedTime(lastPreview).TotalMilliseconds);
@@ -190,30 +315,12 @@ internal sealed partial class NativeEngineModule
                     finally{if(previewPixels!=null)Array.Clear(previewPixels);}
                 }
                 previousScene=scene;previous=timestamp;forceIdr=false;frames++;if(scene!=0)slates++;if(scene==0&&repeat)repeated++;bytes+=length;elapsed+=ms;max=Math.Max(max,ms);
-                now=Stopwatch.GetTimestamp();
-                if(Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds>=5)
-                {
-                    double seconds=Stopwatch.GetElapsedTime(lastReport,now).TotalSeconds;
-                    var avg=frames==0?0:elapsed/frames;
-                    NativeDiagnosticLog.Write("native.group.timing",index,frames/seconds,misses,late,slates,discarded,bytes*8/seconds/1000,avg,max,maxAge,cadence.Current,repeated);
-                    if(index==0)NativeDiagnosticLog.Write("video.live.timing",frames/seconds,misses,bytes*8/seconds/1000,avg,max);
-                    if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
-                    var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
-                    if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
-                    if(config.GamePriority)
-                    {
-                        bool overload=gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
-                        bool healthy=(gpu.Item1<0||gpu.Item1<=80)&&(gpu.Item2<0||gpu.Item2<=80)&&late<cadence.Current*seconds/20&&avg<500.0/cadence.Current;
-                        int old=cadence.Current,next=cadence.Observe(overload,healthy);
-                        if(next!=old){NativeDiagnosticLog.Write("native.cadence.change",index,old,next);status($"Native encoder group {index+1}: game-priority capture cadence {next} FPS.");}
-                    }
-                    frames=misses=late=slates=discarded=repeated=0;bytes=0;elapsed=max=maxAge=0;lastReport=now;
-                }
+
             }
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}
         catch(Exception ex){NativeDiagnosticLog.Write("native.group.failure",index,stage,error,ex.HResult);throw;}
-        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);Array.Clear(encoded);}
+        finally{if(encoder!=IntPtr.Zero)closeEncoder(encoder);if(source!=IntPtr.Zero)close(source);animation?.Dispose();raster?.Dispose();if(cameraPixels!=null)Array.Clear(cameraPixels);if(cameraMask!=null)Array.Clear(cameraMask);Array.Clear(encoded);}
     }
 }
 
@@ -240,7 +347,9 @@ internal static partial class NativeLivePipeline
     {
         if(specs.Count is <1 or >2)throw new ArgumentException("Native v0.1.3 supports one or two encoder groups.");
         var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
-        var approval=AppWindowCapture.CreateApproval(config.ApprovedApps??throw new ArgumentException("Approved window required."));
+        var approval=config.ApprovedApps==null?null:AppWindowCapture.CreateApproval(config.ApprovedApps);
+        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
+        var camera=config.CameraDevice==null?null:new NativeCameraMailbox();
         if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;
         var feeds=specs.Select(s=>new V3Feed(s)).ToArray();
@@ -262,6 +371,7 @@ internal static partial class NativeLivePipeline
         }
         async Task<AppWindowIdentity> SelectWindow()
         {
+            if(approval==null)return default;
             long began=Stopwatch.GetTimestamp();
             while(Stopwatch.GetElapsedTime(began).TotalSeconds<15)
             {
@@ -273,11 +383,12 @@ internal static partial class NativeLivePipeline
         }
         try
         {
+            if(camera!=null)tasks.Add(Observe(7,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunNativeCamera(config,camera,token);})));
             var selected=SelectWindow();
             for(int i=0;i<feeds.Length;i++)
             {
                 int index=i;var f=feeds[index];
-                tasks.Add(Observe(10+index,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunV3Video(config,f.Spec,index,approval,selected,f.Warm,origin.Task,f.Start,p=>f.Emit(p,token),appState,status,scenes,preview,token);})));
+                tasks.Add(Observe(10+index,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunV3Video(config,f.Spec,index,approval,selected,f.Warm,origin.Task,f.Start,p=>f.Emit(p,token),appState,status,scenes,preview,camera,token);})));
                 tasks.Add(Observe(20+index,async ()=>{
                     using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
                     using var close=token.Register(client.Dispose);

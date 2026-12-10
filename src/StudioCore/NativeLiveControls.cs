@@ -23,3 +23,43 @@ public sealed class NativeAdaptiveCadence(int nominal)
         return current;
     }
 }
+
+    
+/// <summary>One start-to-start interval, skipping missed slots rather than catching up.</summary>
+public sealed class NativeFrameSchedule(long frequency)
+{
+    private long? lastStart;
+    public (long Due,int Skipped) Plan(long now,int fps)
+    {
+        if(frequency<=0||fps<=0||fps>frequency)throw new ArgumentOutOfRangeException(nameof(fps));
+        if(lastStart is not long start)return(now,0);
+        long interval=(frequency+fps-1)/fps,due=checked(start+interval);
+        int skipped=(int)Math.Min(10000,Math.Max(0,now-due)/interval);
+        return(Math.Max(now,due),skipped);
+    }
+    public void Started(long actual)=>lastStart=actual;
+}
+
+/// <summary>In-place shared-rate control; requires fresh telemetry from every publisher.
+/// The caller owns serialization and gives manual requests precedence.</summary>
+public sealed class NativeAdaptiveRate(int ceilingKbps)
+{
+    private RecoveryQualityAdvisor? advisor;
+    private int lastApplied;
+    private long changedAt,lastSample=-1;
+    public int? Observe(long now,int applied,bool pending,IReadOnlyList<RelayMetrics> reports)
+    {
+        if(applied is <500 or >25000||ceilingKbps is <500 or >25000||applied>ceilingKbps||pending)return null;
+        if(advisor==null||lastApplied!=applied)
+        {
+            lastApplied=applied;changedAt=now;lastSample=-1;
+            advisor=new RecoveryQualityAdvisor(applied,ceilingKbps);
+        }
+        if(lastSample>=0&&now-lastSample<1000)return null;
+        if(lastSample>=0&&now-lastSample>3000)advisor=new RecoveryQualityAdvisor(applied,ceilingKbps);
+        lastSample=now;
+        int suggestion=advisor.Observe(reports);
+        if(now-changedAt<30000||!advisor.ReadyToApply||suggestion==applied)return null;
+        return suggestion;
+    }
+}

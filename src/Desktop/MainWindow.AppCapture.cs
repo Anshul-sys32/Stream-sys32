@@ -21,6 +21,7 @@ public partial class MainWindow
         if(apps)LoadAppWindows();
         RefreshAppAudioSetup();
         RefreshWorkflow();
+        QueuePreferenceSave();
     }
     private bool UseSelectedAppAudio=>appCaptureSelected&&AppAudioEnabled?.IsChecked==true;
     private void RefreshAppAudioSetup()
@@ -61,7 +62,7 @@ public partial class MainWindow
         var existing=appRows.FirstOrDefault(r=>r.Window.Key.Equals(item.Key,StringComparison.OrdinalIgnoreCase));
         if(existing.Check!=null)existing.Check.IsChecked=true;
         else AddAppChoice(item,true);
-        AppSearch.Text="";ApplyAppSearch();
+        AppSearch.Text="";ApplyAppSearch();QueuePreferenceSave();
     }
     private void AddAppChoice(AppWindowChoice item,bool selected)
     {
@@ -72,7 +73,7 @@ public partial class MainWindow
         var check=new CheckBox{Content=details,IsChecked=selected,Margin=new Thickness(0,8,0,8),ToolTip=item.Executable??"Current window only"};
         System.Windows.Automation.AutomationProperties.SetName(check,item.Title+" — "+sub.Text);
         appRows.Add((item,check));AppChoices.Children.Add(check);
-        check.Checked+=(_,_)=>RefreshAppCount();check.Unchecked+=(_,_)=>RefreshAppCount();
+        check.Checked+=(_,_)=>{RefreshAppCount();QueuePreferenceSave();};check.Unchecked+=(_,_)=>{RefreshAppCount();QueuePreferenceSave();};
     }
     private void AppSearchChanged(object sender,TextChangedEventArgs e){if(AppSearch!=null&&AppChoices!=null)ApplyAppSearch();}
     private void ApplyAppSearch()

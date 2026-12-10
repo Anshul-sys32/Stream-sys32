@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null,SceneLiveValues? LiveValues=null,LiveVideoEnhancement? LiveEnhancement=null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -51,15 +51,24 @@ internal sealed class StreamingSession
     public int RecommendedKbps=>Volatile.Read(ref recommended);
     private readonly Dictionary<(bool Vertical,int Kbps),NativeRateControl> nativeRates=new();
     private readonly NativeSceneControl? nativeScenes;
-    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version=="0.1.4";
+    private readonly NativeAdaptiveRate? nativeAutoRate;
+    private bool nativeManualRate;
+    public bool CanChangeEnhancement=>config.LiveEnhancement!=null&&!IsStopping&&!Completion.IsCompleted;
+    internal Task<bool>? ApplyEnhancement(VideoEnhancement? filter)=>CanChangeEnhancement?config.LiveEnhancement!.TryRequest(filter):null;
+    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
     public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;
     private int ActiveRate(Target t)=>nativeRates.TryGetValue((t.Vertical,t.EffectiveKbps(config.Bitrate)),out var rate)?rate.Applied:t.EffectiveKbps(config.Bitrate);
     public bool CanChangeNativeBitrate=>nativeRates.Count>0&&!IsStopping&&!Completion.IsCompleted&&CaptureFresh;
     public bool RequestNativeBitrate(int index,int kbps)
     {
         if(!CanChangeNativeBitrate||kbps is <500 or >25000||index>=targets.Count||index< -1)return false;
-        if(index<0){foreach(var rate in nativeRates.Values)rate.Request(kbps);return true;}
-        var target=targets[index];return nativeRates.TryGetValue((target.Vertical,target.EffectiveKbps(config.Bitrate)),out var control)&&control.Request(kbps);
+        lock(qualityGate)
+        {
+            if(index<0){nativeManualRate=true;foreach(var rate in nativeRates.Values)rate.Request(kbps);return true;}
+            var target=targets[index];
+            if(!nativeRates.TryGetValue((target.Vertical,target.EffectiveKbps(config.Bitrate)),out var control))return false;
+            nativeManualRate=true;return control.Request(kbps);
+        }
     }
     public double PlannedUploadMbps=>targets.Sum(t=>(t.EffectiveKbps(config.Bitrate)+160)/1000.0);
     public int PlannedEncoderGroups=>BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
@@ -134,7 +143,7 @@ internal sealed class StreamingSession
             lines.Add($"{targets[i].Label}: {state} · {m.UploadKbps} kbps socket writes · {m.Bytes/1024} KiB queued / {m.AgeMilliseconds} ms · {m.DroppedTags} tags discarded · {m.Reconnects} retries · "+(m.PeerAckAgeMilliseconds<0?"peer ACK unavailable":$"peer ACK {m.PeerAckAgeMilliseconds/1000.0:F1}s ago"));
         }
 
-        lines.Add(HasIndependentRates?$"Configured {BitrateSummary} · shared-rate recovery advice disabled for independent rates.":$"Configured {ConfiguredKbps} kbps · suggested next session {RecommendedKbps} kbps (changes require an eligible capture restart).");
+        lines.Add(HasIndependentRates?$"Configured {BitrateSummary} · shared-rate recovery advice disabled for independent rates.":$"Configured {ConfiguredKbps} kbps · suggested {RecommendedKbps} kbps"+(nativeRates.Count>0?" (native in-place change).":" (changes require an eligible capture restart)."));
         lines.Add(config.PhoneRawEncoding?"Raw input and Android encoded output rates are reported separately. No internet publishing.":IsRelayTest?"Rates are local phone receipt only; no internet publishing.":"Socket writes are not confirmation of platform ingest or playback.");
         return string.Join("\n",lines);
     }
@@ -152,7 +161,19 @@ internal sealed class StreamingSession
             if(now-qualityTick<1000)return;
             qualityTick=now;
             var reports=health.Values.Where(x=>now-x.Seen<=3000).Select(x=>x.Report).ToArray();
-            Volatile.Write(ref recommended,quality.Observe(reports.Length==targets.Count?reports:Array.Empty<RelayMetrics>()));
+            var complete=reports.Length==targets.Count?reports:Array.Empty<RelayMetrics>();
+            if(nativeAutoRate!=null&&!nativeManualRate)
+            {
+                var rate=nativeRates.Values.Single();
+                int? candidate=nativeAutoRate.Observe(now,rate.Applied,rate.Requested!=rate.Applied,complete);
+                Volatile.Write(ref recommended,candidate??rate.Requested);
+                if(candidate.HasValue&&Interlocked.Read(ref lastVideoAt)>0&&now-Interlocked.Read(ref lastVideoAt)<5000&&!lifetime.IsCancellationRequested&&rate.Request(candidate.Value))
+                {
+                    NativeDiagnosticLog.Write("native.bitrate.auto",rate.Applied,candidate.Value);
+                    status($"Native adaptive bitrate requested: {candidate.Value} kbps; awaiting encoder confirmation.");
+                }
+            }
+            else Volatile.Write(ref recommended,quality.Observe(complete));
         }
     }
     private readonly PushToTalkGate? pushToTalkGate;
@@ -231,11 +252,26 @@ internal sealed class StreamingSession
     private volatile int breakFeeds;
     private readonly SemaphoreSlim sceneGate=new(1,1);
     public bool HasBreakScene=>config.BreakImage!=null;
+    public bool HasEndingScene=>config.EndingImage!=null;
     public bool HasCameraScene=>config.CameraDevice!=null;
     public bool CanSwitchScene=>config.BreakImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
     public bool CanSwitchEnding=>config.EndingImage!=null&&(breakPort!=0||nativeScenes!=null)&&CaptureFresh&&!IsStopping;
     public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
+    public bool CanSwitchCustomScene=>nativeScenes!=null&&config.CustomScenes is {Count:>0}&&CaptureFresh&&!IsStopping;
+    internal SceneLiveValues? LiveValues=>config.LiveValues;
+    internal IReadOnlyList<PreparedCustomScene> CustomScenes=>config.CustomScenes??Array.Empty<PreparedCustomScene>();
+    internal async Task<bool> SetCustomSceneAsync(int index)
+    {
+        if(!CanSwitchCustomScene||index< -1||index>=CustomScenes.Count||!await sceneGate.WaitAsync(0))return false;
+        try{
+            bool ok=await nativeScenes!.RequestCustom(index).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
+            if(!ok){status("Custom scene not confirmed; stopping capture.");Stop();return false;}
+            status("Native custom scene change confirmed on all encoder groups.");PlaySceneCue();return true;
+        }catch{status("Custom scene switch failed; stopping capture.");Stop();return false;}
+        finally{sceneGate.Release();}
+    }
+    private void PlaySceneCue(){try{config.TransitionCue?.Trigger();}catch{status("Scene switching sound unavailable; video continues.");}}
     public Task<bool> SetBreakAsync(bool enabled)=>SetOverlayAsync("break",enabled,CanSwitchScene);
     public Task<bool> SetCameraAsync(bool enabled)=>SetOverlayAsync("camera",enabled,CanSwitchCamera);
     private async Task<bool> SetOverlayAsync(string overlay,bool enabled,bool available)
@@ -247,7 +283,7 @@ internal sealed class StreamingSession
             {
                 bool confirmed=await nativeScenes.Request(overlay=="ending",enabled).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
                 if(!confirmed){status("Native scene not confirmed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);return false;}
-                status("Native scene change confirmed on all encoder groups.");return true;
+                status("Native scene change confirmed on all encoder groups.");PlaySceneCue();return true;
             }
             int port=breakPort,count=breakFeeds;
             bool ok=await Task.Run(()=>{
@@ -263,7 +299,7 @@ internal sealed class StreamingSession
             });
             if(!ok){status("Scene switch not confirmed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);}
             else status((overlay=="ending"?"Ending screen":overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
-            return ok;
+            if(ok)PlaySceneCue();return ok;
         }
         catch {status("Scene switch failed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);return false;}
         finally {sceneGate.Release();}
@@ -280,23 +316,29 @@ internal sealed class StreamingSession
         diagnostics=diagnostic;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
+        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
-        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
+        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
+        if(config.NativeFull&&config.NativeEngine?.Version=="0.2.2")this.config=config=config with {LiveEnhancement=new(nativeRates.Count,config.Enhancement)};
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
             pushToTalkGate=new PushToTalkGate();pushToTalkGate.SetArmed(config.InitialPttArmed);
         }
+        if(config.NativeAutoRate&&config.NativeFull&&!route.RelayTest&&route.Mode==RouteMode.AndroidFanout&&nativeRates.Count==1&&!HasIndependentRates&&!HasRecording)
+            nativeAutoRate=new NativeAdaptiveRate(config.Bitrate);
         if(NativePreviewAvailable)nativeScenes=new NativeSceneControl(nativeRates.Count,config.InitialBreak,config.InitialEnding);
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
         Preview=new StreamPreview(config.Ffmpeg,config.NativeFull);
         Completion = Task.Run(RunAsync);
+        _=Completion.ContinueWith(_=>config.LiveEnhancement?.Stop(),TaskScheduler.Default);
     }
     /// <summary>Requests a stop. The first request's initiator and reason are kept and logged; later ones are ignored.</summary>
     public void Stop(StopInitiator initiator=StopInitiator.Unknown,StopReason reason=StopReason.Unspecified,int detail=0)
     {
         RecordStop(initiator,reason,detail);
+        config.LiveEnhancement?.Stop();
         try { lifetime.Cancel(); } catch (ObjectDisposedException) {}
     }
     private void RecordStop(StopInitiator initiator,StopReason reason,int detail)
@@ -374,8 +416,8 @@ internal sealed class StreamingSession
             }
             if(config.NativeFull)
             {
-                bool v4=config.NativeEngine?.Version=="0.1.4",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4";
-                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null||config.PhoneRawEncoding||config.CameraDevice!=null||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0)
+                bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
+                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null&&(config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||config.Display==null)||config.PhoneRawEncoding||config.CameraDevice!=null&&config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0&&config.NativeGameEndpoint==null)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
                 if(v3)
                 {

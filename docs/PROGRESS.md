@@ -114,3 +114,36 @@ Official Windows releases embed only the installed desktop OAuth client ID and c
 ## Official branding
 
 The approved navy-and-teal relay/play/broadcast logo is now the project wordmark. Small app icons use the cropped symbol with a light mint backing for legibility, including the Windows application resource and Android adaptive/themed launcher. README uses the full logo. Google consent branding remains configured separately in Google Cloud.
+
+## Native engine milestone iteration — 2026-12-09
+
+FFmpeg remains a supported permanent option for AMD/Intel/NVIDIA and CPU users; native engine remains private, imported and experimental. Native frame pacing now schedules actual start-to-start intervals, skips missed slots without bursts, and logs timing even when output stalls. Opt-in native in-place adaptive bitrate is limited to a single shared phone publishing group with complete fresh reports; manual requests disable it for the session. Local relay harness is built-in UI Automation/ADB; initial pairing and start confirmation remain manual. Physical validation, asynchronous multi-buffer NVENC, camera, GPU background effects, GIFs, display/multi-monitor and engine promotion are separate gates. No silent engine fallback.
+
+Native GIF iteration: managed WIC decoding and bounded per-group frame cache, one opaque full-canvas GIF up to 640×480, 120 frames and 32 MiB decoded, 10 FPS maximum overlay updates, GPU composition through existing v0.1.4 layer API. Optimized subrectangles/transparency remain unsupported; invalid assets are rejected before session startup. Physical WIC and GPU validation still required. Frames update only with fresh approved WGC content, no changes to privacy slate or FFmpeg.
+
+## Combined native candidate v0.2.0 / desktop v0.4.44
+Experimental imported engine only. Adds selected-monitor WGC (explicit identity, topology guard), Media Foundation camera with exact unique name, one camera owner and bounded latest-frame cache, GPU mask compositing/blur, reusable GIF layer bitmaps, optional single-flight NVENC completion events limited to local tests. CPU inference and camera BGRA copy remain. No full multi-monitor mosaic, multi-flight live NVENC or stable promotion yet. Test all features together with new bounded numeric events and 4 MiB log rotation. FFmpeg remains independent and supported.
+
+Cross-device evidence added: Android discard begin/end numeric logcat events, desktop configuration/source/camera timing/failure events and bounded test timeline with phone frame and termination counters. Physical testing is still required; no target FPS or decoded-image guarantee.
+
+## Physical local-relay test follow-up
+Phone received 2542 AVC frames, 2109 AAC frames, 27 IDRs, 11908450 bytes in 49158 ms; ended EOF. Desktop native audio clock measured +11591.7072 samples before worker 3 failed. Bounded native-only recovery fills positive transient gaps up to 750 ms with silence, discards the delayed block, and drops ahead-of-clock blocks. Longer discontinuities still stop the session; no timestamp regression or FFmpeg fallback. GPU mixer processing over 60 ms is muted and logged. Capture slate diagnostics now distinguish stale approved source from lost approval without weakening 180 ms freshness. Regression tests cover the observed sample error. Physical retest required.
+
+## v0.4.46 live trial
+Remove only the local-relay restriction on optional native v0.2.0 NVENC completion events. Keep experimental opt-in, explicit start consent, destination validation, privacy/freshness checks, bounded audio recovery, and no automatic fallback. The Android raw encoder and automated discard harness retain their local-only guards. No private engine rebuild is needed. User reports smooth local tests; real platform interoperability is not yet verified.
+
+## v0.4.47 extensions and comments
+Private SYS32-Extensions catalog initialized; first data-only video enhancement package, SHA-256-pinned store download and bounded manual import. Engine v0.2.1 adds optional GPU filter host. UI adjusts before next stream; no arbitrary code execution or dynamic shader imports. YouTube comments resolve actual running ingest/broadcast bindings and refresh metadata without changing publishing; multiple matches are explicit choices. Expired authorization/manual RTMP are explained. No provider hardware validation yet.
+
+## Custom scenes and scene cue
+Reused the layout editor in image-only static scene mode with persistent named compositions, independent horizontal/vertical canvases and bounded four-scene library. Native live selection reuses existing break-layer GPU slot and forces IDR on scene change; ending restores previous custom scene. FFmpeg can assign a custom scene to existing break/ending slots (landscape composition fitted to output). Added validated short PCM WAV cue, local notification on both engines or outgoing native mixer insertion after capture privacy checks. No new native DLL required. Hardware and UI validation pending.
+
+Follow-up: break and ending both restore the previous custom scene; persist custom settings and cue controls. Added CPU-only tests for the short WAV parser, gain/ramp, saturating mix, exact cursor, and rejected invalid sample rate. Native transition sound is a bounded CPU mix after GPU audio (not an extra GPU dispatch).
+## v0.4.49 scene layer extension contract
+Added text style/template layers, GIF support in custom scenes, a session-scoped allowlisted JSON input and manual overrides, isolated STA raster worker with cached assets, and numeric scene/update diagnostics. Gameplay text updates independent GPU layers; custom animated scenes use bounded CPU composition and upload, not a new native GPU compositor. FFmpeg text and assigned break/ending scenes remain static snapshots. No actual tracker provider or executable plugin loader. Hardware validation pending.
+
+## v0.4.50 dynamic image providers
+Bound image assets by ID, manual mapping or explicitly imported sibling-file manifest, bounded validation/staging/cache, fallback/transparent rendering, live GPU layer upload on selection change. Text and image keys share the same atomic snapshot. Fix the v0.4.49 duplicate local variable build failure. Native engine unchanged; FFmpeg static fallback only. No actual rank provider yet.
+
+## Configurable scene hotkeys
+Removed Ctrl/Alt requirement, added individual keys, mouse buttons and modifier combinations, per-scene persistent ID mappings plus ending/return shortcuts. Existing default chords and emergency stop remain; non-consuming single/mouse observation only during sessions. Conflict validation and press-gate tests. No native engine change.

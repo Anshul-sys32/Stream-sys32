@@ -170,18 +170,53 @@ public partial class MainWindow
     }
     private sealed record ChatChoice(string Id,string Label,string Platform,Func<LiveChatRoom> Create)
     {public override string ToString()=>Label;}
+    private YouTubeOAuth? chatDiscoveryOwner;
+    private YouTubeBroadcast[] chatDiscoveredBroadcasts=Array.Empty<YouTubeBroadcast>();
+    private YouTubeStream[] chatDiscoveredStreams=Array.Empty<YouTubeStream>();
+    private bool chatDiscoveryBusy;
     private IEnumerable<ChatChoice> AvailableChatAccounts()
     {
         if(session?.IsRelayTest==true)yield break;
-        if(youtube?.IsConnected==true&&YouTubeBroadcastList.SelectedItem is YouTubeBroadcast b)
+        if(youtube is {IsConnected:true} api)
         {
-            var api=youtube;
-            yield return new("youtube:"+b.Id,"YouTube — "+b.Title,"YouTube",()=>LiveChatRoom.YouTube(api,b));
+            var active=session;
+            var known=((YouTubeBroadcastList.ItemsSource as IEnumerable<YouTubeBroadcast>)??Array.Empty<YouTubeBroadcast>())
+                .Concat(ReferenceEquals(chatDiscoveryOwner,api)?chatDiscoveredBroadcasts:Array.Empty<YouTubeBroadcast>()).GroupBy(b=>b.Id).Select(g=>g.Last()).ToArray();
+            var streams=((YouTubeStreams.ItemsSource as IEnumerable<YouTubeStream>)??Array.Empty<YouTubeStream>())
+                .Concat(ReferenceEquals(chatDiscoveryOwner,api)?chatDiscoveredStreams:Array.Empty<YouTubeStream>()).GroupBy(s=>s.Id).Select(g=>g.Last()).ToArray();
+            var selected=YouTubeBroadcastList.SelectedItem as YouTubeBroadcast;
+            var matches=new List<YouTubeBroadcast>();
+            bool Eligible(YouTubeBroadcast b)=>b.Status is not ("complete" or "revoked");
+            if(active!=null&&!active.Completion.IsCompleted)
+            {
+                foreach(var m in currentYouTube.Where(m=>active.HasYouTubeTarget(m.Stream)))
+                {
+                    var b=known.FirstOrDefault(x=>x.Id==m.Broadcast.Id)??m.Broadcast;
+                    if(Eligible(b)&&b.StreamId==m.Stream.Id)matches.Add(b);
+                }
+                foreach(var stream in streams.Where(active.HasYouTubeTarget))
+                {
+                    if(currentYouTube.Any(m=>m.Stream.Id==stream.Id))continue;
+                    var candidates=known.Where(b=>b.StreamId==stream.Id&&Eligible(b)).ToArray();
+                    var live=candidates.Where(b=>b.Status is "live" or "liveStarting").ToArray();
+                    if(live.Length==1)matches.Add(live[0]);
+                    else if(live.Length==0&&candidates.Length==1)matches.Add(candidates[0]);
+                    else
+                    {
+                        // Ambiguous events: offer explicit choices, never guess a destination.
+                        matches.AddRange(live.Length>0?live:candidates);
+                    }
+                }
+            }
+            else if(selected!=null&&Eligible(selected))matches.Add(selected);
+            foreach(var b in matches.DistinctBy(x=>x.Id))
+                yield return new("youtube:"+b.Id,"YouTube — "+b.Title+" ("+b.Status+")","YouTube",()=>LiveChatRoom.YouTube(api,b));
         }
         foreach(var entry in platformChatAccounts)
         {
             var account=entry.Value;
             if(!importedPlatforms.TryGetValue(entry.Key,out var row)||!rows.Contains(row)||DateTimeOffset.UtcNow>=account.Expires)continue;
+            if(session is {} active&&!active.Completion.IsCompleted&&!active.HasPublishingTarget(account.Server,account.Key))continue;
             yield return new(account.Platform.ToLowerInvariant()+":"+account.Id,account.ToString(),account.Platform,()=>account.Platform=="Kick"?CreateKickRoom(account):LiveChatRoom.Twitch(account));
         }
     }
@@ -210,6 +245,7 @@ public partial class MainWindow
     }
     private void CloseYouTubeChatRooms()
     {
+        chatDiscoveryOwner=null;chatDiscoveredBroadcasts=Array.Empty<YouTubeBroadcast>();chatDiscoveredStreams=Array.Empty<YouTubeStream>();
         foreach(var id in chatRooms.Keys.Where(k=>k.StartsWith("youtube:",StringComparison.Ordinal)).ToArray())RemoveChatRoom(id);
     }
     private void CloseAllChatRooms()
@@ -218,10 +254,34 @@ public partial class MainWindow
         foreach(var account in platformChatAccounts.Values)account.Disconnect();
         platformChatAccounts.Clear();
     }
-    private void ShowComments(object sender,RoutedEventArgs e)
+    private async void ShowComments(object sender,RoutedEventArgs e)
     {
+        if(chatDiscoveryBusy)return;
+        if(session?.IsRelayTest==true){MessageBox.Show(this,"Local relay tests do not publish to a platform.","Comments");return;}
+        var active=session;var api=youtube;
         var choices=AvailableChatAccounts().ToArray();
-        if(choices.Length==0){MessageBox.Show(this,"Connect an account and select its YouTube broadcast if applicable.","Comments");return;}
+        if(active!=null&&api?.IsConnected==true&&youtubeOperation==null&&autoYouTubeTask is not {IsCompleted:false})
+        {
+            chatDiscoveryBusy=true;
+            try
+            {
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var broadcasts=await api.Broadcasts(timeout.Token);
+                var streams=await api.Streams(timeout.Token);
+                if(ReferenceEquals(youtube,api)&&ReferenceEquals(session,active)&&api.IsConnected)
+                {chatDiscoveryOwner=api;chatDiscoveredBroadcasts=broadcasts.ToArray();chatDiscoveredStreams=streams.ToArray();}
+            }
+            catch{Log("Comments: could not refresh YouTube metadata; using previously authorized matches.");}
+            finally{chatDiscoveryBusy=false;}
+            if(!ReferenceEquals(session,active))return;
+            choices=AvailableChatAccounts().ToArray();
+        }
+        if(choices.Length==0)
+        {
+            string reason=api?.IsConnected==true?"No accessible YouTube broadcast matches the running ingest. Include an existing broadcast or prepare one under Destinations. For manual RTMP, chat requires a connected account and matching broadcast.":api!=null?"YouTube authorization expired. Reconnect in Settings after stopping the session.":"No connected account matches this session. Manual stream keys do not grant chat access; connect your platform account before streaming.";
+            MessageBox.Show(this,reason,"Comments");return;
+        }
+        if(choices.Length==1){ShowChatWindow(choices[0]);return;}
         var menu=new ContextMenu();
         foreach(var choice in choices)
         {

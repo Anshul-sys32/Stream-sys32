@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 internal static class NativeDiagnosticLog
 {
     private static readonly object Gate=new();
-    private const long MaxBytes=1024*1024;
+    private const long MaxBytes=4*1024*1024;
     private static string Folder=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","diagnostics");
     private static string Current=>Path.Combine(Folder,"native-engine.jsonl");
     private static string Previous=>Path.Combine(Folder,"native-engine.previous.jsonl");
@@ -20,14 +20,14 @@ internal static class NativeDiagnosticLog
     internal static bool Available{get{lock(Gate)return !unavailable;}}
     private static readonly HashSet<string> Codes=new(StringComparer.Ordinal){
         "session.begin","session.end","session.failed","video.first","video.transport","video.failure",
-        "audio.active","audio.timing","audio.failure","capture.exit","capture.timeout","capture.disconnected",
+        "audio.active","audio.pcm.queue","audio.timing","audio.failure","capture.exit","capture.timeout","capture.disconnected",
         "privacy.stop","codec.nvenc.api","codec.nvenc.encode","codec.aac.test","codec.failure",
         "process.sample","diagnostic.export","wasapi.enabled","codec.av.record","rtmp.connected","rtmp.failure","video.zero_copy","video.live.timing","video.live.failure","audio.live.clock",
         "native.video.window","native.video.capture.ready","native.video.encoder.ready","native.video.first",
-        "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity",
+        "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity","native.audio.recovery","native.audio.mixer.stall","native.capture.slate",
         "native.worker.failure","native.queue.failure","native.queue.sample","native.mux.failure","native.session.ready","native.session.stop",
         "native.group.capture.ready","native.group.encoder.ready","native.group.first","native.group.failure","native.group.timing","native.group.mux.failure","native.group.queue",
-        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure",
+        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.bitrate.auto","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.gif.ready","native.video.filters","native.configuration","native.source.mode","native.camera.ready","native.camera.timing","native.camera.failure","native.camera.stop","native.camera.layer","native.camera.layer.timing","native.camera.stale","native.display.change","native.scene.transition","native.custom.scene","native.scene.raster","native.scene.raster.failure","native.scene.data","native.text.layer","native.image.layer","native.scene.cue","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure",
         "session.stop.reason","power.transition","power.guard","recovery.begin","recovery.end","recovery.failed","audio.recovery","relay.recovery","telemetry.grace"
     };
     private static readonly Regex Token=new("^[a-z][a-z0-9-]{0,39}$",RegexOptions.Compiled|RegexOptions.CultureInvariant);

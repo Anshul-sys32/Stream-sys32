@@ -17,17 +17,17 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog {Title="Choose break screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        customBreakPath=picker.FileName;
+        breakCustomId=null;customBreakPath=picker.FileName;
         BreakImageLabel.Text=Path.GetFileName(customBreakPath);
-        EnableBreak.IsChecked=true;
+        EnableBreak.IsChecked=true;SaveCustomScenes();
     }
     private void ResetBreakImage(object sender,RoutedEventArgs e)
     {
         if(session!=null)return;
-        customBreakPath=null;BreakImageLabel.Text="Built-in break screen";
+        breakCustomId=null;customBreakPath=null;BreakImageLabel.Text="Built-in break screen";SaveCustomScenes();
     }
-    private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?PrepareSceneImage(customBreakPath,false):null;
-    private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?PrepareSceneImage(customEndingPath,true):null;
+    private string? PrepareBreakImage()=>EnableBreak.IsChecked==true?(FindCustom(breakCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customBreakPath,false)):null;
+    private string? PrepareEndingImage()=>EnableEnding.IsChecked==true?(FindCustom(endingCustomId) is {} scene?CustomSceneLibrary.Render(scene.Layouts.Horizontal,1080):PrepareSceneImage(customEndingPath,true)):null;
     private string PrepareSceneImage(string? customPath,bool ending)
     {
         const int w=1920,h=1080;
@@ -65,11 +65,12 @@ public partial class MainWindow
         if(session!=null)return;
         var picker=new OpenFileDialog{Title="Choose ending screen image",Filter="Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"};
         if(picker.ShowDialog(this)!=true)return;
-        customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;
+        endingCustomId=null;customEndingPath=picker.FileName;EndingImageLabel.Text=Path.GetFileName(customEndingPath);EnableEnding.IsChecked=true;SaveCustomScenes();
     }
     private void ResetEndingImage(object sender,RoutedEventArgs e)
-    {if(session!=null)return;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";}
-    private async void ToggleEndingScene(object sender,RoutedEventArgs e)
+    {if(session!=null)return;endingCustomId=null;customEndingPath=null;EndingImageLabel.Text="Built-in ending screen";SaveCustomScenes();}
+    private async void ToggleEndingScene(object sender,RoutedEventArgs e)=>await SwitchEndingSceneAsync();
+    private async Task SwitchEndingSceneAsync()
     {
         var active=session;if(active?.CanSwitchEnding!=true||sceneBusy||bitrateRestarting)return;
         sceneBusy=true;RenderSceneControls();
@@ -83,6 +84,13 @@ public partial class MainWindow
         CameraStatus.Text="Finding DirectShow cameras…";
         try
         {
+            if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0" or "0.2.1" or "0.2.2"} install)
+            {
+                var names=await Task.Run(()=>{using var module=new NativeEngineModule(install);return module.NativeCameraNames();});
+                CameraChoices.ItemsSource=names;CameraChoices.SelectedItem=names.Contains(CameraDevice.Text)?CameraDevice.Text:null;
+                CameraStatus.Text=names.Length==0?"No Media Foundation cameras detected.":"Select a unique Media Foundation camera name.";
+                return;
+            }
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
             var devices=System.Text.RegularExpressions.Regex.Matches(result.Output,"\\\"([^\\\"\\r\\n]{1,256})\\\"\\s*\\(video\\)")
@@ -180,12 +188,14 @@ public partial class MainWindow
         bool available=session?.CanSwitchScene==true;
         bool cameraAvailable=session?.CanSwitchCamera==true;
         SceneToggle.IsEnabled=available&&!sceneBusy&&!endingActive&&!bitrateRestarting;
+        LiveDataToggle.IsEnabled=session?.LiveValues?.AllowedKeys.Length>0;
+        CustomSceneToggle.IsEnabled=session?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting;
         CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting;
         EndingToggle.IsEnabled=session?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting;
         EndingToggle.Content=endingActive?"Resume previous scene":"Show ending screen";
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
         CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";
-        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
+        SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":customActive>=0?"Custom scene · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
     }
     private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
     private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);

@@ -5,6 +5,123 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+
+var trackerStats=new ValorantTrackerStats("Diamond 3",64,3,1,21,13,6);
+var trackerValues=new SceneLiveValues(ValorantTrackerStats.Keys.Concat(new[]{"studio.title"}));
+trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Stream","valorant.rank":"Gold 1"}}"""));
+trackerValues.ApplyJson(trackerStats.Snapshot(),true);
+var trackerSnapshot=trackerValues.Snapshot().Values;
+Check(trackerSnapshot["valorant.rank"]=="Diamond 3"&&trackerSnapshot["valorant.rank_icon"]=="diamond_3"&&trackerSnapshot["valorant.winrate"]=="75.0%"&&trackerSnapshot["valorant.kda"]=="21/13/6"&&trackerSnapshot["studio.title"]=="Stream","Tracker publishes rank, match stats and preserves unrelated external keys.");
+trackerValues.SetManual("valorant.rank","Override");
+trackerValues.ApplyJson((trackerStats with {Rank="Diamond 2"}).Snapshot(),true);
+Check(trackerValues.Snapshot().Values["valorant.rank"]=="Override"&&trackerValues.Snapshot().Values["valorant.rank_icon"]=="diamond_2","Manual override remains highest priority and rank-down changes icon.");
+trackerValues.SetManual("valorant.rank",null);
+Check(trackerValues.Snapshot().Values["valorant.rank"]=="Diamond 2","Clearing override restores tracker value.");
+trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Do not overwrite","valorant.rank":"Ascendant 1"}}"""),true);
+Check(trackerValues.Snapshot().Values["studio.title"]=="Stream"&&trackerValues.Snapshot().Values["valorant.rank"]=="Ascendant 1","Provider cannot overwrite unrelated keys.");
+try{(trackerStats with {Wins=-1}).Snapshot();throw new Exception("Invalid tracker stats accepted.");}catch(ArgumentException){}
+
+
+var mixerRoot=Path.Combine(Path.GetTempPath(),"ss32-mixer-test-"+Guid.NewGuid().ToString("N"));
+try
+{
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,"Missing mixer state is uninstalled; no automatic installation.");
+    var mixerDefault=StreamSys32.Desktop.AudioMixerExtensionState.Defaults;
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerDefault,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerDefault,"Explicit installation enables the mixer at unity gain.");
+    var mixerSaved=mixerDefault with {GameGainDb=-7,MicGainDb=4,ShowInLiveControls=false};
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerSaved,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerSaved,"Persist independent mixer gains and visibility across reload.");
+    try{StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerSaved with {MicGainDb=21},mixerRoot);throw new Exception("Out-of-range mixer gain accepted.");}catch(InvalidDataException){}
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerSaved,"Rejected gain leaves previous settings intact.");
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,"Uninstall tombstone persists; unity gain and no shortcut.");
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerDefault,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerDefault,"Reinstall returns default mixer settings.");
+}
+finally{if(Directory.Exists(mixerRoot))Directory.Delete(mixerRoot,true);}
+
+
+var pcmQueue=new PcmBlockQueue<string?>(4,3,5,200);
+var pcmOut=new byte[4];
+var pcmSource=new byte[]{1,2,3,4};
+pcmQueue.Offer(pcmSource,"mic",0);pcmSource[0]=99;
+pcmQueue.Offer(new byte[]{5,6,7,8},"mic",20);
+Check(!pcmQueue.Take(pcmOut,25,out _)&&pcmOut.All(b=>b==0),"PCM jitter reservoir waits for prefill.");
+pcmQueue.Offer(new byte[]{9,10,11,12},"mic",40);
+Check(pcmQueue.Take(pcmOut,40,out var pcmIdentity)&&pcmIdentity=="mic"&&pcmOut[0]==1,"PCM queue copies reusable capture buffers and keeps FIFO order.");
+Check(pcmQueue.Take(pcmOut,60,out _)&&pcmOut[0]==5,"PCM burst does not overwrite prior block.");
+Check(pcmQueue.Take(pcmOut,80,out _)&&pcmOut[0]==9,"PCM blocks drain in order.");
+Check(!pcmQueue.Take(pcmOut,100,out _)&&pcmQueue.Counters.Underflows==1&&pcmOut.All(b=>b==0),"PCM underrun returns silence and re-primes.");
+for(int i=0;i<6;i++)pcmQueue.Offer(new byte[]{(byte)i},"mic",100+i);
+Check(pcmQueue.Counters.Overflows==1&&pcmQueue.Take(pcmOut,110,out _)&&pcmOut[0]==1&&pcmOut[1]==0,"PCM capacity bounded; oldest block dropped and partial input zero-padded.");
+pcmQueue.Offer(new byte[]{55},"other",120);
+Check(!pcmQueue.Take(pcmOut,120,out _)&&pcmOut.All(b=>b==0),"Source change flushes previous captured PCM.");
+pcmQueue.Clear();
+pcmQueue.Offer(new byte[]{77},"mic",150);
+Check(!pcmQueue.Take(pcmOut,400,out _)&&pcmQueue.Counters.Expired==1,"Expired audio is not replayed.");
+pcmQueue.Clear();
+Check(!pcmQueue.Take(pcmOut,401,out _)&&pcmOut.All(b=>b==0),"Mute and stop clear pending PCM.");
+Console.WriteLine("PCM jitter queue tests passed.");
+
+Check(ShortcutRules.Valid(0,0x41)&&ShortcutRules.Valid(0,0x05)&&ShortcutRules.Valid(0,0x09)&&ShortcutRules.Valid(4,0x70)&&ShortcutRules.Valid(0,0xA0),"Single, mouse, Tab, Shift chord and modifier-only shortcuts.");
+Check(!ShortcutRules.Valid(16,0x41)&&!ShortcutRules.Valid(4,0xA0),"Reject invalid or self-modified shortcut.");
+Check(ShortcutRules.Conflict(0,0xA0,4,0x70)&&!ShortcutRules.Conflict(0,0x41,2,0x41),"Modifier overlap and distinct chords.");
+Check(!ShortcutRules.UseRegistration(0,0x41)&&!ShortcutRules.UseRegistration(2,5)&&ShortcutRules.UseRegistration(3,0x41),"Non-consuming single and mouse bindings.");
+var shortcutGate=new ShortcutPressGate();
+Check(!shortcutGate.Observe(true,true)&&!shortcutGate.Observe(false,true)&&shortcutGate.Observe(true,true)&&!shortcutGate.Observe(true,true),"Held-at-start and repeat protection.");
+shortcutGate.Observe(false,true);Check(!shortcutGate.Observe(true,false)&&!shortcutGate.Observe(true,true),"Changing modifiers while key held must not trigger.");
+var modifierGate=new ShortcutPressGate(true);
+Check(!modifierGate.Observe(false,true)&&!modifierGate.Observe(true,true)&&modifierGate.Observe(false,true),"Modifier-only shortcut triggers once on release.");
+Check(!modifierGate.Observe(true,true)&&!modifierGate.Observe(true,false)&&!modifierGate.Observe(true,true)&&!modifierGate.Observe(false,true),"Multi-modifier chord cancels modifier-only shortcut.");
+
+var liveTextTest=new SceneLiveValues(new[]{"valorant.wins","valorant.rank"});
+liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"3","valorant.rank":"Diamond 2","unbound.secret":"ignored"}}"""));
+Check(SceneLiveValues.Resolve("Wins: {{valorant.wins}} | {{valorant.rank}}",liveTextTest.Snapshot().Values)=="Wins: 3 | Diamond 2","Live text template resolution.");
+Check(!liveTextTest.Snapshot().Values.ContainsKey("unbound.secret")&&!liveTextTest.SetManual("unbound.secret","value"),"Only declared keys can update.");
+Check(liveTextTest.SetManual("valorant.wins","5"),"Manual override.");
+liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"4"}}"""));
+Check(SceneLiveValues.Resolve("{{valorant.wins}} / {{valorant.rank}}",liveTextTest.Snapshot().Values)=="5 / —","Manual overrides and absent fields.");
+liveTextTest.SetManual("valorant.wins",null);
+Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Clear override restores producer value.");
+try{liveTextTest.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"valorant.wins":"1","valorant.wins":"2"}}"""));throw new Exception("Duplicate field accepted.");}catch(ArgumentException){}
+Check(liveTextTest.Snapshot().Values["valorant.wins"]=="4","Invalid snapshots never replace last valid data.");
+var rankAssets=new Dictionary<string,string>{{"diamond_2",Path.GetFullPath("diamond2.png")},{"diamond_3",Path.GetFullPath("diamond3.png")}};
+var rankBinding=new SceneImageBinding("valorant.rank_icon",rankAssets,"diamond_2");rankBinding.Validate();
+var rankData=new SceneLiveValues(new[]{rankBinding.Key});
+Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Image fallback for missing data.");
+rankData.SetManual(rankBinding.Key,"diamond_3");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_3","Rank-up changes the selected image.");
+rankData.SetManual(rankBinding.Key,"diamond_2");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Rank-down changes the selected image.");
+rankData.SetManual(rankBinding.Key,"../../secret.png");Check(rankBinding.Select(rankData.Snapshot().Values)=="diamond_2","Runtime input cannot specify paths.");
+Check((rankBinding with {Fallback=null}).Select(rankData.Snapshot().Values)==null,"Unknown asset can be transparent.");
+
+
+Check(NativeAudioGap.Plan(4800)==default,"Small native drift is smoothed.");
+Check(NativeAudioGap.Plan(11591.7072)==new NativeAudioGap.Decision(11592,false,false),"Recover observed 241.5 ms stall with silence.");
+Check(NativeAudioGap.Plan(-6000)==new NativeAudioGap.Decision(0,true,false),"Drop ahead-of-clock block.");
+Check(NativeAudioGap.Plan(36000)==new NativeAudioGap.Decision(36000,false,false),"Bounded silence recovery.");
+Check(NativeAudioGap.Plan(36001).Fatal&&NativeAudioGap.Plan(-36001).Fatal&&NativeAudioGap.Plan(double.NaN).Fatal,"Fail closed outside bounded recovery.");
+
+var nativeScheduleTest=new NativeFrameSchedule(60000);
+Check(nativeScheduleTest.Plan(0,60)==(0L,0),"Native initial frame is immediately due.");
+nativeScheduleTest.Started(0);
+Check(nativeScheduleTest.Plan(700,60)==(1000L,0),"Native start spacing.");
+nativeScheduleTest.Started(1300);
+Check(nativeScheduleTest.Plan(1400,60)==(2300L,0),"No catch-up burst after delayed wake.");
+Check(nativeScheduleTest.Plan(5600,60)==(5600L,3),"Native missed slot count.");
+nativeScheduleTest.Started(5600);
+Check(nativeScheduleTest.Plan(5700,30)==(7600L,0),"Cadence changes respect the last start.");
+var nativeAutoTest=new NativeAdaptiveRate(4500);
+var nativeSlow=new RelayMetrics("publishing",1000000,150,1500,0,2800,0);
+var nativeHealthy=new RelayMetrics("publishing",100,1,100,0,4500,0);
+for(int n=0;n<30;n++)Check(nativeAutoTest.Observe(n*1000L,4500,false,new[]{nativeSlow})==null,"Native adaptive cooldown.");
+Check(nativeAutoTest.Observe(30000,4500,false,new[]{nativeSlow}) is int reduced&&reduced<4500,"Native shared congestion reduction.");
+Check(nativeAutoTest.Observe(31000,4500,true,new[]{nativeSlow})==null,"No overlap with pending rate request.");
+for(int n=32;n<121;n++)Check(nativeAutoTest.Observe(n*1000L,2000,false,new[]{nativeHealthy})==null,"Native slow recovery.");
+Check(nativeAutoTest.Observe(121000,2000,false,new[]{nativeHealthy}) is int restored&&restored>2000&&restored<=4500,"Native bounded recovery.");
+var nativeIsolation=new NativeAdaptiveRate(4500);
+for(int n=0;n<60;n++)Check(nativeIsolation.Observe(n*1000L,4500,false,new[]{nativeSlow,nativeHealthy})==null,"Do not reduce for isolated congestion.");
+
 await NativeRtmpTests.Run();
 await NativeStartupTests.Run();
 SessionResilienceTests.Run();
@@ -222,6 +339,56 @@ foreach (var badRelease in new[] { releaseJson.Replace("\"draft\":false","\"draf
     catch (FormatException) { }
 }
 Console.WriteLine("Stable release version tests passed.");
+
+void RejectUpdate(Action action)
+{
+    try{action();throw new Exception("Unsafe update accepted.");}
+    catch(InvalidDataException){}
+}
+string hashText=new string('A',64);
+Check(WindowsUpdatePackage.ParseChecksum(hashText+"  "+WindowsUpdatePackage.ArchiveName+"\n")==hashText,"Exact Windows package checksum.");
+RejectUpdate(()=>WindowsUpdatePackage.ParseChecksum(hashText+"  another.zip"));
+RejectUpdate(()=>WindowsUpdatePackage.ParseChecksum(hashText+"  "+WindowsUpdatePackage.ArchiveName+"\n"+hashText+" *"+WindowsUpdatePackage.ArchiveName));
+foreach(var unsafePath in new[]{"../Desktop.exe","a/../../x","C:/x","/x","a\\b","a:stream","CON.dll","a/..","name.","a//b"})
+    RejectUpdate(()=>WindowsUpdatePackage.RelativePath(unsafePath));
+var updateTestRoot=Path.Combine(Path.GetTempPath(),"ss32-update-test-"+Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(updateTestRoot);
+try
+{
+    string[] packageFiles={"Desktop.exe","Desktop.dll","Desktop.deps.json","Desktop.runtimeconfig.json","StudioCore.dll","runtimes/win-x64/native/test.dll"};
+    string MakePackage(string name,string? extra=null,bool manifestMismatch=false,bool link=false)
+    {
+        var path=Path.Combine(updateTestRoot,name+".zip");
+        using var zip=System.IO.Compression.ZipFile.Open(path,System.IO.Compression.ZipArchiveMode.Create);
+        void Entry(string file,string value,bool isLink=false)
+        {
+            var entry=zip.CreateEntry(file);
+            if(isLink)entry.ExternalAttributes=unchecked((int)0xA0000000);
+            using var writer=new StreamWriter(entry.Open());writer.Write(value);
+        }
+        foreach(var file in packageFiles)Entry(file,"fixture");
+        Entry(WindowsUpdatePackage.ManifestName,System.Text.Json.JsonSerializer.Serialize(manifestMismatch?packageFiles[..^1]:packageFiles));
+        if(extra!=null)Entry(extra,"extra",link);
+        return path;
+    }
+    string good=MakePackage("good");
+    string goodHash;
+    using(var file=File.OpenRead(good))goodHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+    WindowsUpdatePackage.VerifyHash(good,goodHash);
+    RejectUpdate(()=>WindowsUpdatePackage.VerifyHash(good,new string('0',64)));
+    string stage=Path.Combine(updateTestRoot,"valid");
+    WindowsUpdatePackage.Extract(good,stage,default);
+    Check(WindowsUpdatePackage.ReadManifest(stage).Length==packageFiles.Length+1&&File.Exists(Path.Combine(stage,"Desktop.exe")),"Valid bounded package extracts.");
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("traversal","../escaped.txt"),Path.Combine(updateTestRoot,"bad1"),default));
+    Check(!File.Exists(Path.Combine(updateTestRoot,"escaped.txt")),"Traversal wrote no outside file.");
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("duplicate","desktop.EXE"),Path.Combine(updateTestRoot,"bad2"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("mismatch",manifestMismatch:true),Path.Combine(updateTestRoot,"bad3"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("link","link.dll",link:true),Path.Combine(updateTestRoot,"bad4"),default));
+    RejectUpdate(()=>WindowsUpdatePackage.Extract(MakePackage("unexpected","extra.dll"),Path.Combine(updateTestRoot,"bad5"),default));
+}
+finally{Directory.Delete(updateTestRoot,true);}
+Console.WriteLine("Windows update checksum and archive validation tests passed.");
+
 
 byte[] FlvTag(byte type, uint ts, byte[] payload)
 {

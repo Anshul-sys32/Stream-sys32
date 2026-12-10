@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace StreamSys32.Studio;
 
-public enum LayoutSource { Screen, Camera, Image, Gif }
+public enum LayoutSource { Screen, Camera, Image, Gif, Text, DynamicImage }
 public sealed record LayerCrop(int Left=0,int Top=0,int Right=0,int Bottom=0)
 {
     public void Validate()
@@ -11,7 +11,7 @@ public sealed record LayerCrop(int Left=0,int Top=0,int Right=0,int Bottom=0)
             throw new ArgumentException("Crop percentages must leave at least 10% of the source on each axis.");
     }
 }
-public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true)
+public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true,SceneText? Text=null,SceneImageBinding? ImageBinding=null)
 {
     public void Validate(int w,int h)
     {
@@ -24,7 +24,11 @@ public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int
             if(string.IsNullOrWhiteSpace(Path)||Path.Length>1024||!System.IO.Path.IsPathFullyQualified(Path)||Path.Any(char.IsControl))
                 throw new ArgumentException("Media must be a local absolute file path.");
         }
-        else if(Path!=null)throw new ArgumentException("Capture layers do not accept media paths.");
+        else if(Path!=null)throw new ArgumentException("Capture/text layers do not accept media paths.");
+        if(Source==LayoutSource.Text){if(Text==null)throw new ArgumentException("Text settings missing.");Text.Validate();}
+        else if(Text!=null)throw new ArgumentException("Only text layers accept text settings.");
+        if(Source==LayoutSource.DynamicImage){if(ImageBinding==null)throw new ArgumentException("Image binding missing.");ImageBinding.Validate();}
+        else if(ImageBinding!=null)throw new ArgumentException("Only dynamic images accept bindings.");
     }
 }
 public sealed record SceneLayout(bool Vertical,IReadOnlyList<LayoutLayer> Layers)

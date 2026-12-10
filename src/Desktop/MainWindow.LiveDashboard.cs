@@ -33,8 +33,6 @@ public partial class MainWindow
         LiveDestinationCount.Text=active==null?"—":$"{sending} / {views.Count}";
         LiveDestinationHint.Text=test?"Phone receives and discards encoded media":views.Count==0?(active?.HasRecording==true?"Recording configured":"No publishing destinations"):"Reporting upload progress";
         LiveSessionHeadline.Text=test?"LOCAL STRESS TEST · "+(fresh?"capturing; no publishing":"waiting for encoded media"):!running?state:fresh?(views.Count==0?"Local capture is producing video.":sending==views.Count?"Capture and transport are reporting progress.":"Capture active · destination recovery or startup."):"Waiting for fresh outgoing video.";
-        QuickGameGain.Text=active?.CanAdjustGameGain==true?(active.GameGainConfirmed?GainText(active.GameGainDb):"Unconfirmed"):"—";
-        QuickMicGain.Text=active?.CanAdjustMicGain==true?(active.MicGainConfirmed?GainText(active.MicGainDb):"Unconfirmed"):"—";
         bool youtubeConnected=youtube?.IsConnected==true;
         bool manualYouTube=rows.Any(r=>r.Enabled.IsChecked==true&&Uri.TryCreate(r.Server.Text.Trim(),UriKind.Absolute,out var server)&&
             (server.IdnHost.Equals("youtube.com",StringComparison.OrdinalIgnoreCase)||server.IdnHost.EndsWith(".youtube.com",StringComparison.OrdinalIgnoreCase)));
