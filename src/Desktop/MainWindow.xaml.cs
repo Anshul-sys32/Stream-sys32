@@ -70,13 +70,14 @@ public partial class MainWindow : Window
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
+        SessionEnding += (_, _) => RequestCaptureStop(StopInitiator.WindowClose,StopReason.WindowsSessionEnding);
         Closing += async (_, e) => {
             youtubeOperation?.Cancel();
             StopIngestHealth(); StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
             if(session==null) { youtube?.Dispose(); }
             if (session is null || closingAfterStop) return;
             e.Cancel = true;
-            RequestCaptureStop();
+            RequestCaptureStop(StopInitiator.WindowClose,StopReason.WindowClosing);
             await session.Completion;
             closingAfterStop = true; Close();
         };
@@ -595,11 +596,18 @@ public partial class MainWindow : Window
         {
             var game = GameProtection.Read(monitoredGame);
             var stream = GameProtection.Read(monitoredStream);
-            if (!game.Up || !GameProtection.IsSampleDefaultRoute(monitoredGame))
+            bool gameUp = game.Up;
+            if (!gameUp || !GameProtection.IsSampleDefaultRoute(monitoredGame))
             {
+                // A power-managed adapter can briefly report down when AC is removed. Only an adapter that is down
+                // (never a changed default route) gets a short, bounded re-check, and only right after a power or
+                // network transition. Otherwise the original immediate fail-closed stop is unchanged.
+                long now = Environment.TickCount64;
+                if (!gameUp && GameFaultGrace(now, 1)) return;
                 Log("Gaming default route changed or disconnected; stopping session. No fallback.");
-                RequestCaptureStop(); telemetry.Stop(); return;
+                RequestCaptureStop(StopInitiator.GameProtection, StopReason.GameRouteLost, gameFaultSince == 0 ? 0 : (int)Math.Min(int.MaxValue, now - gameFaultSince)); telemetry.Stop(); return;
             }
+            gameFaultSince = 0;
             if(!stream.Up)
             {
                 NetworkHealth.Text="Streaming adapter unavailable · waiting for the original adapter; no fallback.";
@@ -615,10 +623,40 @@ public partial class MainWindow : Window
             }
             lastMeasurement=now; lastGameTx=game.Tx; lastGameRx=game.Rx; lastStreamTx=stream.Tx; lastStreamRx=stream.Rx;
         }
-        catch { Log("Unable to verify protected adapter; stopping session."); session?.Stop(); telemetry.Stop(); }
+        catch
+        {
+            long now = Environment.TickCount64;
+            if (GameFaultGrace(now, 2)) return;
+            Log("Unable to verify protected adapter; stopping session.");
+            session?.Stop(StopInitiator.GameProtection, StopReason.AdapterUnverifiable, gameFaultSince == 0 ? 0 : (int)Math.Min(int.MaxValue, now - gameFaultSince)); telemetry.Stop();
+        }
     }
+    private long gameFaultSince;
+    private const int PowerTransitionWindowMs = 30000, GameFaultGraceMs = 10000;
+    // True while a protected-adapter check may be retried: a power or network transition happened in the last 30 s and the
+    // fault is under 10 s old. Never extends beyond that, so an unsafe route still stops the session.
+    private bool GameFaultGrace(long now, int kind)
+    {
+        if (session?.RecentPowerTransition(PowerTransitionWindowMs) != true) return false;
+        if (gameFaultSince == 0)
+        {
+            gameFaultSince = now;
+            Log("Gaming adapter status was unavailable during a power or network transition; re-checking for up to 10 seconds before stopping. No fallback.");
+            NativeDiagnosticLog.Write("telemetry.grace", kind, 0);
+        }
+        return now - gameFaultSince < GameFaultGraceMs;
+    }
+    private PowerMonitor? powerMonitor;
+    private void StartPowerMonitor()
+    {
+        StopPowerMonitor();
+        // Handlers run off the UI thread; NotifyPower is thread-safe and only records the transition.
+        powerMonitor = new PowerMonitor(kind => session?.NotifyPower(kind));
+        if (!powerMonitor.Available) Log("Power transition monitor unavailable; streaming and recovery are unaffected.");
+    }
+    private void StopPowerMonitor() { powerMonitor?.Dispose(); powerMonitor = null; }
     private bool captureStopRequested;
-    private void RequestCaptureStop(){captureStopRequested=true;pendingBitrate=null;session?.Stop();}
+    private void RequestCaptureStop(StopInitiator initiator = StopInitiator.Unknown, StopReason reason = StopReason.Unspecified, int detail = 0){captureStopRequested=true;pendingBitrate=null;session?.Stop(initiator,reason,detail);}
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (session != null || pairingBusy || captureProbeBusy || youtubeOperation!=null) return;
@@ -904,6 +942,7 @@ public partial class MainWindow : Window
             SessionStatus.Text="Session starting / waiting for media";
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
+            StartPowerMonitor();
             ShowWorkflowMonitor();
             if(nativeFull)Log($"Video pipeline: native WGC texture → NVENC + native AAC → FLV · {outputHeight}p · {fps} fps.");
             else if(phoneRaw)Log($"Video pipeline: raw I420 + PCM → Android H.264 + AAC · {outputHeight}p · {fps} fps.");
@@ -929,7 +968,7 @@ public partial class MainWindow : Window
                     if(!autoAdapt||bitrateRestarting||Environment.TickCount64-started<60000||!active.AdaptiveChangeReady)continue;
                     int candidate=active.RecommendedKbps;
                     if(candidate==capture.Bitrate||candidate<500||candidate>bitrate)continue;
-                    next=candidate;active.Stop();break;
+                    next=candidate;active.Stop(StopInitiator.Recovery,StopReason.AdaptiveRestart);break;
                 }
                 await active.Completion;
                 var request=pendingBitrate;pendingBitrate=null;
@@ -967,7 +1006,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { StopPowerMonitor(); await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private static readonly System.Net.Http.HttpClient UpdateClient = new()
     {
@@ -1018,5 +1057,5 @@ public partial class MainWindow : Window
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://support.anshulchauhan405405.workers.dev/") { UseShellExecute = true }); }
         catch { MessageBox.Show(this, "https://support.anshulchauhan405405.workers.dev/", "Support the developer"); }
     }
-    private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; RequestCaptureStop(); }
+    private void StopClick(object sender, RoutedEventArgs e) { SessionStatus.Text="Stopping…"; RequestCaptureStop(StopInitiator.User,StopReason.StopButton); }
 }

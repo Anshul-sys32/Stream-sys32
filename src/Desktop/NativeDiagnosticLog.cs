@@ -27,8 +27,10 @@ internal static class NativeDiagnosticLog
         "native.audio.encoder.ready","native.audio.pcm.ready","native.audio.first","native.audio.failure","native.audio.discontinuity",
         "native.worker.failure","native.queue.failure","native.queue.sample","native.mux.failure","native.session.ready","native.session.stop",
         "native.group.capture.ready","native.group.encoder.ready","native.group.first","native.group.failure","native.group.timing","native.group.mux.failure","native.group.queue",
-        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure"
+        "native.privacy.transition","native.bitrate.applied","native.bitrate.failure","native.gpu.memory","native.gpu.load","native.cadence.change","native.relay.stop","native.relay.failure","native.layer.upload","native.scene.transition","native.preview.sample","native.preview.failure","native.record.complete","native.record.failure",
+        "session.stop.reason","power.transition","power.guard","recovery.begin","recovery.end","recovery.failed","audio.recovery","relay.recovery","telemetry.grace"
     };
+    private static readonly Regex Token=new("^[a-z][a-z0-9-]{0,39}$",RegexOptions.Compiled|RegexOptions.CultureInvariant);
     internal static void Write(string code,params double[] values)
     {
         if(!Codes.Contains(code)||values.Length>12||values.Any(v=>!double.IsFinite(v)))return;
@@ -38,6 +40,24 @@ internal static class NativeDiagnosticLog
             {
                 Directory.CreateDirectory(Folder);
                 string line=JsonSerializer.Serialize(new{utc=DateTimeOffset.UtcNow,run=Run,@event=code,values})+"\n";
+                if(File.Exists(Current)&&new FileInfo(Current).Length+Encoding.UTF8.GetByteCount(line)>MaxBytes)
+                    File.Move(Current,Previous,true);
+                File.AppendAllText(Current,line,Encoding.UTF8);unavailable=false;
+            }
+            catch{unavailable=true;}
+        }
+    }
+    /// <summary>Like <see cref="Write"/>, plus a few fixed lowercase identifiers (stop initiator, reason, power event).
+    /// Anything that is not a short fixed token is discarded, so no device name, path or message text can be persisted.</summary>
+    internal static void WriteTagged(string code,string[] tags,params double[] values)
+    {
+        if(!Codes.Contains(code)||tags.Length>4||tags.Any(t=>!Token.IsMatch(t))||values.Length>12||values.Any(v=>!double.IsFinite(v)))return;
+        lock(Gate)
+        {
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                string line=JsonSerializer.Serialize(new{utc=DateTimeOffset.UtcNow,run=Run,@event=code,tags,values})+"\n";
                 if(File.Exists(Current)&&new FileInfo(Current).Length+Encoding.UTF8.GetByteCount(line)>MaxBytes)
                     File.Move(Current,Previous,true);
                 File.AppendAllText(Current,line,Encoding.UTF8);unavailable=false;
