@@ -66,7 +66,9 @@ internal static class VideoEnhancementStore
 
 public partial class MainWindow
 {
-    private bool enhancementStoreBusy;
+    private bool enhancementStoreBusy,enhancementApplying;
+    private bool EnhancementLiveEditor=>monitoring&&ReferenceEquals(liveSettingsSource,InstalledEnhancementPage);
+    private bool CanEditEnhancement=>ExtensionIdle||EnhancementLiveEditor&&session?.CanChangeEnhancement==true&&!bitrateRestarting;
     private bool ExtensionIdle=>session==null&&Config.IsEnabled&&!captureProbeBusy&&!pairingBusy&&!enhancementStoreBusy;
     private void OpenExtensionStore(object sender,RoutedEventArgs e){if(!ExtensionIdle)return;RefreshEnhancement();NavigateCard(Config.Items.IndexOf(ExtensionStorePage));}
     private void OpenStoreCatalog(object sender,RoutedEventArgs e){if(!ExtensionIdle)return;NavigateCard(Config.Items.IndexOf(ExtensionCatalogPage));}
@@ -75,20 +77,40 @@ public partial class MainWindow
     private void RefreshEnhancement()
     {
         try{
-            var p=VideoEnhancementStore.Installed();EnhancementControls.IsEnabled=p.HasValue;
+            var p=VideoEnhancementStore.Installed();EnhancementControls.IsEnabled=p.HasValue&&CanEditEnhancement&&!enhancementApplying;
+            RemoveEnhancementButton.IsEnabled=ExtensionIdle;
+            ApplyEnhancementButton.IsEnabled=!enhancementApplying;
             ExtensionHomeStatus.Text=EnhancementStatus.Text=p.HasValue?"Installed · Video Enhancement 1.0.0":"No optional extension installed.";
-            if(p.HasValue){LoadEnhancement(p.Value.Filter);EnhancementEnabled.IsChecked=p.Value.Enabled;}
-        }catch{EnhancementControls.IsEnabled=true;EnhancementEnabled.IsChecked=false;EnhancementStatus.Text=ExtensionHomeStatus.Text="Invalid package or settings. Reimport or uninstall.";}
+            if(p.HasValue&&!enhancementApplying){LoadEnhancement(p.Value.Filter);EnhancementEnabled.IsChecked=p.Value.Enabled;}
+            if(EnhancementLiveEditor&&session?.CanChangeEnhancement!=true)EnhancementStatus.Text="Live adjustment needs an active end-to-end native v0.2.2 session. Stop to change saved settings.";
+        }catch{EnhancementControls.IsEnabled=false;EnhancementEnabled.IsChecked=false;EnhancementStatus.Text=ExtensionHomeStatus.Text="Invalid package or settings. Reimport or uninstall.";}
     }
     private void LoadEnhancement(VideoEnhancement p){EnhancementScaling.SelectedIndex=p.Scale;EnhancementSharp.Value=p.Sharpen*100;EnhancementBrightness.Value=p.Brightness*100;EnhancementContrast.Value=p.Contrast*100;EnhancementSaturation.Value=p.Saturation*100;}
-    private void ResetEnhancement(object sender,RoutedEventArgs e){if(ExtensionIdle)LoadEnhancement(VideoEnhancement.Defaults);}
-    private void SaveEnhancement(object sender,RoutedEventArgs e)
+    private void ResetEnhancement(object sender,RoutedEventArgs e){if(CanEditEnhancement&&!enhancementApplying)LoadEnhancement(VideoEnhancement.Defaults);}
+    private async void SaveEnhancement(object sender,RoutedEventArgs e)
     {
-        if(!ExtensionIdle)return;
-        try{if(VideoEnhancementStore.Installed()==null)throw new InvalidDataException("Install a package first.");
-            VideoEnhancementStore.Save(new(EnhancementScaling.SelectedIndex,(float)EnhancementSharp.Value/100,(float)EnhancementBrightness.Value/100,(float)EnhancementContrast.Value/100,(float)EnhancementSaturation.Value/100),EnhancementEnabled.IsChecked==true);
-            EnhancementStatus.Text="Saved for next native session.";
-        }catch{EnhancementStatus.Text="Could not save extension settings. Reimport the package.";}
+        if(!CanEditEnhancement||enhancementApplying)return;
+        var active=session;
+        var filter=new VideoEnhancement(EnhancementScaling.SelectedIndex,(float)EnhancementSharp.Value/100,(float)EnhancementBrightness.Value/100,(float)EnhancementContrast.Value/100,(float)EnhancementSaturation.Value/100);
+        bool enabled=EnhancementEnabled.IsChecked==true;
+        enhancementApplying=true;EnhancementControls.IsEnabled=false;
+        try
+        {
+            if(VideoEnhancementStore.Installed()==null)throw new InvalidDataException("Install a package first.");
+            if(active!=null)
+            {
+                var applied=active.ApplyEnhancement(enabled?filter:null);
+                if(applied==null){EnhancementStatus.Text="Previous filter change still pending or session ending. Try again.";return;}
+                EnhancementStatus.Text="Applying to all active encoder groups…";
+                if(!await applied.WaitAsync(TimeSpan.FromSeconds(8))||session!=active)
+                {EnhancementStatus.Text="Filter change was rejected or session ended. Saved settings unchanged.";return;}
+            }
+            VideoEnhancementStore.Save(filter,enabled);
+            EnhancementStatus.Text=active!=null?"Applied to active encoder groups and saved.":"Saved for next native session.";
+        }
+        catch(TimeoutException){EnhancementStatus.Text="Live filter acknowledgement timed out. Check native diagnostics before retrying.";}
+        catch{EnhancementStatus.Text="Could not apply or save extension settings.";}
+        finally{enhancementApplying=false;EnhancementControls.IsEnabled=CanEditEnhancement;RemoveEnhancementButton.IsEnabled=ExtensionIdle;ApplyEnhancementButton.IsEnabled=true;}
     }
     private void RemoveEnhancement(object sender,RoutedEventArgs e){if(!ExtensionIdle)return;try{VideoEnhancementStore.Remove();RefreshEnhancement();}catch{EnhancementStatus.Text="Could not remove extension.";}}
     private void ImportVideoEnhancement(object sender,RoutedEventArgs e)
