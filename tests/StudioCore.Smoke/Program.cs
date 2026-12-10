@@ -6,6 +6,22 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 
+var trackerStats=new ValorantTrackerStats("Diamond 3",64,3,1,21,13,6);
+var trackerValues=new SceneLiveValues(ValorantTrackerStats.Keys.Concat(new[]{"studio.title"}));
+trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Stream","valorant.rank":"Gold 1"}}"""));
+trackerValues.ApplyJson(trackerStats.Snapshot(),true);
+var trackerSnapshot=trackerValues.Snapshot().Values;
+Check(trackerSnapshot["valorant.rank"]=="Diamond 3"&&trackerSnapshot["valorant.rank_icon"]=="diamond_3"&&trackerSnapshot["valorant.winrate"]=="75.0%"&&trackerSnapshot["valorant.kda"]=="21/13/6"&&trackerSnapshot["studio.title"]=="Stream","Tracker publishes rank, match stats and preserves unrelated external keys.");
+trackerValues.SetManual("valorant.rank","Override");
+trackerValues.ApplyJson((trackerStats with {Rank="Diamond 2"}).Snapshot(),true);
+Check(trackerValues.Snapshot().Values["valorant.rank"]=="Override"&&trackerValues.Snapshot().Values["valorant.rank_icon"]=="diamond_2","Manual override remains highest priority and rank-down changes icon.");
+trackerValues.SetManual("valorant.rank",null);
+Check(trackerValues.Snapshot().Values["valorant.rank"]=="Diamond 2","Clearing override restores tracker value.");
+trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Do not overwrite","valorant.rank":"Ascendant 1"}}"""),true);
+Check(trackerValues.Snapshot().Values["studio.title"]=="Stream"&&trackerValues.Snapshot().Values["valorant.rank"]=="Ascendant 1","Provider cannot overwrite unrelated keys.");
+try{(trackerStats with {Wins=-1}).Snapshot();throw new Exception("Invalid tracker stats accepted.");}catch(ArgumentException){}
+
+
 var mixerRoot=Path.Combine(Path.GetTempPath(),"ss32-mixer-test-"+Guid.NewGuid().ToString("N"));
 try
 {
