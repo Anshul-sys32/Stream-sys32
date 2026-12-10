@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace StreamSys32.Desktop;
 
-// Missing state represents migration of the existing built-in mixer, not a new download.
+// Missing state means the optional mixer is not installed.
 // An uninstall tombstone prevents application upgrades from silently reinstalling it.
 internal sealed record AudioMixerExtensionState(int Version=1,bool Installed=true,int GameGainDb=0,int MicGainDb=0,bool ShowInLiveControls=true)
 {
@@ -23,7 +23,7 @@ internal static class AudioMixerExtensionStore
     internal static AudioMixerExtensionState Load(string? root=null)
     {
         string path=Settings(root);
-        if(!File.Exists(path))return AudioMixerExtensionState.Defaults;
+        if(!File.Exists(path))return AudioMixerExtensionState.Uninstalled;
         using var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
         if(input.Length is <2 or >8192)throw new InvalidDataException("Invalid audio mixer preferences.");
         var state=JsonSerializer.Deserialize<AudioMixerExtensionState>(input)??throw new InvalidDataException("Invalid audio mixer preferences.");
