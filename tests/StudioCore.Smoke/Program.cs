@@ -25,8 +25,10 @@ try{(trackerStats with {Wins=-1}).Snapshot();throw new Exception("Invalid tracke
 var mixerRoot=Path.Combine(Path.GetTempPath(),"ss32-mixer-test-"+Guid.NewGuid().ToString("N"));
 try
 {
-    var mixerDefault=StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot);
-    Check(mixerDefault.Installed&&mixerDefault.ShowInLiveControls&&mixerDefault.GameGainDb==0&&mixerDefault.MicGainDb==0,"Existing mixer migrates as installed at unity gain.");
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,"Missing mixer state is uninstalled; no automatic installation.");
+    var mixerDefault=StreamSys32.Desktop.AudioMixerExtensionState.Defaults;
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerDefault,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerDefault,"Explicit installation enables the mixer at unity gain.");
     var mixerSaved=mixerDefault with {GameGainDb=-7,MicGainDb=4,ShowInLiveControls=false};
     StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerSaved,mixerRoot);
     Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerSaved,"Persist independent mixer gains and visibility across reload.");
