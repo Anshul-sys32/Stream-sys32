@@ -5,6 +5,29 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+
+var pcmQueue=new PcmBlockQueue<string?>(4,3,5,200);
+var pcmOut=new byte[4];
+var pcmSource=new byte[]{1,2,3,4};
+pcmQueue.Offer(pcmSource,"mic",0);pcmSource[0]=99;
+pcmQueue.Offer(new byte[]{5,6,7,8},"mic",20);
+Check(!pcmQueue.Take(pcmOut,25,out _)&&pcmOut.All(b=>b==0),"PCM jitter reservoir waits for prefill.");
+pcmQueue.Offer(new byte[]{9,10,11,12},"mic",40);
+Check(pcmQueue.Take(pcmOut,40,out var pcmIdentity)&&pcmIdentity=="mic"&&pcmOut[0]==1,"PCM queue copies reusable capture buffers and keeps FIFO order.");
+Check(pcmQueue.Take(pcmOut,60,out _)&&pcmOut[0]==5,"PCM burst does not overwrite prior block.");
+Check(pcmQueue.Take(pcmOut,80,out _)&&pcmOut[0]==9,"PCM blocks drain in order.");
+Check(!pcmQueue.Take(pcmOut,100,out _)&&pcmQueue.Counters.Underflows==1&&pcmOut.All(b=>b==0),"PCM underrun returns silence and re-primes.");
+for(int i=0;i<6;i++)pcmQueue.Offer(new byte[]{(byte)i},"mic",100+i);
+Check(pcmQueue.Counters.Overflows==1&&pcmQueue.Take(pcmOut,110,out _)&&pcmOut[0]==1&&pcmOut[1]==0,"PCM capacity bounded; oldest block dropped and partial input zero-padded.");
+pcmQueue.Offer(new byte[]{55},"other",120);
+Check(!pcmQueue.Take(pcmOut,120,out _)&&pcmOut.All(b=>b==0),"Source change flushes previous captured PCM.");
+pcmQueue.Clear();
+pcmQueue.Offer(new byte[]{77},"mic",150);
+Check(!pcmQueue.Take(pcmOut,400,out _)&&pcmQueue.Counters.Expired==1,"Expired audio is not replayed.");
+pcmQueue.Clear();
+Check(!pcmQueue.Take(pcmOut,401,out _)&&pcmOut.All(b=>b==0),"Mute and stop clear pending PCM.");
+Console.WriteLine("PCM jitter queue tests passed.");
+
 Check(ShortcutRules.Valid(0,0x41)&&ShortcutRules.Valid(0,0x05)&&ShortcutRules.Valid(0,0x09)&&ShortcutRules.Valid(4,0x70)&&ShortcutRules.Valid(0,0xA0),"Single, mouse, Tab, Shift chord and modifier-only shortcuts.");
 Check(!ShortcutRules.Valid(16,0x41)&&!ShortcutRules.Valid(4,0xA0),"Reject invalid or self-modified shortcut.");
 Check(ShortcutRules.Conflict(0,0xA0,4,0x70)&&!ShortcutRules.Conflict(0,0x41,2,0x41),"Modifier overlap and distinct chords.");
