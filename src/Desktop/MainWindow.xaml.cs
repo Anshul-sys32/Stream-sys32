@@ -718,6 +718,7 @@ public partial class MainWindow : Window
             var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
             bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV2=nativeVersion is ("0.2.0" or "0.2.1" or "0.2.2");
             bool nativeAsync=nativeV2&&EnableNativeAsync.IsChecked==true;
+            if(!nativeV4&&((UseCustomLayout.IsChecked==true&&new[]{layouts.Horizontal,layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser)))||(CustomScenesEnabled.IsChecked==true&&customScenes.Any(s=>new[]{s.Layouts.Horizontal,s.Layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser))))))throw new ArgumentException("Visible browser overlays require a compatible native engine v0.1.4+. Hide them or disable the relevant scene layouts for FFmpeg.");
             if(EnableLiveData.IsChecked==true&&!nativeV4)throw new ArgumentException("External live data requires native engine v0.1.4 or newer compatible version.");
             var enhancement=nativeFull?VideoEnhancementStore.Active():null;
             if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1 or v0.2.2. Import it or disable the extension in Settings.");
