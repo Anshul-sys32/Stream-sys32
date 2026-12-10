@@ -1,6 +1,6 @@
 # Audio Mixer extension
 
-Open Settings → Extensions → Installed extensions → Audio Mixer. Enable **Show in live controls** to expose the same editor in Monitoring & Controls → More controls. The existing mixer migrates as an installed bundled extension by default, and can be reinstalled from Extension store without a download.
+Open Settings → Extensions → Installed extensions → Audio Mixer. Enable **Show in live controls** to expose the same editor in Monitoring & Controls → More controls. The existing mixer migrates as an installed bundled extension by default, and can be reinstalled from the official SYS32-Extensions store or via Manual integration of its verified JSON package.
 
 Game/system and microphone each have independent -30 to +20 dB gain controls. Apply & save confirms live changes before saving; idle edits save for the next session. Reset to 0 dB also saves. The application restores saved gains at session startup; explicit mute, push-to-talk and Windows playback volume are unaffected. Live changes do not restart capture. The existing native GPU audio or FFmpeg mixer remains responsible for processing and limiting.
 
