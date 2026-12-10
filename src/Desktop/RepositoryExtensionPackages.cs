@@ -9,12 +9,13 @@ namespace StreamSys32.Desktop;
 
 internal static class RepositoryExtensionPackages
 {
-    internal const string AudioId="sys32.audio-mixer",TrackerId="sys32.valorant-tracker";
+    internal const string AudioId="sys32.audio-mixer",TrackerId="sys32.valorant-tracker",BrowserId="sys32.browser-source";
     private const string Root="https://raw.githubusercontent.com/Anshul-sys32/SYS32-Extensions/main/packages/";
     private static (string File,string Hash) Entry(string id)=>id switch
     {
         AudioId=>("audio-mixer-1.0.0.json","78d013994560d94eea8714a0ffa3554fe727fcb7eb968ab63412ef516866ce2a"),
         TrackerId=>("valorant-tracker-1.0.0.json","e0b6596bbe017485781cd4965a0721373d5d81663a6c7a177da6da98032855d8"),
+        BrowserId=>("browser-source-1.0.0.json","6f62f460127d308256f456794e3fc040a70065f1d504e7dc97de85bf44e09086"),
         _=>throw new InvalidDataException("Unsupported extension.")
     };
     internal static byte[] Read(string path)
@@ -72,6 +73,10 @@ public partial class MainWindow
             case RepositoryExtensionPackages.TrackerId:
                 var tracker=RepositoryExtensionPackages.Tracker(bytes);
                 if(!trackerState.Installed){ValorantTrackerStore.Save(tracker);trackerState=tracker;LoadTrackerControls();}
+                break;
+            case RepositoryExtensionPackages.BrowserId:
+                RepositoryExtensionPackages.Verify(RepositoryExtensionPackages.BrowserId,bytes);
+                if(!BrowserSourceInstalled)SaveBrowserExtension(new BrowserSourcePreferences(Installed:true));
                 break;
             case "sys32.video-enhancement":VideoEnhancementStore.Install(bytes,false);break;
             default:throw new InvalidDataException("Unsupported extension.");
