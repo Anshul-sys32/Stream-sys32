@@ -83,7 +83,7 @@ internal static class GpuAudioPipeline
                 {
                     var id=gameBox.Take(g);micBox.Take(m);
                     bool gameAllowed=GameAllowed(id),micAllowed=MicAllowed();
-                    if(!gameAllowed){Array.Clear(g);if(selected)gameBox.Clear();}
+                    if(!gameAllowed){Array.Clear(g);if(selected&&(id.HasValue||AppWindowCapture.Foreground(approved!)==null))gameBox.Clear();}
                     if(!micAllowed){Array.Clear(m);micBox.Clear();}
                     float gg=(float)Math.Pow(10,gameDb()/20.0),mg=(float)Math.Pow(10,micDb()/20.0);
                     long began=Stopwatch.GetTimestamp();
