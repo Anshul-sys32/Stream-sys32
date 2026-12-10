@@ -49,7 +49,7 @@ Never move a published version tag, overwrite its binaries or reuse a version. I
 
 ## Update an installed application
 
-- Windows: Profiles → Check for updates.
+- Windows: Settings → About & updates → Check for updates.
 - Android: Settings → About Stream-sys32 → Check for updates.
 
 Each check uses the official HTTPS GitHub latest-release API, compares numeric versions and rejects draft/prerelease tags. Windows now offers an explicit in-app download and install workflow:

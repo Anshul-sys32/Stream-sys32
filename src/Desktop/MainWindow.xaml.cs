@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AboutVersion.Text="Installed version · v"+WindowsUpdater.CurrentVersion;
         RefreshNativeExtension();
         WireNumericPresets(Fps,FpsValue,new[]{"15","24","25","30","45","50","60"});
         WireNumericPresets(ExperimentalCaptureLimit,AppFpsValue,new[]{"15","20","24","25","30","45","50","60"},matchOutput:true);
@@ -118,7 +119,7 @@ public partial class MainWindow : Window
     private void OpenLiveSettingsDetail(object sender,RoutedEventArgs e)
     {
         if(!monitoring||sender is not Button b)return;
-        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,"enhancement"=>InstalledEnhancementPage,_=>null};
+        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,"enhancement"=>InstalledEnhancementPage,"about"=>AboutSettingsPage,_=>null};
         if(source==null)return;
         RestoreLiveSettingsDetail();
         // Reuse the existing editor without unlocking the session configuration.
@@ -263,6 +264,7 @@ public partial class MainWindow : Window
         if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
         RefreshLiveShortcutRestrictions();
+        RefreshAboutUpdateAvailability();
         RefreshSidebar(page,!Config.IsEnabled);
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;

@@ -90,6 +90,22 @@ public partial class MainWindow
     }
     private bool updateBusy;
     private bool CanUpdate=>session==null&&!captureProbeBusy&&!pairingBusy&&youtubeOperation==null&&Config.IsEnabled;
+    private void OpenAboutSettings(object sender,RoutedEventArgs e)
+    {
+        if(!Config.IsEnabled||session!=null)return;
+        NavigateCard(Config.Items.IndexOf(AboutSettingsPage));
+        RefreshAboutUpdateAvailability();
+    }
+    private void OpenReleaseNotes(object sender,RoutedEventArgs e)
+        =>OpenFixedUrl("https://github.com/Anshul-sys32/Stream-sys32/releases");
+    private void RefreshAboutUpdateAvailability()
+    {
+        if(AboutCheckUpdates==null||AboutUpdateRestriction==null||Config==null)return;
+        bool allowed=CanUpdate&&!updateBusy;
+        AboutCheckUpdates.IsEnabled=allowed;
+        AboutUpdateRestriction.Visibility=allowed?Visibility.Collapsed:Visibility.Visible;
+        AboutUpdateRestriction.Text=session!=null?"Stop the stream before checking for or installing updates.":"Finish the current operation before updating.";
+    }
     private void CheckForUpdates(object sender,RoutedEventArgs e)
     {
         if(sender is not Button button||updateBusy||!CanUpdate)return;
