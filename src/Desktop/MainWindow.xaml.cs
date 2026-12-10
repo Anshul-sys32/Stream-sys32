@@ -198,7 +198,7 @@ public partial class MainWindow : Window
             WorkflowMonitor.SelectedIndex=key=="logs"?3:0;RefreshWorkflow();return;
         }
         if(!Config.IsEnabled||session!=null||monitoring&&StopButton.IsEnabled)return;
-        if(monitoring){monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
+        if(monitoring){RestoreLiveSettingsDetail();monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
         workflowParents.Clear();
         routeBack=NetworkMode.SelectedIndex==2?0:13;
         switch(key)
@@ -285,6 +285,7 @@ public partial class MainWindow : Window
         int page=Config.SelectedIndex;
         RefreshLiveShortcutRestrictions();
         RefreshAboutUpdateAvailability();
+        RefreshExtensionAvailability();
         RefreshSidebar(page,!Config.IsEnabled);
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
