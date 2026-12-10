@@ -48,7 +48,7 @@ internal static class CustomSceneLibrary
         layouts.Validate();
         foreach(var layout in new[]{layouts.Horizontal,layouts.Vertical})
             if(layout.Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Screen or LayoutSource.Camera))||!layout.Layers.Any(l=>l.Visible)||layout.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)
-                throw new ArgumentException("Each orientation needs a visible image, GIF or text; one visible GIF maximum and no capture sources.");
+                throw new ArgumentException("Each orientation needs a visible image, GIF, text or browser layer; one visible GIF maximum and no capture sources.");
     }
     internal static void DrawLayer(DrawingContext dc,LayoutLayer layer,BitmapSource source,double scale)
     {
@@ -70,6 +70,7 @@ internal static class CustomSceneLibrary
             dc.DrawRectangle(Brushes.Black,null,new Rect(0,0,w,h));
             foreach(var layer in layout.Layers.Where(l=>l.Visible))
             {
+                if(layer.Source==LayoutSource.Browser)continue; // Live browser layers are transparent in static snapshots.
                 if(layer.ImageBinding is {} binding){DrawLayer(dc,layer,BoundImageMedia.Fallback(binding),scale);continue;}
                 if(layer.Source==LayoutSource.Text){DrawLayer(dc,layer,SceneTextRaster.Bitmap(layer,new Dictionary<string,string>()),scale);continue;}
                 if(layer.Source==LayoutSource.Gif){using var animation=NativeSceneMedia.DecodeGif(layer.Path!);var gif=BitmapSource.Create(animation.Width,animation.Height,96,96,PixelFormats.Pbgra32,null,animation.Pixels(0),animation.Width*4);DrawLayer(dc,layer,gif,scale);continue;}
