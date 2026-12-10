@@ -45,12 +45,6 @@ public partial class MainWindow : Window
         WireNumericPresets(ExperimentalCaptureLimit,AppFpsValue,new[]{"15","20","24","25","30","45","50","60"},matchOutput:true);
         WireNumericPresets(BitratePreset,Bitrate,RatePresets);
         WireNumericPresets(LiveRatePreset,LiveRateInput,RatePresets);
-        WireNumericPresets(RawPhoneFps,RawPhoneFpsValue,new[]{"15","24","25","30","45","50","60"});
-        WireNumericPresets(RawPhoneRate,RawPhoneRateValue,RatePresets);
-        RawPhoneResolution.SelectionChanged+=(_,_)=>RefreshRawPhoneBandwidth();
-        RawPhoneFpsValue.TextChanged+=(_,_)=>RefreshRawPhoneBandwidth();
-        RawPhoneRateValue.TextChanged+=(_,_)=>RefreshRawPhoneBandwidth();
-        RefreshRawPhoneBandwidth();
         Ffmpeg.TextChanged+=(_,_)=>ResetEngineSelection();Encoder.SelectionChanged+=(_,_)=>ResetEngineSelection();
         LoadTheme();
         LoadShortcutSettings();
@@ -74,6 +68,7 @@ public partial class MainWindow : Window
         WorkflowMonitor.SelectionChanged += (_,e) => {if(ReferenceEquals(e.OriginalSource,WorkflowMonitor)){if(!ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage))RestoreLiveSettingsDetail();RefreshWorkflow();}};
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
         InitPreferences();
+        RefreshEnhancement();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
@@ -108,6 +103,8 @@ public partial class MainWindow : Window
         if(DestinationEmpty!=null)DestinationEmpty.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
     }
     private TabItem? liveSettingsSource;
+    private TabItem? liveDetailRoot;
+    private readonly Stack<TabItem> liveDetailParents=new();
     private bool IsLiveShortcutEditor=>monitoring&&ReferenceEquals(WorkflowMonitor?.SelectedItem,LiveSettingsDetailPage)&&ReferenceEquals(liveSettingsSource,ShortcutSettingsPage);
     private bool CanEditSceneShortcuts=>session is {} active?IsLiveShortcutEditor&&!active.IsStopping&&!active.Completion.IsCompleted&&!bitrateRestarting:Config.IsEnabled||IsLiveShortcutEditor;
     private void OpenSettings(object sender, RoutedEventArgs e)
@@ -119,29 +116,53 @@ public partial class MainWindow : Window
     private void OpenLiveSettingsDetail(object sender,RoutedEventArgs e)
     {
         if(!monitoring||sender is not Button b)return;
-        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,"enhancement"=>InstalledEnhancementPage,"about"=>AboutSettingsPage,_=>null};
-        if(source==null)return;
-        RestoreLiveSettingsDetail();
-        // Reuse the existing editor without unlocking the session configuration.
+        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,"extensions"=>ExtensionStorePage,"about"=>AboutSettingsPage,_=>null};
+        if(source!=null)NavigateLiveDetail(source);
+    }
+    private void NavigateLiveDetail(TabItem source)
+    {
+        if(!monitoring||ReferenceEquals(source,liveSettingsSource))return;
+        if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)&&liveSettingsSource!=null)
+            liveDetailParents.Push(liveSettingsSource);
+        else
+        {
+            liveDetailParents.Clear();
+            liveDetailRoot=WorkflowMonitor.SelectedItem as TabItem??LiveSettingsPage;
+        }
+        DisplayLiveDetail(source);
+    }
+    private void DisplayLiveDetail(TabItem source)
+    {
+        RestoreLiveSettingsDetail(clearNavigation:false);
         var content=source.Content;
         source.Content=null;
         liveSettingsSource=source;
         LiveSettingsDetailHost.Content=content;
         LiveSettingsDetailPage.Header=source.Header;
         WorkflowMonitor.SelectedItem=LiveSettingsDetailPage;
-        if(ReferenceEquals(source,InstalledEnhancementPage))RefreshEnhancement();
+        if(ReferenceEquals(source,ExtensionStorePage)||ReferenceEquals(source,InstalledExtensionsPage)||ReferenceEquals(source,InstalledEnhancementPage))RefreshEnhancement();
         RefreshWorkflow();
     }
-    private void RestoreLiveSettingsDetail()
+    private void RestoreLiveSettingsDetail(bool clearNavigation=true)
     {
-        if(liveSettingsSource==null)return;
-        var source=liveSettingsSource;
-        liveSettingsSource=null;
-        var content=LiveSettingsDetailHost.Content;
-        LiveSettingsDetailHost.Content=null;
-        source.Content=content;
-        if(ReferenceEquals(source,InstalledEnhancementPage)&&session==null)RefreshEnhancement();
+        if(liveSettingsSource!=null)
+        {
+            var source=liveSettingsSource;
+            liveSettingsSource=null;
+            var content=LiveSettingsDetailHost.Content;
+            LiveSettingsDetailHost.Content=null;
+            source.Content=content;
+        }
+        if(clearNavigation){liveDetailParents.Clear();liveDetailRoot=null;}
         RefreshLiveShortcutRestrictions();
+    }
+    private void BackLiveDetail()
+    {
+        if(liveDetailParents.Count>0){DisplayLiveDetail(liveDetailParents.Pop());return;}
+        var root=liveDetailRoot??LiveSettingsPage;
+        RestoreLiveSettingsDetail();
+        WorkflowMonitor.SelectedItem=root;
+        RefreshWorkflow();
     }
     private void RefreshLiveShortcutRestrictions()
     {
@@ -177,7 +198,7 @@ public partial class MainWindow : Window
             WorkflowMonitor.SelectedIndex=key=="logs"?3:0;RefreshWorkflow();return;
         }
         if(!Config.IsEnabled||session!=null||monitoring&&StopButton.IsEnabled)return;
-        if(monitoring){monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
+        if(monitoring){RestoreLiveSettingsDetail();monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
         workflowParents.Clear();
         routeBack=NetworkMode.SelectedIndex==2?0:13;
         switch(key)
@@ -188,7 +209,6 @@ public partial class MainWindow : Window
             case "scenes":Config.SelectedIndex=3;RefreshThumbnailTargets();break;
             case "settings":NavigateCard(5);break;
             case "profiles":NavigateCard(5);NavigateCard(10);break;
-            case "tools":NavigateCard(5);NavigateCard(8);NavigateCard(21);break;
         }
         RefreshWorkflow();
     }
@@ -196,11 +216,11 @@ public partial class MainWindow : Window
     {
         if(NavHome==null||NavHelp==null)return;
         bool locked=busy||session!=null||monitoring&&StopButton.IsEnabled;
-        var navs=new[]{NavHome,NavSetup,NavDestinations,NavScenes,NavMonitor,NavSettings,NavProfiles,NavTools,NavLogs};
-        Button? selected=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsPage)||ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?NavSettings:WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
+        var navs=new[]{NavHome,NavSetup,NavDestinations,NavScenes,NavMonitor,NavSettings,NavProfiles,NavLogs};
+        Button? selected=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsPage)||ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)&&!ReferenceEquals(liveDetailRoot,MoreControlsPage)?NavSettings:WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
             ReferenceEquals(Config.SelectedItem,StudioHomePage)?NavHome:
             page is 0 or 1 or 13 or 33?NavSetup:page is 2 or 17 or 41 or 42?NavDestinations:page is 3 or 34 or 35 or 36?NavScenes:
-            page==4?NavSetup:page==10||workflowParents.Contains(10)?NavProfiles:page==21?NavTools:NavSettings;
+            page==4?NavSetup:page==10||workflowParents.Contains(10)?NavProfiles:NavSettings;
         foreach(var nav in navs)
         {
             bool liveNav=nav==NavMonitor||nav==NavLogs;
@@ -229,7 +249,7 @@ public partial class MainWindow : Window
     {
         if (monitoring)
         {
-            if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();return;}
+            if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)){BackLiveDetail();return;}
             if(WorkflowMonitor.SelectedIndex!=0) { WorkflowMonitor.SelectedIndex=0; RefreshWorkflow(); return; }
             if(session!=null || !Config.IsEnabled) return;
             monitoring=false; WorkflowMonitor.Visibility=Visibility.Collapsed; Config.Visibility=Visibility.Visible; Config.SelectedIndex=4; RefreshWorkflow(); return;
@@ -265,6 +285,7 @@ public partial class MainWindow : Window
         int page=Config.SelectedIndex;
         RefreshLiveShortcutRestrictions();
         RefreshAboutUpdateAvailability();
+        RefreshExtensionAvailability();
         RefreshSidebar(page,!Config.IsEnabled);
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
@@ -279,7 +300,7 @@ public partial class MainWindow : Window
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0&&!ReferenceEquals(Config.SelectedItem,StudioHomePage)?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
-        WorkflowBack.Content=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?"Back to settings":WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
+        WorkflowBack.Content=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?(liveDetailParents.Count>0?"Back to "+liveDetailParents.Peek().Header:ReferenceEquals(liveDetailRoot,MoreControlsPage)?"Back to more controls":"Back to settings"):WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
         WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
@@ -592,14 +613,6 @@ public partial class MainWindow : Window
         value.TextChanged+=(_,_)=>{if(!value.IsKeyboardFocusWithin)Sync();};
         Sync();
     }
-    private void RefreshRawPhoneBandwidth()
-    {
-        if(!int.TryParse(RawPhoneFpsValue.Text,out int fps)||!ExperimentalCapture.ValidOutputFps(fps)||
-            !int.TryParse(RawPhoneRateValue.Text,out int rate)||!BitrateGroups.Valid(rate))
-        {RawPhoneBandwidth.Text="Choose 15–60 FPS and 500–25000 kbps.";return;}
-        long w=RawPhoneResolution.SelectedIndex==1?1920:1280,h=RawPhoneResolution.SelectedIndex==1?1080:720;
-        RawPhoneBandwidth.Text=$"Raw local link: {w*h*12*fps/1000000.0:F0} Mbps minimum before overhead. Encoded target: {rate:N0} kbps. Settings apply next test only.";
-    }
     private int ReadOutputFps()
     {
         if(!int.TryParse(FpsValue.Text,out int fps)||!ExperimentalCapture.ValidOutputFps(fps))
@@ -705,23 +718,13 @@ public partial class MainWindow : Window
             if(EnableLiveData.IsChecked==true&&!nativeV4)throw new ArgumentException("External live data requires native engine v0.1.4 or newer compatible version.");
             var enhancement=nativeFull?VideoEnhancementStore.Active():null;
             if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1 or v0.2.2. Import it or disable the extension in Settings.");
-            bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
-            if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
-            if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
-            if (!int.TryParse(phoneRaw?RawPhoneRateValue.Text:Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
+            if (!int.TryParse(Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
                 throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
-            int fps;
-            if(phoneRaw)
-            {
-                if(!int.TryParse(RawPhoneFpsValue.Text,out fps)||!ExperimentalCapture.ValidOutputFps(fps))
-                    throw new ArgumentException("Choose phone encode FPS from 15 to 60.");
-            }
-            else fps=ReadOutputFps();
-            int outputHeight=phoneRaw?(RawPhoneResolution.SelectedIndex==1?1080:720):SelectedOutputHeight;
+            int fps=ReadOutputFps();
+            int outputHeight=SelectedOutputHeight;
             var targets = new List<Target>();
             var keys = new HashSet<(string,string)>();
-            if(phoneRaw)targets.Add(Target.LocalTest(new BitrateFeed(false,bitrate)));
-            else if(relayTest)
+            if(relayTest)
             {
                 var rates=rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray();
                 if(rates.Length==0)rates=new[]{new BitrateFeed(false,bitrate)};
@@ -802,18 +805,11 @@ public partial class MainWindow : Window
             var managedSelected=relayTest?Array.Empty<ManagedYouTube>():SelectedManagedYouTube();
             if(managedSelected.Length>0&&youtube?.IsConnected!=true)throw new ArgumentException("Reconnect YouTube before starting prepared broadcasts.");
             consent+=ManagedYouTubeConsent(managedSelected);
-            if(phoneRaw)
-            {
-                if(mode!=RouteMode.AndroidFanout||!relayTest||rateGroups.Length!=1||rateGroups[0].Vertical||Record.IsChecked==true)
-                    throw new ArgumentException("Phone encoding requires one horizontal local test feed without recording.");
-                long rawMbps=(outputHeight==720?1280L:1920L)*outputHeight*12*fps/1000000;
-                consent+=$"\n\nPhone hardware encoding experiment: raw I420 at about {rawMbps} Mbps before TLS/network overhead. Uses independent Experimental quality settings and ignores destination overrides. PC capture, audio mixing and scene composition; phone H.264 and AAC encoding. No recording or internet publishing. A slow local link can hurt game performance. No fallback.";
-            }
             if(!nativeFull&&EnableNativeExtension.IsChecked==true)
                 consent+="\n\nUse the locally installed SYS32 Native Engine extension for approved-window GPU I420 capture. FFmpeg remains downstream; no automatic fallback to the built-in capture module.";
-            bool experimental=!nativeFull&&!phoneRaw&&ExperimentalGpuEngine.IsChecked==true;
-            int sourceLimit=approvedApps==null?30:phoneRaw?0:ReadAppFpsLimit();
-            bool gamePriority=(experimental||phoneRaw||nativeV3)&&ExperimentalGamePriority.IsChecked==true;
+            bool experimental=!nativeFull&&ExperimentalGpuEngine.IsChecked==true;
+            int sourceLimit=approvedApps==null?30:ReadAppFpsLimit();
+            bool gamePriority=(experimental||nativeV3)&&ExperimentalGamePriority.IsChecked==true;
             if(EnableNativeRtmp.IsChecked==true&&mode!=RouteMode.AndroidFanout)consent+="\n\nExperimental native RTMP publisher: sends encoded media over the existing selected route, with no FFmpeg publisher fallback. Capture and encoding may still use FFmpeg.";
             if(EnableNativeWasapi.IsChecked==true)consent+="\n\nExperimental WASAPI: resolve selected capture devices by exact unique name or endpoint ID; no default device or fallback. Native v0.1.3 end-to-end supports experimental push to talk; other paths do not.";
             if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
@@ -841,7 +837,7 @@ public partial class MainWindow : Window
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
-            if (!nativeFull&&!(phoneRaw?await CheckRawEngineAsync():await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight,rateGroups))) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
+            if (!nativeFull&&!await CheckEncoderAsync(record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),fps,bitrate,EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true,MicrophoneDevice.Text.Trim().Length>0||appAudio||(approvedApps==null&&AudioDevice.Text.Trim().Length>0),outputHeight,rateGroups)) { MessageBox.Show(this,EngineStatus.Text,"Capture engine",MessageBoxButton.OK,MessageBoxImage.Warning); return; }
             if(!nativeFull&&ComboText(Encoder)=="auto"&&ActualEncoder()=="libx264"&&MessageBox.Show(this,"No compatible hardware encoder was found. CPU encoding may affect gameplay performance. Continue with x264?","CPU encoding",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             if(nativeFull)EngineStatus.Text="Native end-to-end experimental path; FFmpeg preflight bypassed.";
             Log(EngineStatus.Text);
@@ -885,7 +881,7 @@ public partial class MainWindow : Window
             }
             if(gpuApp&&nativeEngine==null&&!await Task.Run(GpuWindowCapture.Supported))throw new ArgumentException("GPU window capture unavailable on this Windows build or driver. Uncheck GPU window capture in Display & apps to explicitly use compatibility mode.");
             bool hasScenes=UseCustomLayout.IsChecked==true||EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||EnableCamera.IsChecked==true;
-            var pipeline=phoneRaw||nativeEngine!=null?VideoPipeline.Compatible:await SelectVideoPipeline(approvedApps!=null,display,record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),hasScenes,fps,bitrate,outputHeight,gpuApp,experimental);
+            var pipeline=nativeEngine!=null?VideoPipeline.Compatible:await SelectVideoPipeline(approvedApps!=null,display,record!=null||targets.Any(t=>!t.Vertical),targets.Any(t=>t.Vertical),hasScenes,fps,bitrate,outputHeight,gpuApp,experimental);
             var probeSize=GpuVideoPipeline.Size(false,outputHeight);
             var probeDisplay=display??DisplayCapture.Enumerate().FirstOrDefault();
             int probeWidth=approvedApps!=null?(gpuApp?probeSize.W:AppWindowCapture.Width):probeDisplay?.Width??probeSize.W;
@@ -989,7 +985,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:phoneRaw,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues);
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues);
             bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
@@ -999,8 +995,8 @@ public partial class MainWindow : Window
             var active = new StreamingSession(capture,route,targets,Log);
             session=active;
             ShowWorkflowMonitor();
+            RefreshEnhancement();
             if(nativeFull)Log($"Video pipeline: native WGC texture → NVENC + native AAC → FLV · {outputHeight}p · {fps} fps.");
-            else if(phoneRaw)Log($"Video pipeline: raw I420 + PCM → Android H.264 + AAC · {outputHeight}p · {fps} fps.");
             else Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
             if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit,gpuApp)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.

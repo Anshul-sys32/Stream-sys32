@@ -20,11 +20,11 @@ public partial class MainWindow
     // Explicit allowlist: never enumerate arbitrary UI controls (passwords, OAuth and pairing material are excluded).
     private CheckBox[] PreferenceChecks()=>new[]{UseGpuAppCapture,RequestBorderlessCapture,AppAudioEnabled,PreferGpuPipeline,
         ProviderHealthEnabled,Record,StartMicMuted,PushToTalkEnabled,EnableCamera,AdaptiveRestartEnabled,
-        ExperimentalPhoneEncoder,ExperimentalGpuEngine,ExperimentalGamePriority,ExperimentalCameraOffload,
+        ExperimentalGpuEngine,ExperimentalGamePriority,ExperimentalCameraOffload,
         EnableLiveData,EnableNativeExtension,EnableNativeGpuAudio,EnableNativeFull,EnableNativeAsync,EnableNativeRtmp,EnableNativeWasapi};
-    private ComboBox[] PreferenceChoices()=>new[]{NetworkMode,OutputResolution,Encoder,CameraBackground,RawPhoneResolution};
+    private ComboBox[] PreferenceChoices()=>new[]{NetworkMode,OutputResolution,Encoder,CameraBackground};
     private TextBox[] PreferenceTexts()=>new[]{Bitrate,FpsValue,AudioDevice,MicrophoneDevice,CameraDevice,Ffmpeg,
-        AppFpsValue,RawPhoneFpsValue,RawPhoneRateValue,RecordPath};
+        AppFpsValue,RecordPath};
     private Slider[] PreferenceSliders()=>new[]{CameraBlurStrength};
     private static bool NativePreference(CheckBox c)=>c.Name.StartsWith("EnableNative",StringComparison.Ordinal);
     private void InitPreferences()
