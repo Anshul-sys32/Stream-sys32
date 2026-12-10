@@ -84,7 +84,7 @@ public partial class MainWindow
         try
         {
             using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var bytes=await RepositoryExtensionPackages.Download(id,ct);
+            var bytes=await RepositoryExtensionPackages.Download(id,ct.Token);
             InstallRepositoryPackage(bytes);
             ExtensionCatalogStatus.Text="Verified package installed. Open Installed extensions.";
             RefreshEnhancement();
