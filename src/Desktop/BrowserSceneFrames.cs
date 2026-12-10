@@ -16,6 +16,10 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     private readonly CancellationTokenSource stop=new();
     private readonly Task task;
     private long revision;
+    private int reloadVersion;
+    internal int SourceCount=>slots.Count;
+    internal int ReadyCount=>slots.Values.Count(s=>Volatile.Read(ref s.Latest)!=null);
+    internal void RequestReload()=>Interlocked.Increment(ref reloadVersion);
     private readonly Action<string> status;
     internal BrowserSceneFrames(BrowserSceneSource[] sources,Action<string> status)
     {
@@ -49,6 +53,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
         bool? healthy=null;
         while(!stop.IsCancellationRequested&&browser.IsConnected)
         {
+            int currentReload=Volatile.Read(ref reloadVersion);
             IBrowserContext? context=null;
             try
             {
@@ -70,7 +75,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 var response=await page.GotoAsync(source.Url,new(){WaitUntil=WaitUntilState.DOMContentLoaded,Timeout=10000});
                 if(response==null||!response.Ok)throw new IOException("Browser navigation failed.");
                 byte[]? previous=null;
-                while(!stop.IsCancellationRequested&&!page.IsClosed&&browser.IsConnected)
+                while(!stop.IsCancellationRequested&&!page.IsClosed&&browser.IsConnected&&currentReload==Volatile.Read(ref reloadVersion))
                 {
                     if(!Uri.TryCreate(page.Url,UriKind.Absolute,out var current)||!BrowserSceneSource.Allowed(current,origin))
                         throw new IOException("Browser navigation rejected.");
@@ -100,6 +105,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 Volatile.Write(ref slot.Latest,null);
                 if(context!=null)try{await context.CloseAsync();}catch{}
             }
+            if(currentReload!=Volatile.Read(ref reloadVersion))continue;
             try{await Task.Delay(5000,stop.Token);}catch(OperationCanceledException){break;}
         }
     }
