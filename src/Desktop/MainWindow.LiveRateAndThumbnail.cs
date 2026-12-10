@@ -62,7 +62,7 @@ public partial class MainWindow
         if(session!=active||!RateAvailable(active))return;
         pendingBitrate=new(index,kbps,active.GameGainDb,active.MicGainDb,active.MicrophoneMuted,active.PushToTalkArmed,breakActive,cameraActive,endingActive);
         bitrateRestarting=true;Log("Manual bitrate change requested; preserving scene and audio settings.");
-        active.Stop();RefreshLivePreview();
+        active.Stop(StopInitiator.User,StopReason.AdaptiveRestart);RefreshLivePreview();
     }
 
     private byte[]? sceneThumbnail;

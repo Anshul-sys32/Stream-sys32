@@ -373,7 +373,7 @@ public partial class MainWindow
             }
             else Log(name+" unavailable ("+ShortcutText(binding)+"); Windows or another app may reserve it. Use the studio button.");
         }
-        Register("emergency",StopHotkeyId,StopHotkeyEnabled.IsChecked==true?Emergency:null,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop();});
+        Register("emergency",StopHotkeyId,StopHotkeyEnabled.IsChecked==true?Emergency:null,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop(StopInitiator.Hotkey,StopReason.EmergencyHotkey);});
         if(active.HasBreakScene)Register("break",BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false));
         if(active.HasCameraScene)Register("camera",CameraHotkeyId,cameraShortcut,"Full-screen camera toggle",()=>_ = SwitchSceneAsync(true));
         if(MicrophoneDevice.Text.Trim().Length>0)Register("mic",MicrophoneHotkeyId,microphoneShortcut,active.PushToTalkEnabled?"Push-to-talk arm / disable":"Microphone mute toggle",()=>_ = ToggleMicrophoneAsync());

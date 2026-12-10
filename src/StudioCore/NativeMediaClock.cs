@@ -39,7 +39,7 @@ public sealed class NativePacketInterleaver
     private readonly uint maxSkew;
     private readonly Queue<FlvPacket> videoQueue = new(), audioQueue = new();
     private uint? lastVideo, lastAudio, lastOutput;
-    private bool videoComplete, audioComplete, failed;
+    private bool videoComplete, audioComplete, failed, videoGap;
     private int pendingBytes;
     public int PendingBytes => pendingBytes;
     public int PendingPackets => videoQueue.Count + audioQueue.Count;
@@ -51,12 +51,32 @@ public sealed class NativePacketInterleaver
         audioComplete = !audio;
     }
 
+    /// <summary>The video producer is recovering a lost capture or encoder session and will resume with a fresh IDR.
+    /// Held audio is released and audio is no longer paced against the (absent) video watermark, so a recovery longer
+    /// than the skew bound cannot fail the session. The next video packet must be an IDR; its timestamp is never
+    /// allowed to precede audio already written, so output order stays monotonic.</summary>
+    public IReadOnlyList<FlvPacket> BeginVideoGap()
+    {
+        EnsureUsable();
+        if (videoComplete) return Array.Empty<FlvPacket>();
+        videoGap = true;
+        return Drain();
+    }
+    public bool InVideoGap => videoGap;
+
     /// <summary>Returns all packets safe to send in DTS order. An exception invalidates this interleaver.</summary>
     public IReadOnlyList<FlvPacket> Offer(FlvPacket packet)
     {
         EnsureUsable();
         ArgumentNullException.ThrowIfNull(packet);
         bool video = packet.Type == 9;
+        if (video && videoGap && packet.Raw.Length >= 21 && packet.Raw[0] == 9 && packet.Raw[12] == 1)
+        {
+            if (!packet.IsKeyframe) return Fail("Native video must resume with an IDR after recovery.");
+            if (lastOutput.HasValue && packet.Timestamp < lastOutput.Value) packet = new FlvPacket(packet.AtTimestamp(lastOutput.Value), 9, lastOutput.Value);
+            if (lastVideo.HasValue && packet.Timestamp < lastVideo.Value) packet = new FlvPacket(packet.AtTimestamp(lastVideo.Value), 9, lastVideo.Value);
+            videoGap = false;
+        }
         if ((!video && (packet.Type != 8 || !audio)) || packet.Raw.Length < (video ? 21 : 18) ||
             packet.Raw[0] != packet.Type || packet.Raw[12] != 1 || (video ? videoComplete : audioComplete))
             return Fail("Expected an active encoded AVC or AAC media track.");
@@ -72,7 +92,7 @@ public sealed class NativePacketInterleaver
         else { audioQueue.Enqueue(packet); lastAudio = packet.Timestamp; }
         pendingBytes += packet.Raw.Length;
         // Compare producer watermarks even if the leading track's queue is currently empty.
-        if (!videoComplete && !audioComplete)
+        if (!videoComplete && !audioComplete && !videoGap)
         {
             uint v = lastVideo ?? 0, a = lastAudio ?? 0;
             if ((v >= a ? v-a : a-v) > maxSkew) return Fail("Native audio/video producer skew exceeded its bound.");
@@ -98,7 +118,7 @@ public sealed class NativePacketInterleaver
                 (audioQueue.Count == 0 ? audioComplete || lastAudio.HasValue && videoQueue.Peek().Timestamp <= lastAudio.Value
                     : videoQueue.Peek().Timestamp <= audioQueue.Peek().Timestamp);
             bool takeAudio = !takeVideo && audioQueue.Count != 0 &&
-                (videoQueue.Count != 0 || videoComplete || lastVideo.HasValue && audioQueue.Peek().Timestamp <= lastVideo.Value);
+                (videoQueue.Count != 0 || videoComplete || videoGap || lastVideo.HasValue && audioQueue.Peek().Timestamp <= lastVideo.Value);
             if (!takeVideo && !takeAudio) break;
             var next = takeVideo ? videoQueue.Dequeue() : audioQueue.Dequeue();
             if (lastOutput.HasValue && next.Timestamp < lastOutput.Value) return Fail("Native packet order violated.");

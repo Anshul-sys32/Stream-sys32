@@ -106,7 +106,7 @@ public partial class MainWindow
         ExtensionStoreCatalogCard.IsEnabled=ExtensionIdle;
         ExtensionManualImportCard.IsEnabled=ExtensionIdle;
         InstalledVideoEnhancementCard.Visibility=enhancementInstalled?Visibility.Visible:Visibility.Collapsed;
-        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||trackerState.Installed?Visibility.Collapsed:Visibility.Visible;
+        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||trackerState.Installed||BrowserSourceInstalled?Visibility.Collapsed:Visibility.Visible;
         EnhancementControls.IsEnabled=enhancementValid&&CanEditEnhancement&&!enhancementApplying;
         EnhancementShowLive.IsEnabled=enhancementValid&&!enhancementApplying&&(ExtensionIdle||EnhancementLiveEditor);
         RemoveEnhancementButton.IsEnabled=enhancementInstalled&&ExtensionIdle;
@@ -114,6 +114,7 @@ public partial class MainWindow
         LiveVideoEnhancementCard.Visibility=enhancementValid&&enhancementShowLive?Visibility.Visible:Visibility.Collapsed;
         RefreshAudioMixerExtension();
         RefreshTrackerAvailability();
+        RefreshBrowserAvailability();
     }
     private void RefreshEnhancement()
     {
@@ -124,7 +125,7 @@ public partial class MainWindow
             var p=VideoEnhancementStore.Installed();
             enhancementValid=p.HasValue;enhancementShowLive=p?.ShowInLiveControls??false;
             EnhancementStatus.Text=p.HasValue?"Installed · Video Enhancement 1.0.0":"Video Enhancement is not installed.";
-            ExtensionHomeStatus.Text=$"{(enhancementInstalled?1:0)+(mixerState.Installed?1:0)+(trackerState.Installed?1:0)} optional extension(s) installed.";
+            ExtensionHomeStatus.Text=$"{(enhancementInstalled?1:0)+(mixerState.Installed?1:0)+(trackerState.Installed?1:0)+(BrowserSourceInstalled?1:0)} optional extension(s) installed.";
             if(p.HasValue&&!enhancementApplying){LoadEnhancement(p.Value.Filter);EnhancementEnabled.IsChecked=p.Value.Enabled;}
             if(!enhancementApplying)EnhancementShowLive.IsChecked=enhancementShowLive;
             if(EnhancementLiveEditor&&session!=null&&!CanEditEnhancement)EnhancementStatus.Text="Live adjustment needs an active end-to-end native v0.2.2 session. Stop to change filter settings.";

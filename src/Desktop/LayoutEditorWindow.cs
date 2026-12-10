@@ -22,6 +22,8 @@ internal sealed class LayoutEditorWindow : Window
     private readonly TextBox[] values=Enumerable.Range(0,8).Select(_=>new TextBox{MinWidth=68,Margin=new Thickness(0,3,8,6)}).ToArray();
     private readonly CheckBox visible=new(){Content="Show layer in composed scene"};
     private readonly Dictionary<string,BitmapSource> media=new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<BrowserSceneSource,BitmapSource> browserPreview=new();
+    private CancellationTokenSource? browserPreviewStop;
     private readonly Brush accent,ink,muted,field;
     private readonly string ffmpeg;
     private readonly DisplayCapture? display;
@@ -70,7 +72,7 @@ internal sealed class LayoutEditorWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300)});
         var left=new DockPanel{Margin=new Thickness(0,0,16,0)};
         sizeLabel.Foreground=muted;sizeLabel.Margin=new Thickness(0,0,0,8);DockPanel.SetDock(sizeLabel,Dock.Top);left.Children.Add(sizeLabel);
-        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(staticScene?"Custom scene: images, GIFs and text; live capture sources are excluded.":appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
+        var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(staticScene?"Custom scene: images, GIFs, text and browser overlays; live capture sources are excluded.":appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
         note.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
         var view=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=canvas,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         left.Children.Add(view);grid.Children.Add(left);
@@ -83,7 +85,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));if(owner is MainWindow {BrowserSourceInstalled:true})actions.Children.Add(Button("Add browser source",AddBrowserSource));actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -99,7 +101,7 @@ internal sealed class LayoutEditorWindow : Window
         message.Foreground=muted;message.TextWrapping=TextWrapping.Wrap;message.Margin=new Thickness(0,10,0,0);panel.Children.Add(message);
         var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);root.Children.Add(grid);Content=root;
         updating=true;orientation.SelectedIndex=0;updating=false;Refresh();
-        Closed+=(_,_)=>previewStop?.Cancel();
+        Closed+=(_,_)=>{previewStop?.Cancel();browserPreviewStop?.Cancel();};
     }
     private TextBlock Label(string text,Brush color,double size=13)=>new(){Text=text,Foreground=color,FontSize=size,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,3)};
     private Button Button(string text,Action action)
@@ -126,7 +128,7 @@ internal sealed class LayoutEditorWindow : Window
     {
         bool was=updating;updating=true;
         var layer=Layers[selected];selectionLabel.Text=layer.Name;
-        visible.IsEnabled=!staticScene||layer.Source is LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage;
+        visible.IsEnabled=!staticScene||layer.Source is LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser;
         visible.IsChecked=layer.Visible;
         int[] v={layer.X,layer.Y,layer.Width,layer.Height,layer.Crop.Left,layer.Crop.Top,layer.Crop.Right,layer.Crop.Bottom};
         for(int i=0;i<v.Length;i++)values[i].Text=v[i].ToString(CultureInfo.InvariantCulture);
@@ -166,6 +168,58 @@ internal sealed class LayoutEditorWindow : Window
             Layers.Add(new(kind,name,(W-w)/2,(H-h)/2,w,h,new(),picker.FileName,show));selected=Layers.Count-1;message.Text=show?"Media added.":"Media added hidden; only two GIFs may be visible.";Refresh();
         }
         catch(Exception ex){message.Text=ex is ArgumentException?ex.Message:"Could not decode this local media file.";}
+    }
+    private void AddBrowserSource()
+    {
+        if(!ApplyFields()||Layers.Count>=10)return;
+        var source=BrowserDialog(null);if(source==null)return;
+        int width=Even(Math.Clamp(source.ViewportWidth,32,W)),height=Even(Math.Clamp((int)Math.Round(width*source.ViewportHeight/(double)source.ViewportWidth),32,H));
+        Layers.Add(new(LayoutSource.Browser,"Browser source",0,0,width,height,new(),Browser:source));selected=Layers.Count-1;message.Text="Browser source added. Select Preview browser for an explicit local snapshot.";Refresh();
+    }
+    private void EditBrowserSource()
+    {
+        if(!ApplyFields()||Layers[selected].Browser is not {} existing){message.Text="Select a browser source first.";return;}
+        var source=BrowserDialog(existing);if(source!=null){Layers[selected]=Layers[selected] with {Browser=source};browserPreview.Remove(existing);Refresh();}
+    }
+    private BrowserSceneSource? BrowserDialog(BrowserSceneSource? initial)
+    {
+        var dialog=new Window{Owner=this,Title="Browser source",Width=530,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        MainWindow.ApplySecondaryTheme(dialog,this);
+        var panel=new StackPanel{Margin=new Thickness(16)};
+        TextBox Field(string label,string value,int limit){panel.Children.Add(Label(label,ink));var input=new TextBox{Text=value,MaxLength=limit};panel.Children.Add(input);return input;}
+        var url=Field("Overlay URL (HTTPS, or explicitly trusted localhost HTTP)",initial?.Url??"",2048);
+        var width=Field("Browser viewport width", (initial?.ViewportWidth??800).ToString(CultureInfo.InvariantCulture),4);
+        var height=Field("Browser viewport height", (initial?.ViewportHeight??450).ToString(CultureInfo.InvariantCulture),4);
+        var fps=Field("Refresh rate (1–5 FPS)",(initial?.RefreshFps??5).ToString(CultureInfo.InvariantCulture),1);
+        var hint=Label("Use only trusted overlay URLs. The URL is saved locally, may contain a private token, and will be loaded only on explicit preview or a confirmed native stream. Browser audio and logins are not supported.",muted);
+        panel.Children.Add(hint);BrowserSceneSource? result=null;
+        panel.Children.Add(Button("Save browser source",()=>{try
+        {
+            int N(TextBox field)=>int.Parse(field.Text,NumberStyles.None,CultureInfo.InvariantCulture);
+            var candidate=new BrowserSceneSource(url.Text.Trim(),N(width),N(height),N(fps));candidate.Validate();result=candidate;dialog.DialogResult=true;
+        }catch{hint.Text="Invalid URL, viewport or refresh rate. Maximum viewport area: 1920 × 1080; 1–5 FPS.";} }));
+        dialog.Content=panel;return dialog.ShowDialog()==true?result:null;
+    }
+    private async Task PreviewBrowser()
+    {
+        if(Owner is not MainWindow {BrowserSourceInstalled:true}){message.Text="Install Browser Source first.";return;}
+        if(browserPreviewStop!=null||!ApplyFields()||Layers[selected].Browser is not {} source){message.Text="Select a browser source; only one preview may run at a time.";return;}
+        if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted Edge session for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(20));browserPreviewStop=stop;
+        message.Text="Loading browser preview…";
+        try
+        {
+            await using var frames=new BrowserSceneFrames(new[]{source},_=>{});
+            while(!stop.IsCancellationRequested)
+            {
+                if(frames.Read(source) is {} frame){if(IsLoaded){browserPreview[source]=frame.Bitmap;message.Text="Browser snapshot captured. Preview again to refresh.";Refresh();}return;}
+                await Task.Delay(200,stop.Token);
+            }
+        }
+        catch(OperationCanceledException){}
+        catch{}
+        finally{browserPreviewStop=null;}
+        if(IsLoaded)message.Text="Browser preview unavailable. Check Edge, URL and connection.";
     }
     private void AddBoundImage()
     {
@@ -250,6 +304,7 @@ internal sealed class LayoutEditorWindow : Window
     {
         BitmapSource? source=null;
         if(layer.Source==LayoutSource.Screen)source=screenPreview;
+        if(layer.Browser is {} browser&&browserPreview.TryGetValue(browser,out var preview))source=preview;
         if(layer.ImageBinding is {} binding){try{source=BoundImageMedia.Load(binding.Assets[binding.Fallback??binding.Assets.Keys.First()]);}catch{return null;}}
         if(layer.Source is LayoutSource.Image or LayoutSource.Gif&&layer.Path!=null)
         {

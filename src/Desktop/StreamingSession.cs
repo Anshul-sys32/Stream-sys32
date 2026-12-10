@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null,SceneLiveValues? LiveValues=null,LiveVideoEnhancement? LiveEnhancement=null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null,SceneLiveValues? LiveValues=null,LiveVideoEnhancement? LiveEnhancement=null,BrowserSceneFrames? BrowserFrames=null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -17,6 +17,31 @@ internal sealed class StreamingSession
     private readonly IReadOnlyList<Target> targets;
     private readonly Action<string> status;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly StopCoordinator stopper=new();
+    private readonly TransitionTracker transitions=new();
+    private readonly long startedAt=Environment.TickCount64;
+    private bool diagnostics;
+    /// <summary>The first recorded stop request: who asked and why. Null until a stop is requested.</summary>
+    public StopRecord? StopRecord=>stopper.Record;
+    public bool RecentPowerTransition(int windowMilliseconds)=>transitions.RecentlyChanged(Environment.TickCount64,windowMilliseconds);
+    /// <summary>Records a power, display or network transition. The stream is deliberately not stopped or restarted here:
+    /// workers recover only the component that actually fails (see NativeLivePipelineV3 and GpuAudioPipeline).</summary>
+    public void NotifyPower(PowerEventKind kind)
+    {
+        long now=Environment.TickCount64;
+        transitions.Note(kind,now);
+        if(diagnostics)NativeDiagnosticLog.WriteTagged("power.transition",new[]{PowerVocabulary.Id(kind)},(int)kind,transitions.OnBattery==true?1:0,Math.Max(0,now-startedAt));
+        string? message=kind switch
+        {
+            PowerEventKind.OnBattery=>"Power: now on battery. Streaming continues; automatic sleep stays blocked while live.",
+            PowerEventKind.AcOnline=>"Power: AC power restored.",
+            PowerEventKind.Suspend=>"Power: the PC is suspending. The stream reconnects on resume if the destinations allow it.",
+            PowerEventKind.Resume=>"Power: the PC resumed. Capture, audio and the phone link recover only if they were lost.",
+            PowerEventKind.LidClosed=>"Power: lid closed. Windows may sleep depending on the lid setting; sleep cannot be blocked by an app.",
+            _=>null
+        };
+        if(message!=null)status(message);
+    }
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int,(RelayMetrics Report,long Seen)> health=new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> linkHealth=new();
     private readonly RecoveryQualityAdvisor quality;
@@ -191,12 +216,12 @@ internal sealed class StreamingSession
         {
             if(!CanToggleMicrophone)return false;
             if(!config.NativeGpuAudio&&!await SendAudioCommand(MicrophoneMix.MuteCommand(muted)))
-            {status("Microphone state could not be confirmed; stopping capture for privacy.");Stop();return false;}
+            {status("Microphone state could not be confirmed; stopping capture for privacy.");Stop(StopInitiator.Privacy,StopReason.MicrophoneUnconfirmed);return false;}
             Volatile.Write(ref microphoneMuted,muted?1:0);
             status(muted?"Microphone muted.":"Microphone enabled.");
             return true;
         }
-        catch{status("Microphone control failed; stopping capture for privacy.");Stop();return false;}
+        catch{status("Microphone control failed; stopping capture for privacy.");Stop(StopInitiator.Privacy,StopReason.MicrophoneUnconfirmed);return false;}
         finally{microphoneGate.Release();}
     }
     public async Task<bool> SetAudioGainAsync(bool microphone,int db)
@@ -234,6 +259,7 @@ internal sealed class StreamingSession
     public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
     public bool CanSwitchCustomScene=>nativeScenes!=null&&config.CustomScenes is {Count:>0}&&CaptureFresh&&!IsStopping;
+    internal BrowserSceneFrames? BrowserFrames=>config.BrowserFrames;
     internal SceneLiveValues? LiveValues=>config.LiveValues;
     internal IReadOnlyList<PreparedCustomScene> CustomScenes=>config.CustomScenes??Array.Empty<PreparedCustomScene>();
     internal async Task<bool> SetCustomSceneAsync(int index)
@@ -257,7 +283,7 @@ internal sealed class StreamingSession
             if(nativeScenes!=null&&overlay is "break" or "ending")
             {
                 bool confirmed=await nativeScenes.Request(overlay=="ending",enabled).WaitAsync(TimeSpan.FromSeconds(4),lifetime.Token);
-                if(!confirmed){status("Native scene not confirmed; stopping capture.");Stop();return false;}
+                if(!confirmed){status("Native scene not confirmed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);return false;}
                 status("Native scene change confirmed on all encoder groups.");PlaySceneCue();return true;
             }
             int port=breakPort,count=breakFeeds;
@@ -272,11 +298,11 @@ internal sealed class StreamingSession
                 }
                 return true;
             });
-            if(!ok){status("Scene switch not confirmed; stopping capture.");Stop();}
+            if(!ok){status("Scene switch not confirmed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);}
             else status((overlay=="ending"?"Ending screen":overlay=="break"?"Break screen":"Full-screen camera")+(enabled?" enabled.":" disabled.")+" Audio remains live.");
             if(ok)PlaySceneCue();return ok;
         }
-        catch {status("Scene switch failed; stopping capture.");Stop();return false;}
+        catch {status("Scene switch failed; stopping capture.");Stop(StopInitiator.Privacy,StopReason.SceneUnconfirmed);return false;}
         finally {sceneGate.Release();}
     }
     public bool NativeFull=>config.NativeFull;
@@ -288,6 +314,7 @@ internal sealed class StreamingSession
         if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
         this.config = config; this.route = route; this.targets = targets;
         bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
+        diagnostics=diagnostic;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
@@ -308,7 +335,18 @@ internal sealed class StreamingSession
         Completion = Task.Run(RunAsync);
         _=Completion.ContinueWith(_=>config.LiveEnhancement?.Stop(),TaskScheduler.Default);
     }
-    public void Stop() { config.LiveEnhancement?.Stop();try { lifetime.Cancel(); } catch (ObjectDisposedException) {} }
+    /// <summary>Requests a stop. The first request's initiator and reason are kept and logged; later ones are ignored.</summary>
+    public void Stop(StopInitiator initiator=StopInitiator.Unknown,StopReason reason=StopReason.Unspecified,int detail=0)
+    {
+        RecordStop(initiator,reason,detail);
+        config.LiveEnhancement?.Stop();
+        try { lifetime.Cancel(); } catch (ObjectDisposedException) {}
+    }
+    private void RecordStop(StopInitiator initiator,StopReason reason,int detail)
+    {
+        if(!stopper.Request(initiator,reason,detail)||!diagnostics)return;
+        NativeDiagnosticLog.WriteTagged("session.stop.reason",new[]{StopVocabulary.Id(initiator),StopVocabulary.Id(reason)},(int)initiator,(int)reason,detail,Math.Max(0,Environment.TickCount64-startedAt));
+    }
     private sealed class Sink
     {
         public readonly Channel<byte[]> Queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(128) {
@@ -342,8 +380,12 @@ internal sealed class StreamingSession
             await output();
         }
         TcpListener? effectListener=null,appListener=null,pttListener=null,appAudioListener=null,rawListener=null;
+        SystemPowerGuard? powerGuard=null;
         try
         {
+            // Active streaming blocks automatic sleep and opts out of power throttling; both are undone in finally.
+            powerGuard=SystemPowerGuard.Acquire();
+            if(diagnostics)NativeDiagnosticLog.Write("power.guard",powerGuard.PreventingSleep?1:0,powerGuard.ThrottlingDisabled?1:0,powerGuard.SleepError,powerGuard.ThrottlingError);
             if(config.NativeEngine!=null||config.NativeRtmp)jobs.Add(SampleNativeProcessAsync(ct));
             var groups=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null);
             if(config.PhoneRawEncoding&&(!route.RelayTest||groups.Length!=1||groups[0].Vertical||config.Recording!=null))
@@ -403,7 +445,7 @@ internal sealed class StreamingSession
                 {
                     try{await AppWindowCapture.PublishAsync(approved,listener,rate,state=>Volatile.Write(ref appPrivacyStatus,state),ct,config.GpuAppCapture,appW,appH,config.ExperimentalGpu||config.PhoneRawEncoding||config.NativeEngine!=null,config.BorderlessCapture,status,config.NativeEngine);}
                     catch when(ct.IsCancellationRequested){}
-                    catch(Exception e){status($"Selected-app capture failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping rather than capturing the desktop.");Stop();}
+                    catch(Exception e){status($"Selected-app capture failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping rather than capturing the desktop.");Stop(StopInitiator.Capture,StopReason.WorkerFailed,e.HResult);}
                 }));
             }
             else if(GpuVideoPipeline.Desktop(config.VideoPipeline))args.AddRange(new[]{"-f","lavfi","-i",GpuVideoPipeline.DesktopSource(config.Fps)});
@@ -424,7 +466,7 @@ internal sealed class StreamingSession
                 jobs.Add(Task.Run(async ()=>{
                     try{await GpuAudioPipeline.RunAsync(config,listener,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,()=>MicrophoneMuted,()=>GameGainDb,()=>MicGainDb,state=>Volatile.Write(ref appAudioStatus,state),status,ct);}
                     catch when(ct.IsCancellationRequested){}
-                    catch(Exception e){status($"GPU audio stopped ({e.GetType().Name}): {e.Message}; stopping session without fallback.");Stop();}
+                    catch(Exception e){status($"GPU audio stopped ({e.GetType().Name}): {e.Message}; stopping session without fallback.");Stop(StopInitiator.Audio,StopReason.AudioPipelineFailed,e.HResult);}
                 }));
             }
             else if(config.SelectedAppAudioEnabled&&config.ApprovedApps is {} audioApps)
@@ -436,7 +478,7 @@ internal sealed class StreamingSession
                 jobs.Add(Task.Run(async ()=>{
                     try{await SelectedAppAudio.PublishAsync(audioApps,listener,state=>Volatile.Write(ref appAudioStatus,state),ct,status);}
                     catch when(ct.IsCancellationRequested){}
-                    catch(Exception e){status($"Selected-app audio source failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping capture rather than using system audio.");Stop();}
+                    catch(Exception e){status($"Selected-app audio source failed ({e.GetType().Name}, HRESULT 0x{e.HResult:X8}); stopping capture rather than using system audio.");Stop(StopInitiator.Audio,StopReason.AudioPipelineFailed,e.HResult);}
                 }));
             }
             else if (string.IsNullOrWhiteSpace(config.AudioDevice))
@@ -462,7 +504,7 @@ internal sealed class StreamingSession
                     jobs.Add(Task.Run(async ()=>{
                         try{await PushToTalkSource.PublishAsync(config.Ffmpeg,config.MicrophoneDevice!,config.PushToTalkKey,pushToTalkGate,()=>audioControlReady&&!ct.IsCancellationRequested,listener,ct);}
                         catch when(ct.IsCancellationRequested){}
-                        catch{status("Push-to-talk microphone source failed; stopping capture rather than exposing the raw microphone.");Stop();}
+                        catch{status("Push-to-talk microphone source failed; stopping capture rather than exposing the raw microphone.");Stop(StopInitiator.Privacy,StopReason.MicrophoneUnconfirmed);}
                     }));
                 }
                 else
@@ -526,7 +568,7 @@ internal sealed class StreamingSession
                                 }
                             }
                             catch when(ct.IsCancellationRequested){}
-                            catch {status("Camera background processor failed; stopping capture rather than exposing the raw camera.");Stop();}
+                            catch {status("Camera background processor failed; stopping capture rather than exposing the raw camera.");Stop(StopInitiator.Privacy,StopReason.WorkerFailed);}
                         }));
                     }
                 }
@@ -583,12 +625,12 @@ internal sealed class StreamingSession
                             ReportHealth(targets[0],new RelayMetrics("discarding",0,0,0,0,kbps,0,-1));
                         },ct);}
                         catch when(ct.IsCancellationRequested){}
-                        catch(Exception e){status($"Phone video encoding stopped ({e.GetType().Name}); no fallback.");Stop();}
+                        catch(Exception e){status($"Phone video encoding stopped ({e.GetType().Name}); no fallback.");Stop(StopInitiator.Engine,StopReason.WorkerFailed,e.HResult);}
                     }));
                     jobs.Add(Task.Run(async ()=>{
                         try{await PhoneRawAudio.RunAsync(route,audioReceiver,(kbps,peak)=>{audioControlReady=true;linkHealth["Phone AAC encoder"]=$"{kbps} kbps · PCM peak {peak}";},status,ct);}
                         catch when(ct.IsCancellationRequested){}
-                        catch(Exception e){status($"Phone audio encoding stopped ({e.GetType().Name}); no fallback.");Stop();}
+                        catch(Exception e){status($"Phone audio encoding stopped ({e.GetType().Name}); no fallback.");Stop(StopInitiator.Engine,StopReason.WorkerFailed,e.HResult);}
                     }));
                 }
                 else
@@ -601,10 +643,18 @@ internal sealed class StreamingSession
             await Task.WhenAll(capture);
         }
         catch (Exception) when (ct.IsCancellationRequested) {}
-        catch (Exception e) { status(config.NativeFull?"Session failed: native experimental path stopped ("+e.GetType().Name+"); export native diagnostics. No FFmpeg fallback.":"Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings."); }
+        catch (Exception e)
+        {
+            var abort=e as RecoveryAbortedException??e.InnerException as RecoveryAbortedException;
+            RecordStop(abort!=null?StopInitiator.Recovery:StopInitiator.Engine,abort?.Reason??StopReason.WorkerFailed,e.HResult);
+            status(config.NativeFull?"Session failed: native experimental path stopped ("+e.GetType().Name+"); export native diagnostics. No FFmpeg fallback.":"Session failed: " + e.GetType().Name + ". Check FFmpeg installation and capture settings.");
+        }
         finally
         {
+            // A session that ends with no recorded request ended by itself; detail 1 distinguishes that from a Stop() caller.
+            RecordStop(StopInitiator.Unknown,StopReason.Unspecified,1);
             audioControlReady=false;
+            powerGuard?.Dispose();
             lifetime.Cancel();
             if(config.NativeFull)NativeDiagnosticLog.Write("native.relay.stop",0,feeds.Count);
             Preview.Dispose();
@@ -921,10 +971,10 @@ internal sealed class StreamingSession
                 foreach(var message in diagnostics.Keys.OrderBy(x=>x.StartsWith("FFmpeg reported an invalid argument",StringComparison.Ordinal)?1:0).Take(8))status("FFmpeg: "+message);
                 foreach(var detail in details.Distinct().Take(16))status("Capture detail: "+detail);
                 if(diagnostics.IsEmpty&&details.IsEmpty)status("FFmpeg returned no usable error details.");
-                Stop();
+                Stop(StopInitiator.Capture,StopReason.CaptureProcessFailed,process.ExitCode);
             }
         } catch when (ct.IsCancellationRequested) {}
-        catch { status("Could not start FFmpeg capture."); Stop(); }
+        catch { status("Could not start FFmpeg capture."); Stop(StopInitiator.Capture,StopReason.StartupFailed); }
     }
     private async Task PumpAsync(IEnumerable<string> args, Sink sink, Task? tunnel)
     {

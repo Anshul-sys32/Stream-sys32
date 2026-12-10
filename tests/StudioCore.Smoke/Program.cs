@@ -6,6 +6,28 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 
+var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
+browserSource.Validate();
+var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);
+var browserLayout=SceneLayout.Default(false) with {Layers=SceneLayout.Default(false).Layers.Append(browserLayer).ToArray()};
+browserLayout.Validate();
+var browserJson=System.Text.Json.JsonSerializer.Serialize(browserLayout);
+var browserRestored=System.Text.Json.JsonSerializer.Deserialize<SceneLayout>(browserJson)!;
+browserRestored.Validate();
+Check(browserRestored.Layers.Last().Browser==browserSource,"Browser scene URL and viewport round-trip.");
+Check(BrowserSceneSource.Collect(new[]{browserLayout,browserLayout}).Length==1,"Shared browser sources deduplicate across orientations/groups.");
+Check(BrowserSceneSource.Allowed(new Uri("https://cdn.example.com/image.png"),new Uri(browserSource.Url)),"HTTPS overlay resources are supported.");
+Check(!BrowserSceneSource.Allowed(new Uri("http://127.0.0.1:9000/"),new Uri(browserSource.Url))&&!BrowserSceneSource.Allowed(new Uri("https://192.168.1.1/"),new Uri(browserSource.Url)),"Remote overlay requests cannot directly target literal private addresses.");
+var localBrowser=new BrowserSceneSource("http://localhost:9000/overlay");localBrowser.Validate();
+Check(BrowserSceneSource.Allowed(new Uri("http://localhost:9000/widget"),new Uri(localBrowser.Url))&&!BrowserSceneSource.Allowed(new Uri("http://localhost:9001/widget"),new Uri(localBrowser.Url)),"Explicit loopback overlay is limited to its own origin.");
+foreach(var rejected in new[]{browserSource with {Url="file:///C:/secret.html"},browserSource with {Url="http://example.com"},browserSource with {Url="https://user:password@example.com"},browserSource with {RefreshFps=60},browserSource with {ViewportWidth=1920,ViewportHeight=1920}})
+{
+    try{rejected.Validate();throw new Exception("Invalid browser source accepted.");}catch(ArgumentException){}
+}
+try{(browserLayer with {Browser=null}).Validate(1920,1080);throw new Exception("Missing browser settings accepted.");}catch(ArgumentException){}
+try{BrowserSceneSource.Collect(Enumerable.Range(0,5).Select(n=>browserLayout with {Layers=browserLayout.Layers.Select(l=>l.Browser==null?l:l with {Browser=browserSource with {Url="https://example.com/"+n}}).ToArray()}));throw new Exception("Browser source budget bypassed.");}catch(ArgumentException){}
+
+
 var trackerStats=new ValorantTrackerStats("Diamond 3",64,3,1,21,13,6);
 var trackerValues=new SceneLiveValues(ValorantTrackerStats.Keys.Concat(new[]{"studio.title"}));
 trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Stream","valorant.rank":"Gold 1"}}"""));
@@ -124,6 +146,7 @@ for(int n=0;n<60;n++)Check(nativeIsolation.Observe(n*1000L,4500,false,new[]{nati
 
 await NativeRtmpTests.Run();
 await NativeStartupTests.Run();
+SessionResilienceTests.Run();
 Check(RelayMetrics.TryParse("M 0 discarding 0 0 0 0 4500 0 -1",1,out var testIndex,out var testReport)&&testIndex==0&&testReport?.State=="discarding"&&testReport.UploadKbps==4500,"Local discard telemetry is distinct from publishing.");
 Check(!RelayMetrics.TryParse("M 1 discarding 0 0 0 0 4500 0 -1",1,out _,out _),"Reject out-of-range discard telemetry.");
 var expRates=new[]{new BitrateFeed(false,8000),new BitrateFeed(false,4500),new BitrateFeed(true,4500)};
@@ -167,6 +190,16 @@ foreach(var themeId in new[]{"studio","crimson","teal","light","midnight","graph
 var defaultPalette=StudioPalette.Get(StudioPalette.DefaultId);
 Check(defaultPalette["PrimaryBrush"]=="#7043D8"&&StudioPalette.Get("teal")["AccentBrush"]=="#5EEAD4","Violet default and classic teal preserved.");
 Check(PaletteContrast(defaultPalette["BorderBrush"],defaultPalette["SurfaceBrush"])>=3,"Default control borders distinguish surfaces.");
+foreach(var themeId in new[]{"studio","crimson","teal","light","midnight","graphite"})
+{
+    var palette=StudioPalette.Get(themeId);var derived=StudioPalette.Derive(themeId);
+    Check(derived.Count==6&&derived.Values.All(v=>System.Text.RegularExpressions.Regex.IsMatch(v,"^#([0-9A-F]{6}|[0-9A-F]{8})$")),$"{themeId}: derived gradient colors are well formed.");
+    Check(StudioPalette.Contrast(palette["OnPrimaryBrush"],derived["AuroraEndColor"])>=4.5,$"{themeId}: text on the gradient end stays readable.");
+    foreach(var tint in new[]{"CardTintColor","SidebarTintColor","CanvasWashColor"})
+    {
+        Check(StudioPalette.Contrast(palette["InkBrush"],derived[tint])>=4.5&&StudioPalette.Contrast(palette["MutedBrush"],derived[tint])>=4.5,$"{themeId}: body text contrast on {tint}.");
+    }
+}
 Console.WriteLine("Studio palette contrast passed.");
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","public")=="https://www.youtube.com/watch?v=aBcd_12-xyz","Public broadcast viewer URL.");
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","unlisted")!=null&&StreamShareLinks.YouTube("aBcd_12-xyz","private")==null&&StreamShareLinks.YouTube("aBcd_12-xyz","unknown")==null,"Never construct a share link for private or unknown visibility.");
