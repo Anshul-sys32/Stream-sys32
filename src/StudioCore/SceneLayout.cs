@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace StreamSys32.Studio;
 
-public enum LayoutSource { Screen, Camera, Image, Gif, Text, DynamicImage }
+public enum LayoutSource { Screen, Camera, Image, Gif, Text, DynamicImage, Browser }
 public sealed record LayerCrop(int Left=0,int Top=0,int Right=0,int Bottom=0)
 {
     public void Validate()
@@ -11,7 +11,7 @@ public sealed record LayerCrop(int Left=0,int Top=0,int Right=0,int Bottom=0)
             throw new ArgumentException("Crop percentages must leave at least 10% of the source on each axis.");
     }
 }
-public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true,SceneText? Text=null,SceneImageBinding? ImageBinding=null)
+public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true,SceneText? Text=null,SceneImageBinding? ImageBinding=null,BrowserSceneSource? Browser=null)
 {
     public void Validate(int w,int h)
     {
@@ -29,6 +29,8 @@ public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int
         else if(Text!=null)throw new ArgumentException("Only text layers accept text settings.");
         if(Source==LayoutSource.DynamicImage){if(ImageBinding==null)throw new ArgumentException("Image binding missing.");ImageBinding.Validate();}
         else if(ImageBinding!=null)throw new ArgumentException("Only dynamic images accept bindings.");
+        if(Source==LayoutSource.Browser){if(Browser==null)throw new ArgumentException("Browser source settings missing.");Browser.Validate();}
+        else if(Browser!=null)throw new ArgumentException("Only browser layers accept browser settings.");
     }
 }
 public sealed record SceneLayout(bool Vertical,IReadOnlyList<LayoutLayer> Layers)

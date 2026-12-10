@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         InitPreferences();
         InitAudioMixerExtension();
         InitValorantTracker();
+        InitBrowserExtension();
         RefreshEnhancement();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
@@ -732,7 +733,7 @@ public partial class MainWindow : Window
         RemoteCameraEffects? pendingPhoneEffects=null;
         PreparedLayouts? preparedLayouts=null;
         string? pendingBreakImage=null,pendingEndingImage=null;
-        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null,trackerDataFile=null;
+        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null,trackerDataFile=null;BrowserSceneFrames? browserFrames=null;
         bitrateRestarting=false;pendingBitrate=null;
         try
         {
@@ -756,6 +757,7 @@ public partial class MainWindow : Window
             var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
             bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV2=nativeVersion is ("0.2.0" or "0.2.1" or "0.2.2");
             bool nativeAsync=nativeV2&&EnableNativeAsync.IsChecked==true;
+            if(!nativeV4&&((UseCustomLayout.IsChecked==true&&new[]{layouts.Horizontal,layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser)))||(CustomScenesEnabled.IsChecked==true&&customScenes.Any(s=>new[]{s.Layouts.Horizontal,s.Layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser))))))throw new ArgumentException("Visible browser overlays require a compatible native engine v0.1.4+. Hide them or disable the relevant scene layouts for FFmpeg.");
             if(EnableLiveData.IsChecked==true&&!nativeV4)throw new ArgumentException("External live data requires native engine v0.1.4 or newer compatible version.");
             var enhancement=nativeFull?VideoEnhancementStore.Active():null;
             if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1 or v0.2.2. Import it or disable the extension in Settings.");
@@ -862,7 +864,7 @@ public partial class MainWindow : Window
                     (nativeV3?rateGroups.Length is <1 or >2:rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)||
                     fps is not (30 or 60)||EnableCamera.IsChecked==true&&!nativeV2||!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true)||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
                     throw new ArgumentException("Native end-to-end: select one approved GPU-captured app (v0.2.0 also supports an explicitly selected monitor), native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI PTT and screen-only layouts. v0.1.4 adds static PNG/JPEG overlays and break/ending scenes. Camera requires v0.2.0 and a visible custom-layout camera layer. Native GIFs are limited to one small opaque full-frame animation per group. v0.1.2 retains one horizontal feed.");
-                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
+                if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
                 if(nativeV2&&EnableCamera.IsChecked==true&&(!UseCustomLayout.IsChecked.GetValueOrDefault()||rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Camera)!=1)))throw new ArgumentException("Native camera requires exactly one visible camera layer in each active custom layout.");
                 if(nativeV2&&approvedApps==null&&AudioDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)throw new ArgumentException("Native monitor audio requires the explicit WASAPI input option.");
                 if(enhancement!=null)consent+="\n\nVideo Enhancement enabled (GPU scaling and post-processing).";
@@ -1004,6 +1006,7 @@ public partial class MainWindow : Window
                 preparedCustom=PreparedCustomScenes.Prepare(customScenes,rateGroups.Any(g=>!g.Vertical),rateGroups.Any(g=>g.Vertical),outputHeight);
             transitionCue=PrepareTransitionCue(nativeFull);
             SceneLiveValues? liveValues=null;
+            BrowserSceneSource[] browserSources=Array.Empty<BrowserSceneSource>();
             if(nativeV4)
             {
                 var activeLayouts=new List<SceneLayout>();
@@ -1013,6 +1016,7 @@ public partial class MainWindow : Window
                 if(preparedCustom!=null)foreach(var custom in preparedCustom.Scenes)Add(custom.Layouts);
                 var bindingKeys=activeLayouts.SelectMany(l=>l.Layers).Where(l=>l.Visible).SelectMany(l=>l.Text!=null?SceneLiveValues.Keys(l.Text.Template):l.ImageBinding!=null?new[]{l.ImageBinding.Key}:Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
                 if(bindingKeys.Length>0)liveValues=new SceneLiveValues(bindingKeys);
+                browserSources=BrowserSceneSource.Collect(activeLayouts);
             }
             // The tracker owns only its supported keys; external data and manual overrides remain independent.
             if(trackerState.Installed&&liveValues!=null&&liveValues.AllowedKeys.Any(k=>ValorantTrackerStats.Keys.Contains(k,StringComparer.Ordinal)))
@@ -1026,13 +1030,19 @@ public partial class MainWindow : Window
                 liveDataFile=new SceneDataFile(liveDataPath,liveValues);
             }
 
+            if(browserSources.Length>0)
+            {
+                if(!BrowserSourceInstalled)throw new ArgumentException("Install Browser Source in Settings → Extensions or hide browser layers.");
+                if(MessageBox.Show(this,$"Load {browserSources.Length} configured browser overlay(s) in an isolated, muted Edge session? These sites can receive network requests and their visible content will be broadcast. Only use trusted overlay URLs.","Browser sources",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)throw new ArgumentException("Browser source loading canceled. Hide browser layers to stream without them.");
+                browserFrames=new BrowserSceneFrames(browserSources,Log);
+            }
             if(!nativeFull&&(mic.Length>0||audio.Length>0||appAudio))
             {
                 using var micTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues);
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues,BrowserFrames:browserFrames);
             bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
@@ -1105,7 +1115,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { StopPowerMonitor(); await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();trackerDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { StopPowerMonitor(); await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();trackerDataFile?.Dispose();if(browserFrames!=null)await browserFrames.DisposeAsync();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private void OpenDeveloperProfile(object sender, RoutedEventArgs e)
     {

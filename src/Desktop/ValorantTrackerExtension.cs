@@ -76,7 +76,7 @@ public partial class MainWindow
         TrackerShowLive.IsEnabled=installed&&(idle||TrackerLiveEditor);
         TrackerChooseProvider.IsEnabled=TrackerManualMode.IsEnabled=installed&&idle;
         TrackerManualControls.IsEnabled=installed&&trackerState.ProviderPath==null&&(idle||TrackerLiveEditor&&session?.LiveValues!=null);
-        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||installed?Visibility.Collapsed:Visibility.Visible;
+        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||installed||BrowserSourceInstalled?Visibility.Collapsed:Visibility.Visible;
     }
     private void OpenValorantTracker(object sender,RoutedEventArgs e)
     {

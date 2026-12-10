@@ -56,6 +56,7 @@ internal static class LayoutMedia
                 foreach(var layer in scene.Layers)
                 {
                     if(!layer.Visible||layer.Source is LayoutSource.Screen or LayoutSource.Camera){layers.Add(layer);continue;}
+                    if(layer.Source==LayoutSource.Browser){if(bakeText)throw new ArgumentException("Browser layers require the compatible native GPU engine; hide them for FFmpeg.");layers.Add(layer);continue;}
                     if(layer.Source==LayoutSource.DynamicImage)
                     {
                         var binding=layer.ImageBinding!;

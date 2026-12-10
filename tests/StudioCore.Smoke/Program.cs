@@ -6,6 +6,28 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 
+var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
+browserSource.Validate();
+var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);
+var browserLayout=SceneLayout.Default(false) with {Layers=SceneLayout.Default(false).Layers.Append(browserLayer).ToArray()};
+browserLayout.Validate();
+var browserJson=System.Text.Json.JsonSerializer.Serialize(browserLayout);
+var browserRestored=System.Text.Json.JsonSerializer.Deserialize<SceneLayout>(browserJson)!;
+browserRestored.Validate();
+Check(browserRestored.Layers.Last().Browser==browserSource,"Browser scene URL and viewport round-trip.");
+Check(BrowserSceneSource.Collect(new[]{browserLayout,browserLayout}).Length==1,"Shared browser sources deduplicate across orientations/groups.");
+Check(BrowserSceneSource.Allowed(new Uri("https://cdn.example.com/image.png"),new Uri(browserSource.Url)),"HTTPS overlay resources are supported.");
+Check(!BrowserSceneSource.Allowed(new Uri("http://127.0.0.1:9000/"),new Uri(browserSource.Url))&&!BrowserSceneSource.Allowed(new Uri("https://192.168.1.1/"),new Uri(browserSource.Url)),"Remote overlay requests cannot directly target literal private addresses.");
+var localBrowser=new BrowserSceneSource("http://localhost:9000/overlay");localBrowser.Validate();
+Check(BrowserSceneSource.Allowed(new Uri("http://localhost:9000/widget"),new Uri(localBrowser.Url))&&!BrowserSceneSource.Allowed(new Uri("http://localhost:9001/widget"),new Uri(localBrowser.Url)),"Explicit loopback overlay is limited to its own origin.");
+foreach(var rejected in new[]{browserSource with {Url="file:///C:/secret.html"},browserSource with {Url="http://example.com"},browserSource with {Url="https://user:password@example.com"},browserSource with {RefreshFps=60},browserSource with {ViewportWidth=1920,ViewportHeight=1920}})
+{
+    try{rejected.Validate();throw new Exception("Invalid browser source accepted.");}catch(ArgumentException){}
+}
+try{(browserLayer with {Browser=null}).Validate(1920,1080);throw new Exception("Missing browser settings accepted.");}catch(ArgumentException){}
+try{BrowserSceneSource.Collect(Enumerable.Range(0,5).Select(n=>browserLayout with {Layers=browserLayout.Layers.Select(l=>l.Browser==null?l:l with {Browser=browserSource with {Url="https://example.com/"+n}}).ToArray()}));throw new Exception("Browser source budget bypassed.");}catch(ArgumentException){}
+
+
 var trackerStats=new ValorantTrackerStats("Diamond 3",64,3,1,21,13,6);
 var trackerValues=new SceneLiveValues(ValorantTrackerStats.Keys.Concat(new[]{"studio.title"}));
 trackerValues.ApplyJson(System.Text.Encoding.UTF8.GetBytes("""{"schema":1,"values":{"studio.title":"Stream","valorant.rank":"Gold 1"}}"""));
