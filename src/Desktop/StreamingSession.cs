@@ -234,6 +234,7 @@ internal sealed class StreamingSession
     public Task<bool> SetEndingAsync(bool enabled)=>SetOverlayAsync("ending",enabled,CanSwitchEnding);
     public bool CanSwitchCamera=>config.CameraDevice!=null&&breakPort!=0&&CaptureFresh&&!IsStopping;
     public bool CanSwitchCustomScene=>nativeScenes!=null&&config.CustomScenes is {Count:>0}&&CaptureFresh&&!IsStopping;
+    internal BrowserSceneFrames? BrowserFrames=>config.BrowserFrames;
     internal SceneLiveValues? LiveValues=>config.LiveValues;
     internal IReadOnlyList<PreparedCustomScene> CustomScenes=>config.CustomScenes??Array.Empty<PreparedCustomScene>();
     internal async Task<bool> SetCustomSceneAsync(int index)
