@@ -6,6 +6,24 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 
+var mixerRoot=Path.Combine(Path.GetTempPath(),"ss32-mixer-test-"+Guid.NewGuid().ToString("N"));
+try
+{
+    var mixerDefault=StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot);
+    Check(mixerDefault.Installed&&mixerDefault.ShowInLiveControls&&mixerDefault.GameGainDb==0&&mixerDefault.MicGainDb==0,"Existing mixer migrates as installed at unity gain.");
+    var mixerSaved=mixerDefault with {GameGainDb=-7,MicGainDb=4,ShowInLiveControls=false};
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerSaved,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerSaved,"Persist independent mixer gains and visibility across reload.");
+    try{StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerSaved with {MicGainDb=21},mixerRoot);throw new Exception("Out-of-range mixer gain accepted.");}catch(InvalidDataException){}
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerSaved,"Rejected gain leaves previous settings intact.");
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==StreamSys32.Desktop.AudioMixerExtensionState.Uninstalled,"Uninstall tombstone persists; unity gain and no shortcut.");
+    StreamSys32.Desktop.AudioMixerExtensionStore.Save(mixerDefault,mixerRoot);
+    Check(StreamSys32.Desktop.AudioMixerExtensionStore.Load(mixerRoot)==mixerDefault,"Reinstall returns default mixer settings.");
+}
+finally{if(Directory.Exists(mixerRoot))Directory.Delete(mixerRoot,true);}
+
+
 var pcmQueue=new PcmBlockQueue<string?>(4,3,5,200);
 var pcmOut=new byte[4];
 var pcmSource=new byte[]{1,2,3,4};
