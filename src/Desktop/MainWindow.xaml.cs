@@ -696,11 +696,11 @@ public partial class MainWindow : Window
             }
             bool nativeFull=EnableNativeFull.IsChecked==true;
             var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
-            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1",nativeV2=nativeVersion is ("0.2.0" or "0.2.1");
+            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",nativeV2=nativeVersion is ("0.2.0" or "0.2.1" or "0.2.2");
             bool nativeAsync=nativeV2&&EnableNativeAsync.IsChecked==true;
             if(EnableLiveData.IsChecked==true&&!nativeV4)throw new ArgumentException("External live data requires native engine v0.1.4 or newer compatible version.");
             var enhancement=nativeFull?VideoEnhancementStore.Active():null;
-            if(enhancement!=null&&nativeVersion!="0.2.1")throw new ArgumentException("Video Enhancement requires native engine v0.2.1. Import it or disable the extension in Settings.");
+            if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1 or v0.2.2. Import it or disable the extension in Settings.");
             bool phoneRaw=ExperimentalPhoneEncoder.IsChecked==true;
             if(nativeFull&&phoneRaw)throw new ArgumentException("Choose either native PC pipeline or phone raw encoder, not both.");
             if(phoneRaw&&!relayTest)throw new ArgumentException("Phone hardware encoding currently requires local relay stress test.");
@@ -863,11 +863,11 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp&&!(nativeFull&&nativeV2&&display!=null))throw new ArgumentException("Native engine requires GPU selected-app capture, or an explicitly selected monitor on v0.2.0.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
-                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new ArgumentException("Native end-to-end session requires v0.1.2–0.2.1.");
+                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2"))throw new ArgumentException("Native end-to-end session requires v0.1.2–0.2.2.");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
-                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
+                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
                     await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
                     Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
                 }
