@@ -36,13 +36,17 @@ internal sealed class SceneRasterWorker : IDisposable
         private readonly BitmapSource? image;
         private readonly Dictionary<string,BitmapSource> bound=new(StringComparer.Ordinal);
         private BitmapSource? blank;
+        private readonly BrowserSceneFrames? browsers;
+        private long browserSeen=-1;
+        internal bool BrowserChanged=>Layer.Browser is {} source&&(browsers?.Read(source)?.Revision??0)!=browserSeen;
         private readonly NativeSceneMedia.Animation? animation;
         private int prior=-1;
         private BitmapSource? gif,textBitmap;
         private string? textValue;
-        internal Media(LayoutLayer layer)
+        internal Media(LayoutLayer layer,BrowserSceneFrames? browsers)
         {
-            Layer=layer;
+            Layer=layer;this.browsers=browsers;
+            if(layer.Source==LayoutSource.Browser)blank=BoundImageMedia.Blank();
             if(layer.ImageBinding is {} binding){blank=BoundImageMedia.Blank();foreach(var kv in binding.Assets)bound.Add(kv.Key,BoundImageMedia.Load(kv.Value));}
             if(layer.Source==LayoutSource.Gif)animation=NativeSceneMedia.DecodeGif(layer.Path!);
             if(layer.Source==LayoutSource.Image)
@@ -55,9 +59,10 @@ internal sealed class SceneRasterWorker : IDisposable
                 var bmp=new FormatConvertedBitmap(frame,PixelFormats.Pbgra32,null,0);bmp.Freeze();image=bmp;
             }
         }
-        internal long Bytes=>bound.Count>0?bound.Values.Sum(b=>(long)b.PixelWidth*b.PixelHeight*4)+4096:animation!=null?(long)animation.Width*animation.Height*4*animation.Count:image!=null?(long)image.PixelWidth*image.PixelHeight*4:(long)Layer.Width*Layer.Height*4;
+        internal long Bytes=>Layer.Browser is {} source?(long)source.ViewportWidth*source.ViewportHeight*4:bound.Count>0?bound.Values.Sum(b=>(long)b.PixelWidth*b.PixelHeight*4)+4096:animation!=null?(long)animation.Width*animation.Height*4*animation.Count:image!=null?(long)image.PixelWidth*image.PixelHeight*4:(long)Layer.Width*Layer.Height*4;
         internal BitmapSource Get(long ms,IReadOnlyDictionary<string,string> values)
         {
+            if(Layer.Browser is {} source){var frame=browsers?.Read(source);browserSeen=frame?.Revision??0;return frame?.Bitmap??blank!;}
             if(Layer.ImageBinding is {} binding){var id=binding.Select(values);return id==null?blank!:bound[id];}
             if(Layer.Source==LayoutSource.Text){string resolved=SceneLiveValues.Resolve(Layer.Text!.Template,values);if(textBitmap==null||textValue!=resolved){textBitmap=SceneTextRaster.Bitmap(Layer,values);textValue=resolved;}return textBitmap;}
             if(animation==null)return image!;
@@ -80,7 +85,7 @@ internal sealed class SceneRasterWorker : IDisposable
                 foreach(var layer in entry.Layouts.For(vertical).Layers.Where(l=>l.Visible))
                 {
                     stop.Token.ThrowIfCancellationRequested();
-                    var media=new Media(layer);all.Add(media);items.Add(media);bytes+=media.Bytes;
+                    var media=new Media(layer,config.BrowserFrames);all.Add(media);items.Add(media);bytes+=media.Bytes;
                     if(bytes>128L*1024*1024)throw new IOException("Custom scene decoded asset budget exceeded (128 MiB per encoder group).");
                 }
                 lists.Add(items.ToArray());
@@ -101,12 +106,12 @@ internal sealed class SceneRasterWorker : IDisposable
                 var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);return Make(bitmap);
             }
             var priorText=new string?[10];
-            var normalImages=new Dictionary<int,Media>();
-            if(normal!=null)for(int i=0;i<normal.Layers.Count;i++)if(normal.Layers[i] is {Visible:true,Source:LayoutSource.DynamicImage} layer)
+            var normalImages=new Dictionary<int,Media>();var normalBrowsers=new Dictionary<int,Media>();
+            if(normal!=null)for(int i=0;i<normal.Layers.Count;i++)if(normal.Layers[i] is {Visible:true} layer&&layer.Source is (LayoutSource.DynamicImage or LayoutSource.Browser))
             {
-                var media=new Media(layer);all.Add(media);bytes+=media.Bytes;
+                var media=new Media(layer,config.BrowserFrames);all.Add(media);bytes+=media.Bytes;
                 if(bytes>128L*1024*1024)throw new IOException("Scene decoded asset budget exceeded (128 MiB per encoder group).");
-                normalImages.Add(i,media);
+                if(layer.Source==LayoutSource.Browser)normalBrowsers.Add(i,media);else normalImages.Add(i,media);
             }
             void UpdateText(IReadOnlyDictionary<string,string> values)
             {
@@ -124,7 +129,11 @@ internal sealed class SceneRasterWorker : IDisposable
                     Volatile.Write(ref text[i],Make(SceneTextRaster.Bitmap(l,values)));priorText[i]=resolved;
                 }
             }
-            var initial=Snapshot();UpdateText(initial.Values);
+            void UpdateBrowser(IReadOnlyDictionary<string,string> values)
+            {
+                foreach(var kv in normalBrowsers)if(kv.Value.BrowserChanged)Volatile.Write(ref text[kv.Key],Make(kv.Value.Get(0,values)));
+            }
+            var initial=Snapshot();UpdateText(initial.Values);UpdateBrowser(initial.Values);
             for(int i=0;i<lists.Count;i++){stop.Token.ThrowIfCancellationRequested();Volatile.Write(ref custom[i],Render(i,0,initial.Values));}
             ready.TrySetResult(true);
             long lastVersion=initial.Version,sceneVersion=-1,started=Stopwatch.GetTimestamp();
@@ -133,8 +142,9 @@ internal sealed class SceneRasterWorker : IDisposable
             {
                 var snap=Snapshot();
                 if(snap.Version!=lastVersion){UpdateText(snap.Values);lastVersion=snap.Version;}
+                UpdateBrowser(snap.Values);
                 int selected=Volatile.Read(ref requested);
-                if(selected>=0&&selected<lists.Count&&(selected!=last||sceneVersion!=snap.Version||lists[selected].Any(m=>m.Animated)))
+                if(selected>=0&&selected<lists.Count&&(selected!=last||sceneVersion!=snap.Version||lists[selected].Any(m=>m.Animated||m.BrowserChanged)))
                 {
                     long begin=Stopwatch.GetTimestamp();
                     Volatile.Write(ref custom[selected],Render(selected,(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,snap.Values));
