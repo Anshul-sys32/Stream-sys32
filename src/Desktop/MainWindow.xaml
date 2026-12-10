@@ -558,14 +558,14 @@
 <TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Video Enhancement"/>
 <TextBlock x:Name="EnhancementStatus" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
 <StackPanel x:Name="EnhancementControls" IsEnabled="False">
-<CheckBox x:Name="EnhancementEnabled" Content="Enable for next native stream"/>
+<CheckBox x:Name="EnhancementEnabled" Content="Enable Video Enhancement"/>
 <TextBlock Text="Scaling"/><ComboBox x:Name="EnhancementScaling" SelectedIndex="1"><ComboBoxItem Content="Linear · performance"/><ComboBoxItem Content="High-quality cubic"/></ComboBox>
 <TextBlock Text="Sharpening (0–100%)"/><Slider x:Name="EnhancementSharp" Minimum="0" Maximum="100" Value="25" TickFrequency="5" IsSnapToTickEnabled="True" AutoToolTipPlacement="TopLeft"/>
 <TextBlock Text="Brightness (−50 to +50%)"/><Slider x:Name="EnhancementBrightness" Minimum="-50" Maximum="50" Value="0" AutoToolTipPlacement="TopLeft"/>
 <TextBlock Text="Contrast (50–150%)"/><Slider x:Name="EnhancementContrast" Minimum="50" Maximum="150" Value="100" AutoToolTipPlacement="TopLeft"/>
 <TextBlock Text="Saturation (50–150%)"/><Slider x:Name="EnhancementSaturation" Minimum="50" Maximum="150" Value="100" AutoToolTipPlacement="TopLeft"/>
-<WrapPanel><Button Content="Save settings" Click="SaveEnhancement"/><Button Content="Reset sliders" Click="ResetEnhancement"/><Button Content="Uninstall" Click="RemoveEnhancement"/></WrapPanel>
-<TextBlock Text="Settings take effect when the next native stream starts. FFmpeg is unchanged." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+<WrapPanel><Button x:Name="ApplyEnhancementButton" Content="Apply &amp; save" Click="SaveEnhancement"/><Button Content="Reset sliders" Click="ResetEnhancement"/><Button x:Name="RemoveEnhancementButton" Content="Uninstall" Click="RemoveEnhancement"/></WrapPanel>
+<TextBlock Text="Live application requires native engine v0.2.2 and the installed extension. FFmpeg is unchanged." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
 </StackPanel></StackPanel></ScrollViewer></TabItem><TabItem x:Name="CustomSceneLibraryPage" Header="Custom scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Custom scenes"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Save up to four named compositions. Both orientations need a visible image, GIF, text or dynamic image. Original files must remain available." TextWrapping="Wrap"/><ListBox x:Name="CustomSceneList" DisplayMemberPath="Name" MinHeight="110" MaxHeight="220" Margin="0,12,0,8"/><WrapPanel><Button Content="Create scene" Click="CreateCustomScene"/><Button Content="Edit selected" Click="EditCustomScene"/><Button Content="Rename" Click="RenameCustomScene"/><Button Content="Delete" Click="DeleteCustomScene"/></WrapPanel><TextBlock x:Name="CustomSceneStatus" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></ScrollViewer></TabItem></TabControl>
    <TabControl x:Name="WorkflowMonitor" Visibility="Collapsed" SelectedIndex="0"><TabItem Header="Monitoring"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"><StackPanel>
 <DockPanel Margin="5,0,5,8"><StackPanel DockPanel.Dock="Right"><TextBlock x:Name="LiveElapsed" FontSize="22" FontWeight="SemiBold" Text="00:00:00" HorizontalAlignment="Right"/><TextBlock Text="Session duration" Foreground="{DynamicResource MutedBrush}" FontSize="11" HorizontalAlignment="Right"/></StackPanel><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="25" Text="Monitoring &amp; Controls" Margin="0,0,0,3"/><TextBlock x:Name="LiveSessionHeadline" Text="Session idle" Foreground="{DynamicResource MutedBrush}" FontSize="12"/></StackPanel></DockPanel>
@@ -631,7 +631,7 @@
 <Button Style="{StaticResource NavigationCard}" Content="Recording" IsEnabled="False"/>
 <Button Style="{StaticResource NavigationCard}" Content="Profiles and migration" IsEnabled="False"/>
 <Button Style="{StaticResource NavigationCard}" Content="Advanced &amp; developer tools" IsEnabled="False"/>
-<Button Style="{StaticResource NavigationCard}" Content="Extensions" IsEnabled="False"/>
+<Button Style="{StaticResource NavigationCard}" Content="Extensions · Video Enhancement" Tag="enhancement" Click="OpenLiveSettingsDetail"/>
 <Button Style="{StaticResource NavigationCard}" Content="Experimental" IsEnabled="False"/>
 <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Locked categories can change devices, encoder, routes, account connections or engine configuration. Existing live audio and bitrate controls remain in Monitoring &amp; Controls."/>
 </StackPanel></ScrollViewer></TabItem>
