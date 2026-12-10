@@ -27,8 +27,8 @@ internal sealed class PreparedCustomScenes : IDisposable
                 CustomSceneLibrary.Validate(scene);
                 var assets=LayoutMedia.Stage(scene.Layouts,horizontal,vertical);staged.Add(assets);
                 string? h=null,v=null;
-                if(horizontal){h=CustomSceneLibrary.Render(assets.Layouts.Horizontal,height);files.Add(h);}
-                if(vertical){v=CustomSceneLibrary.Render(assets.Layouts.Vertical,height);files.Add(v);}
+                if(horizontal){h=CustomSceneLibrary.Render(assets.Layouts.Horizontal,height,true);files.Add(h);}
+                if(vertical){v=CustomSceneLibrary.Render(assets.Layouts.Vertical,height,true);files.Add(v);}
                 result.Add(new(scene.Id,scene.Name,h,v,assets.Layouts));
             }
             return new(result,files,staged);
@@ -58,10 +58,11 @@ internal static class CustomSceneLibrary
         double fit=Math.Min(layer.Width*scale/cw,layer.Height*scale/ch),dw=cw*fit,dh=ch*fit;
         dc.DrawImage(cropped,new Rect(layer.X*scale+(layer.Width*scale-dw)/2,layer.Y*scale+(layer.Height*scale-dh)/2,dw,dh));
     }
-    internal static string Render(SceneLayout layout,int height)
+    internal static string Render(SceneLayout layout,int height,bool browserPlaceholder=false)
     {
         layout.Validate();if(height is not (720 or 1080))throw new ArgumentException("Invalid scene size.");
         if(layout.Layers.Any(l=>l.Visible&&(l.Source is LayoutSource.Screen or LayoutSource.Camera))||!layout.Layers.Any(l=>l.Visible))throw new ArgumentException("Invalid custom scene layers.");
+        if(!browserPlaceholder&&layout.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Browser))throw new ArgumentException("Browser layers are live only. Switch to this custom scene from live controls, or hide browser layers for static break/ending assignments.");
         int w=layout.Vertical?height:height*16/9,h=layout.Vertical?height*16/9:height;
         double scale=w/(double)layout.Width;
         var drawing=new DrawingVisual();
