@@ -39,8 +39,8 @@ internal static class GpuAudioPipeline
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(TimeSpan.FromSeconds(5));
                 await p.StandardOutput.BaseStream.ReadExactlyAsync(block,deadline.Token);
-                if(ptt!=null)ptt.FilterBlock(block,before,Held(key),ready());
-                if(!before||!(allowed?.Invoke()??true)){Array.Clear(block);box.Clear();}
+                bool captured=ptt?.FilterBlock(block,before,Held(key),ready())??before;
+                if(!captured||!(allowed?.Invoke()??true)){Array.Clear(block);box.Clear();}
                 else box.Offer(block);
             }
         }
@@ -93,13 +93,14 @@ internal static class GpuAudioPipeline
                     if(elapsed>60)NativeDiagnosticLog.Write("native.audio.mixer.stall",elapsed); // A late valid PCM block is not silence.
                     // Fail closed if approval or mute changes while the GPU is processing.
                     if(gameAllowed&&!GameAllowed(id)||micAllowed&&!MicAllowed())Array.Clear(output);
+                    if(!MicAllowed())micBox.Clear();
                     // The independently authorized short cue contains no captured audio.
                     config.TransitionCue?.Mix(output);
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);
                     long now=Environment.TickCount64;
-                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");last=now;count=0;total=0;max=0;}
+                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;var gq=gameBox.Counters;NativeDiagnosticLog.Write("audio.pcm.queue",q.Underflows,q.Overflows,q.Expired,gq.Underflows,gq.Overflows,gq.Expired);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");last=now;count=0;total=0;max=0;}
                 }while(await timer.WaitForNextTickAsync(token));
             }
             finally{Array.Clear(g);Array.Clear(m);Array.Clear(output);}
@@ -114,6 +115,7 @@ internal static class GpuAudioPipeline
         {
             stop.Cancel();listener.Stop();
             try{await Task.WhenAll(workers);}catch{}
+            finally{gameBox.Clear();micBox.Clear();}
         }
     }
 }
