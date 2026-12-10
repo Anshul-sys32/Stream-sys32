@@ -158,9 +158,10 @@ public partial class MainWindow : Window
             bool liveNav=nav==NavMonitor||nav==NavLogs;
             nav.IsEnabled=liveNav?(monitoring||!locked):!locked;
             bool current=nav==selected;
-            nav.SetResourceReference(Control.BackgroundProperty,current?"HoverBrush":"CanvasBrush");
-            nav.SetResourceReference(Control.BorderBrushProperty,current?"AccentBrush":"CanvasBrush");
-            nav.SetResourceReference(Control.ForegroundProperty,current?"AccentBrush":"InkBrush");
+            // The selected page gets the aurora gradient; every other item falls back to the style's transparent look.
+            if(current){nav.SetResourceReference(Control.BackgroundProperty,"AuroraBrush");nav.SetResourceReference(Control.BorderBrushProperty,"AccentBrush");}
+            else{nav.ClearValue(Control.BackgroundProperty);nav.ClearValue(Control.BorderBrushProperty);}
+            nav.SetResourceReference(Control.ForegroundProperty,current?"OnPrimaryBrush":"InkBrush");
         }
     }
     private void FocusLiveDestinations(object sender,RoutedEventArgs e)

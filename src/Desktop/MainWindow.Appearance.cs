@@ -39,6 +39,25 @@ public partial class MainWindow
             var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(token.Value));brush.Freeze();
             Resources[token.Key]=brush;
         }
+        ApplyGradients(this,id);
+    }
+    // Gradient surfaces are derived from the same palette tokens so every theme keeps one coherent look.
+    private static Color Hue(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
+    private static LinearGradientBrush Gradient(Point start,Point end,params (string Color,double Offset)[] stops)
+    {
+        var brush=new LinearGradientBrush{StartPoint=start,EndPoint=end};
+        foreach(var stop in stops)brush.GradientStops.Add(new GradientStop(Hue(stop.Color),stop.Offset));
+        brush.Freeze();return brush;
+    }
+    internal static void ApplyGradients(Window target,string id)
+    {
+        if(!StudioPalette.Contains(id))return;
+        var p=StudioPalette.Get(id);var d=StudioPalette.Derive(id);
+        target.Resources["AuroraBrush"]=Gradient(new Point(0,0.5),new Point(1,0.5),(p["PrimaryBrush"],0),(d["AuroraEndColor"],1));
+        target.Resources["CanvasWashBrush"]=Gradient(new Point(0,0),new Point(0,1),(p["CanvasBrush"],0),(d["CanvasWashColor"],1));
+        target.Resources["CardWashBrush"]=Gradient(new Point(0,0),new Point(1,1),(p["SurfaceBrush"],0),(d["CardTintColor"],1));
+        target.Resources["SidebarWashBrush"]=Gradient(new Point(0,0),new Point(0,1),(p["SurfaceBrush"],0),(d["SidebarTintColor"],1));
+        target.Resources["CardEdgeBrush"]=Gradient(new Point(0,0),new Point(1,1),(d["EdgeStartColor"],0),(d["EdgeEndColor"],1));
     }
     // Secondary windows snapshot the current palette and reuse the same control templates.
     // The windows remain independent OS windows (no ownership changes).
@@ -46,6 +65,8 @@ public partial class MainWindow
     {
         foreach(var key in StudioPalette.Get(StudioPalette.DefaultId).Keys)
             if(source.TryFindResource(key) is Brush brush)target.Resources[key]=brush;
+        foreach(var key in new[]{"AuroraBrush","CanvasWashBrush","CardWashBrush","SidebarWashBrush","CardEdgeBrush"})
+            if(source.TryFindResource(key) is Brush gradient)target.Resources[key]=gradient;
         foreach(var type in new[]{typeof(TextBlock),typeof(Button),typeof(TextBox),typeof(PasswordBox),typeof(ComboBox),typeof(ComboBoxItem),typeof(CheckBox)})
             if(source.TryFindResource(type) is Style style)target.Resources[type]=style;
         target.FontFamily=source.FontFamily;target.FontSize=source.FontSize;

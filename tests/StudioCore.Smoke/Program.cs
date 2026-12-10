@@ -51,6 +51,16 @@ var defaultPalette=StudioPalette.Get(StudioPalette.DefaultId);
 Check(defaultPalette["PrimaryBrush"]=="#7043D8"&&StudioPalette.Get("teal")["AccentBrush"]=="#5EEAD4","Violet default and classic teal preserved.");
 Check(PaletteContrast(defaultPalette["BorderBrush"],defaultPalette["SurfaceBrush"])>=3,"Default control borders distinguish surfaces.");
 Console.WriteLine("Studio palette contrast passed.");
+foreach(var themeId in new[]{"studio","crimson","teal","light","midnight","graphite"})
+{
+    var palette=StudioPalette.Get(themeId);var derived=StudioPalette.Derive(themeId);
+    Check(derived.Count==6&&derived.Values.All(v=>System.Text.RegularExpressions.Regex.IsMatch(v,"^#([0-9A-F]{6}|[0-9A-F]{8})$")),$"{themeId}: derived gradient colors are well formed.");
+    Check(StudioPalette.Contrast(palette["OnPrimaryBrush"],derived["AuroraEndColor"])>=4.5,$"{themeId}: text on the gradient end stays readable.");
+    foreach(var tint in new[]{"CardTintColor","SidebarTintColor","CanvasWashColor"})
+    {
+        Check(StudioPalette.Contrast(palette["InkBrush"],derived[tint])>=4.5&&StudioPalette.Contrast(palette["MutedBrush"],derived[tint])>=4.5,$"{themeId}: body text contrast on {tint}.");
+    }
+}
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","public")=="https://www.youtube.com/watch?v=aBcd_12-xyz","Public broadcast viewer URL.");
 Check(StreamShareLinks.YouTube("aBcd_12-xyz","unlisted")!=null&&StreamShareLinks.YouTube("aBcd_12-xyz","private")==null&&StreamShareLinks.YouTube("aBcd_12-xyz","unknown")==null,"Never construct a share link for private or unknown visibility.");
 Check(StreamShareLinks.YouTube("../evil.com","public")==null,"Reject invalid broadcast ID.");

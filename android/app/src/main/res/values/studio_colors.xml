@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="studio_canvas">#0C0E19</color>
-    <color name="studio_surface">#151827</color>
-    <color name="studio_field">#101321</color>
-    <color name="studio_border">#626A86</color>
-    <color name="studio_ink">#F4F3FF</color>
-    <color name="studio_muted">#B3B9D0</color>
-    <color name="studio_accent">#B79AFF</color>
-    <color name="studio_warning">#F4C36F</color>
-    <color name="studio_success">#79E0AA</color>
+    <color name="studio_canvas">#0A0818</color>
+    <color name="studio_surface">#17122F</color>
+    <color name="studio_field">#0F0B24</color>
+    <color name="studio_border">#7068A8</color>
+    <color name="studio_ink">#F8F5FF</color>
+    <color name="studio_muted">#BFB8E0</color>
+    <color name="studio_accent">#C58CFF</color>
+    <color name="studio_warning">#FFC86B</color>
+    <color name="studio_success">#5CF0B0</color>
     <color name="studio_primary">#7043D8</color>
     <color name="studio_on_primary">#FFFFFF</color>
 </resources>
