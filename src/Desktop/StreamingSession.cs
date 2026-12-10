@@ -28,7 +28,7 @@ internal sealed class StreamingSession
     private readonly NativeSceneControl? nativeScenes;
     private readonly NativeAdaptiveRate? nativeAutoRate;
     private bool nativeManualRate;
-    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1";
+    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
     public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;
     private int ActiveRate(Target t)=>nativeRates.TryGetValue((t.Vertical,t.EffectiveKbps(config.Bitrate)),out var rate)?rate.Applied:t.EffectiveKbps(config.Bitrate);
     public bool CanChangeNativeBitrate=>nativeRates.Count>0&&!IsStopping&&!Completion.IsCompleted&&CaptureFresh;
@@ -288,9 +288,9 @@ internal sealed class StreamingSession
         bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
-        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
+        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
-        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
+        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
@@ -371,8 +371,8 @@ internal sealed class StreamingSession
             }
             if(config.NativeFull)
             {
-                bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1";
-                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null&&(config.NativeEngine.Version is not ("0.2.0" or "0.2.1")||config.Display==null)||config.PhoneRawEncoding||config.CameraDevice!=null&&config.NativeEngine.Version is not ("0.2.0" or "0.2.1")||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0&&config.NativeGameEndpoint==null)
+                bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
+                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null&&(config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||config.Display==null)||config.PhoneRawEncoding||config.CameraDevice!=null&&config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0&&config.NativeGameEndpoint==null)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
                 if(v3)
                 {
