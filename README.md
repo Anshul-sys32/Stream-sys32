@@ -6,7 +6,7 @@
 
 Experimental native Windows and Android streaming toolkit for competitive gamers. Capture gameplay independently, encode H.264/AAC, and publish to multiple accounts on YouTube, Twitch and Kick. OBS and Meld are optional offline profile-import sources, not runtime dependencies.
 
-[Download releases](https://github.com/Anshul-sys32/Stream-sys32/releases) · [Builds and tests](https://github.com/Anshul-sys32/Stream-sys32/actions) · [License](LICENSE)
+[Download releases](https://github.com/Anshul-sys32/Stream-sys32/releases) · [Builds and tests](https://github.com/Anshul-sys32/Stream-sys32/actions) · [Proprietary license](LICENSE)
 
 ## Quick start
 
@@ -80,3 +80,7 @@ Optional **Settings → Extensions** includes a store, manual JSON integration a
 **Scenes → Scene editor & library** saves named static image compositions with drag/resize/crop/layer ordering. Native users can switch saved scenes live; FFmpeg users can assign saved scenes to break/ending. Optional short PCM WAV sound plays on confirmed user scene changes, locally or in the native outgoing audio mix. No automatic privacy-slate sound.
 
 Custom scene and layout text layers accept bounded live data templates; native sessions may use manual updates or explicitly selected local JSON from future extensions. Native custom scenes also support bounded GIF playback. FFmpeg text is static at startup. See [custom scenes](docs/CUSTOM_SCENES.md).
+
+## License
+
+Stream-sys32 is proprietary software owned by Anshul Chauhan (Fameless). Copyright © 2026 Anshul Chauhan. All rights reserved. See the [Proprietary Software License](LICENSE). Existing third-party licenses and previously granted license rights remain unaffected. Official releases may be used for personal and professional streaming, including monetized content. Public repository access does not grant unrestricted source-code reuse; applicable GitHub terms and existing license rights still apply.
