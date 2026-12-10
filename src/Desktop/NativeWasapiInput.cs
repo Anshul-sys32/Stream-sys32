@@ -35,23 +35,18 @@ internal static class NativeWasapiInput
         var format=new WaveFormat(48000,16,2);
         audio.Initialize(AudioClientShareMode.Shared,AudioClientStreamFlags.AutoConvertPcm,0,0,format,Guid.Empty);
         var client=audio.AudioCaptureClient;
-        var buffer=new BufferedWaveProvider(format){BufferDuration=TimeSpan.FromMilliseconds(60),DiscardOnBufferOverflow=true,ReadFully=true};
+        var buffer=new BufferedWaveProvider(format){BufferDuration=TimeSpan.FromMilliseconds(200),DiscardOnBufferOverflow=false,ReadFully=false};
         var packet=new byte[48000*4];
         var block=new byte[BlockBytes];
         try
         {
             audio.Start();
-            long next=System.Diagnostics.Stopwatch.GetTimestamp();
-            long interval=System.Diagnostics.Stopwatch.Frequency/50;
             bool previousAllowed=false;
             while(!ct.IsCancellationRequested)
             {
                 bool before=allow?.Invoke()??true;
                 bool accept=allow==null||before&&previousAllowed;
                 if(!accept)buffer.ClearBuffer();
-                // On scheduling stalls, drop stale PCM rather than accumulate latency.
-                long now=System.Diagnostics.Stopwatch.GetTimestamp();
-                if(now-next>interval*2){buffer.ClearBuffer();next=now;}
                 for(int n=0;n<32&&client.GetNextPacketSize()>0;n++)
                 {
                     IntPtr ptr=client.GetBuffer(out int frames,out var flags);
@@ -68,14 +63,19 @@ internal static class NativeWasapiInput
                     }
                     finally{client.ReleaseBuffer(frames);}
                 }
-                buffer.Read(block,0,block.Length);
+                // Drain only complete blocks. The mixer, not this device reader,
+                // owns the 20 ms output clock and absorbs packet arrival jitter.
                 bool after=allow?.Invoke()??true;
-                if(!accept||!after){Array.Clear(block);buffer.ClearBuffer();}
+                if(!accept||!after)buffer.ClearBuffer();
+                else while(buffer.BufferedBytes>=BlockBytes)
+                {
+                    if(!(allow?.Invoke()??true)){buffer.ClearBuffer();break;}
+                    if(buffer.Read(block,0,BlockBytes)!=BlockBytes)throw new IOException("Incomplete PCM frame.");
+                    if(!(allow?.Invoke()??true)){Array.Clear(block);buffer.ClearBuffer();break;}
+                    consume(block);
+                }
                 previousAllowed=before&&after;
-                consume(block);
-                next+=interval;
-                long remaining=next-System.Diagnostics.Stopwatch.GetTimestamp();
-                if(remaining>0&&ct.WaitHandle.WaitOne(TimeSpan.FromSeconds((double)remaining/System.Diagnostics.Stopwatch.Frequency)))break;
+                if(ct.WaitHandle.WaitOne(4))break;
             }
         }
         finally

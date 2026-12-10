@@ -20,7 +20,7 @@ internal static class NativeDiagnosticLog
     internal static bool Available{get{lock(Gate)return !unavailable;}}
     private static readonly HashSet<string> Codes=new(StringComparer.Ordinal){
         "session.begin","session.end","session.failed","video.first","video.transport","video.failure",
-        "audio.active","audio.timing","audio.failure","capture.exit","capture.timeout","capture.disconnected",
+        "audio.active","audio.pcm.queue","audio.timing","audio.failure","capture.exit","capture.timeout","capture.disconnected",
         "privacy.stop","codec.nvenc.api","codec.nvenc.encode","codec.aac.test","codec.failure",
         "process.sample","diagnostic.export","wasapi.enabled","codec.av.record","rtmp.connected","rtmp.failure","video.zero_copy","video.live.timing","video.live.failure","audio.live.clock",
         "native.video.window","native.video.capture.ready","native.video.encoder.ready","native.video.first",
