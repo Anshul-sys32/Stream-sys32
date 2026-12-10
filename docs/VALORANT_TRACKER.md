@@ -1,6 +1,6 @@
 # Valorant Tracker extension
 
-Install the bundled data-only extension from Settings → Extensions → Extension store. Then open Installed extensions → Valorant Tracker. Show in live controls adds a shortcut in More controls. Preferences and manual stats persist under %LOCALAPPDATA%/Stream-sys32/extensions/valorant-tracker/settings.json. Uninstall clears tracker settings, not scene definitions.
+Install the official data-only package from Settings → Extensions → Extension store. While the repository is private, download its JSON using your GitHub login, then use Manual integration. The app verifies the package SHA-256. Then open Installed extensions → Valorant Tracker. Show in live controls adds a shortcut in More controls. Preferences and manual stats persist under %LOCALAPPDATA%/Stream-sys32/extensions/valorant-tracker/settings.json. Uninstall clears tracker settings, not scene definitions.
 
 ## Scenes
 
