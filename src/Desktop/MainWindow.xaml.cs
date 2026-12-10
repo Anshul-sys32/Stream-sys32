@@ -118,7 +118,7 @@ public partial class MainWindow : Window
     private void OpenLiveSettingsDetail(object sender,RoutedEventArgs e)
     {
         if(!monitoring||sender is not Button b)return;
-        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,_=>null};
+        var source=b.Tag?.ToString() switch{"22"=>ShortcutSettingsPage,"40"=>AppearanceSettingsPage,"enhancement"=>InstalledEnhancementPage,_=>null};
         if(source==null)return;
         RestoreLiveSettingsDetail();
         // Reuse the existing editor without unlocking the session configuration.
@@ -128,6 +128,7 @@ public partial class MainWindow : Window
         LiveSettingsDetailHost.Content=content;
         LiveSettingsDetailPage.Header=source.Header;
         WorkflowMonitor.SelectedItem=LiveSettingsDetailPage;
+        if(ReferenceEquals(source,InstalledEnhancementPage))RefreshEnhancement();
         RefreshWorkflow();
     }
     private void RestoreLiveSettingsDetail()
@@ -138,6 +139,7 @@ public partial class MainWindow : Window
         var content=LiveSettingsDetailHost.Content;
         LiveSettingsDetailHost.Content=null;
         source.Content=content;
+        if(ReferenceEquals(source,InstalledEnhancementPage)&&session==null)RefreshEnhancement();
         RefreshLiveShortcutRestrictions();
     }
     private void RefreshLiveShortcutRestrictions()
