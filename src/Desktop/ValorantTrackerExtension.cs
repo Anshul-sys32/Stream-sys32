@@ -86,11 +86,10 @@ public partial class MainWindow
     {
         if(trackerState.Installed&&trackerState.ShowInLiveControls&&monitoring&&ReferenceEquals(WorkflowMonitor.SelectedItem,MoreControlsPage))NavigateExtensionPage(ValorantTrackerPage);
     }
-    private void InstallValorantTracker(object sender,RoutedEventArgs e)
+    private async void InstallValorantTracker(object sender,RoutedEventArgs e)
     {
         if(!TrackerIdle||trackerState.Installed)return;
-        try{var next=new ValorantTrackerSettings(Installed:true,Stats:new());ValorantTrackerStore.Save(next);trackerState=next;LoadTrackerControls();RefreshEnhancement();NavigateExtensionPage(InstalledExtensionsPage);}
-        catch{MessageBox.Show(this,"Could not install tracker. Check AppData permissions.","Valorant Tracker");}
+        await InstallFromRepository(RepositoryExtensionPackages.TrackerId);
     }
     private void UninstallValorantTracker(object sender,RoutedEventArgs e)
     {
