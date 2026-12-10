@@ -179,13 +179,13 @@ internal sealed partial class NativeEngineModule
                 if(liveFilters?.Snapshot is {} change&&change.Revision!=filterRevision)
                 {
                     // Calls must remain on the D2D capture owner's thread. Neutral settings disable the chain.
-                    var filter=change.Filter??new VideoEnhancement(0,0,0,1,1);
+                    var liveFilter=change.Filter??new VideoEnhancement(0,0,0,1,1);
                     bool ok=false;
-                    try{ok=applyFilter!(source,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation)==1;}catch{}
+                    try{ok=applyFilter!(source,liveFilter.Scale,liveFilter.Sharpen,liveFilter.Brightness,liveFilter.Contrast,liveFilter.Saturation)==1;}catch{}
                     filterRevision=change.Revision;
                     if(ok){needFresh=true;lastFresh=0;forceIdr=true;}
                     liveFilters.Acknowledge(index,change.Revision,ok);
-                    NativeDiagnosticLog.Write("native.video.filters",index,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation,ok?1:0);
+                    NativeDiagnosticLog.Write("native.video.filters",index,liveFilter.Scale,liveFilter.Sharpen,liveFilter.Brightness,liveFilter.Contrast,liveFilter.Saturation,ok?1:0);
                     if(!ok)status($"Native encoder group {index+1}: video filter change rejected; restoring prior settings.");
                 }
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
