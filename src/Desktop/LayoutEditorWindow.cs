@@ -85,7 +85,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));actions.Children.Add(Button("Add browser source",AddBrowserSource));actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));if(owner is MainWindow {BrowserSourceInstalled:true})actions.Children.Add(Button("Add browser source",AddBrowserSource));actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -202,6 +202,7 @@ internal sealed class LayoutEditorWindow : Window
     }
     private async Task PreviewBrowser()
     {
+        if(Owner is not MainWindow {BrowserSourceInstalled:true}){message.Text="Install Browser Source first.";return;}
         if(browserPreviewStop!=null||!ApplyFields()||Layers[selected].Browser is not {} source){message.Text="Select a browser source; only one preview may run at a time.";return;}
         if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted Edge session for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(20));browserPreviewStop=stop;
