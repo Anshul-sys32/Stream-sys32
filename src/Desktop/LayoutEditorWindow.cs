@@ -83,7 +83,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -208,6 +208,13 @@ internal sealed class LayoutEditorWindow : Window
         if(!ApplyFields()||Layers.Count>=10)return;
         var style=TextDialog(new SceneText("Text"));if(style==null)return;
         Layers.Add(new(LayoutSource.Text,"Text",32,32,Math.Min(W-32,640),160,new(),Text:style));selected=Layers.Count-1;Refresh();
+    }
+    private void AddValorantStats()
+    {
+        if(!ApplyFields()||Layers.Count>=10)return;
+        var style=TextDialog(new SceneText("{{valorant.rank}} · {{valorant.rr}} RR\nW {{valorant.wins}} / L {{valorant.losses}} · {{valorant.winrate}}\nK/D/A {{valorant.kda}}",36,"#FFFFFF",true,"left"));
+        if(style==null)return;
+        Layers.Add(new(LayoutSource.Text,"Valorant Tracker",32,32,Math.Min(W-32,880),220,new(),Text:style));selected=Layers.Count-1;Refresh();
     }
     private void EditText()
     {
