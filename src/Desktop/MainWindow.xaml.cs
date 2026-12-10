@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
         telemetry.Tick += (_,_) => UpdateTelemetry();
-        SessionEnding += (_, _) => RequestCaptureStop(StopInitiator.WindowClose,StopReason.WindowsSessionEnding);
+        if (Application.Current is { } app) app.SessionEnding += (_, _) => RequestCaptureStop(StopInitiator.WindowClose,StopReason.WindowsSessionEnding);
         Closing += async (_, e) => {
             youtubeOperation?.Cancel();
             StopIngestHealth(); StopPhoneControls(); CloseAllChatRooms(); liveTimer.Stop();
@@ -602,10 +602,10 @@ public partial class MainWindow : Window
                 // A power-managed adapter can briefly report down when AC is removed. Only an adapter that is down
                 // (never a changed default route) gets a short, bounded re-check, and only right after a power or
                 // network transition. Otherwise the original immediate fail-closed stop is unchanged.
-                long now = Environment.TickCount64;
-                if (!gameUp && GameFaultGrace(now, 1)) return;
+                long faultNow = Environment.TickCount64;
+                if (!gameUp && GameFaultGrace(faultNow, 1)) return;
                 Log("Gaming default route changed or disconnected; stopping session. No fallback.");
-                RequestCaptureStop(StopInitiator.GameProtection, StopReason.GameRouteLost, gameFaultSince == 0 ? 0 : (int)Math.Min(int.MaxValue, now - gameFaultSince)); telemetry.Stop(); return;
+                RequestCaptureStop(StopInitiator.GameProtection, StopReason.GameRouteLost, gameFaultSince == 0 ? 0 : (int)Math.Min(int.MaxValue, faultNow - gameFaultSince)); telemetry.Stop(); return;
             }
             gameFaultSince = 0;
             if(!stream.Up)
