@@ -6,7 +6,7 @@ namespace StreamSys32.Desktop;
 public partial class MainWindow
 {
     private StreamingSession? mixerSession;
-    private AudioMixerExtensionState mixerState=AudioMixerExtensionState.Defaults;
+    private AudioMixerExtensionState mixerState=AudioMixerExtensionState.Uninstalled;
     private bool gainBusy,mixerReady,mixerLoading,mixerStateInvalid;
     private static string GainText(int value)=>$"{value:+0;-0;0} dB";
     private bool MixerIdle=>ExtensionIdle&&!gainBusy;
