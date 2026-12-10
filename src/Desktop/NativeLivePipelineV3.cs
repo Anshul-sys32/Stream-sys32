@@ -66,9 +66,12 @@ internal sealed partial class NativeEngineModule
             stage=1;source=openCapture(monitorMode?monitor:new IntPtr(id.Handle),w,h,config.BorderlessCapture?1:0);
             NativeDiagnosticLog.Write("native.source.mode",index,monitorMode?1:0,config.NativeAsync?1:0);
             if(source==IntPtr.Zero){error=Error();throw new IOException("Native GPU capture initialization failed.");}
+            var liveFilters=config.LiveEnhancement;
+            var applyFilter=liveFilters!=null||config.Enhancement!=null?Export<VideoFilterCall>("ss32_gpu_texture_filters"):null;
+            long filterRevision=0;
             if(config.Enhancement is {} filter)
             {
-                stage=18;var apply=Export<VideoFilterCall>("ss32_gpu_texture_filters");
+                stage=18;var apply=applyFilter!;
                 if(apply(source,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation)!=1){error=Error();throw new IOException("Native video enhancement initialization failed.");}
                 NativeDiagnosticLog.Write("native.video.filters",index,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation);
             }
@@ -173,6 +176,18 @@ internal sealed partial class NativeEngineModule
             {
                 ReportTiming();
                 late+=pacer.Wait(cadence.Current,ct);
+                if(liveFilters?.Snapshot is {} change&&change.Revision!=filterRevision)
+                {
+                    // Calls must remain on the D2D capture owner's thread. Neutral settings disable the chain.
+                    var filter=change.Filter??new VideoEnhancement(0,0,0,1,1);
+                    bool ok=false;
+                    try{ok=applyFilter!(source,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation)==1;}catch{}
+                    filterRevision=change.Revision;
+                    if(ok){needFresh=true;lastFresh=0;forceIdr=true;}
+                    liveFilters.Acknowledge(index,change.Revision,ok);
+                    NativeDiagnosticLog.Write("native.video.filters",index,filter.Scale,filter.Sharpen,filter.Brightness,filter.Contrast,filter.Saturation,ok?1:0);
+                    if(!ok)status($"Native encoder group {index+1}: video filter change rejected; restoring prior settings.");
+                }
                 var request=scenes?.Snapshot??new NativeSceneControl.State(0,0);
                 raster?.Check();raster?.Select(request.Mode>=4?request.Mode-4:-1);
                 bool approved=Approved();
