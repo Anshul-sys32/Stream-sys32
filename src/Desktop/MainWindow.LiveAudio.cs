@@ -39,7 +39,7 @@ public partial class MainWindow
         InstallAudioMixerButton.Content=mixerState.Installed?"Installed":"Install extension";
         UninstallAudioMixerButton.IsEnabled=mixerState.Installed&&MixerIdle;
         AudioMixerShowLive.IsEnabled=mixerState.Installed&&!gainBusy&&(MixerIdle||MixerLiveEditor);
-        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||trackerState.Installed?Visibility.Collapsed:Visibility.Visible;
+        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||trackerState.Installed||BrowserSourceInstalled?Visibility.Collapsed:Visibility.Visible;
         RenderLiveAudioMixer(session);
     }
     private void OpenAudioMixerExtension(object sender,RoutedEventArgs e)
