@@ -85,8 +85,7 @@ public partial class MainWindow
     private void NavigateExtensionPage(System.Windows.Controls.TabItem page)
     {
         if(monitoring)NavigateLiveDetail(page);
-        else NavigateCard(Config.Items.IndexOf(page));
-        RefreshEnhancement();
+        else{NavigateCard(Config.Items.IndexOf(page));RefreshEnhancement();}
     }
     private void OpenExtensionStore(object sender,RoutedEventArgs e){if(ExtensionIdle||monitoring)NavigateExtensionPage(ExtensionStorePage);}
     private void OpenStoreCatalog(object sender,RoutedEventArgs e){if(ExtensionIdle)NavigateExtensionPage(ExtensionCatalogPage);}
