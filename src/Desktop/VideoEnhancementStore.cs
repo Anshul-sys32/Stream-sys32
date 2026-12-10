@@ -179,9 +179,9 @@ public partial class MainWindow
     private void ImportVideoEnhancement(object sender,RoutedEventArgs e)
     {
         if(!ExtensionIdle)return;
-        var picker=new OpenFileDialog{Title="Import Video Enhancement package",Filter="SYS32 extension JSON (*.json)|*.json"};
+        var picker=new OpenFileDialog{Title="Import SYS32 extension package",Filter="SYS32 extension JSON (*.json)|*.json"};
         if(picker.ShowDialog(this)!=true)return;
-        try{VideoEnhancementStore.Import(picker.FileName);NavigateExtensionPage(InstalledExtensionsPage);}
+        try{InstallRepositoryPackage(RepositoryExtensionPackages.Read(picker.FileName));NavigateExtensionPage(InstalledExtensionsPage);}
         catch{ExtensionHomeStatus.Text="Import rejected: invalid or unsupported extension package.";}
     }
     private async void DownloadVideoEnhancement(object sender,RoutedEventArgs e)
