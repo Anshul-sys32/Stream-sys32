@@ -51,17 +51,10 @@ public partial class MainWindow
         if(mixerState.Installed&&mixerState.ShowInLiveControls&&monitoring&&ReferenceEquals(WorkflowMonitor.SelectedItem,MoreControlsPage))
             NavigateExtensionPage(AudioMixerExtensionPage);
     }
-    private void InstallAudioMixer(object sender,RoutedEventArgs e)
+    private async void InstallAudioMixer(object sender,RoutedEventArgs e)
     {
         if(!MixerIdle||mixerState.Installed)return;
-        try
-        {
-            var next=AudioMixerExtensionState.Defaults;
-            AudioMixerExtensionStore.Save(next);mixerState=next;mixerStateInvalid=false;
-            LoadMixerControls();RefreshEnhancement();AudioMixerExtensionStatus.Text="Installed. Gains are saved automatically.";
-            NavigateExtensionPage(InstalledExtensionsPage);
-        }
-        catch{MessageBox.Show(this,"Could not install Audio Mixer. Check AppData permissions.","Audio Mixer");}
+        await InstallFromRepository(RepositoryExtensionPackages.AudioId);
     }
     private void UninstallAudioMixer(object sender,RoutedEventArgs e)
     {
