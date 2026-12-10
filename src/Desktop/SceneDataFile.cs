@@ -8,7 +8,7 @@ internal sealed class SceneDataFile : IDisposable
 {
     private readonly CancellationTokenSource stop=new();
     private readonly Task task;
-    internal SceneDataFile(string path,SceneLiveValues values)
+    internal SceneDataFile(string path,SceneLiveValues values,bool valorantTracker=false)
     {
         if(!Path.IsPathFullyQualified(path)||path.StartsWith(@"\\",StringComparison.Ordinal)||Path.GetPathRoot(path) is not {Length:3}||Path.GetExtension(path).ToLowerInvariant()!=".json")throw new ArgumentException("Select a local JSON data file.");
         task=Task.Run(async ()=>{
@@ -18,7 +18,7 @@ internal sealed class SceneDataFile : IDisposable
                 try{
                     using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
                     if(file.Length is <2 or >16384)throw new IOException();
-                    var bytes=new byte[(int)file.Length];await file.ReadExactlyAsync(bytes,stop.Token);values.ApplyJson(bytes);
+                    var bytes=new byte[(int)file.Length];await file.ReadExactlyAsync(bytes,stop.Token);values.ApplyJson(bytes,valorantTracker);
                     if(good!=true){NativeDiagnosticLog.Write("native.scene.data",1);good=true;}
                 }catch(OperationCanceledException) when(stop.IsCancellationRequested){break;}
                 catch{if(good!=false){good=false;NativeDiagnosticLog.Write("native.scene.data",0);}}

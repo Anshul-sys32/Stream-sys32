@@ -68,6 +68,8 @@ public partial class MainWindow : Window
         WorkflowMonitor.SelectionChanged += (_,e) => {if(ReferenceEquals(e.OriginalSource,WorkflowMonitor)){if(!ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage))RestoreLiveSettingsDetail();RefreshWorkflow();}};
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
         InitPreferences();
+        InitAudioMixerExtension();
+        InitValorantTracker();
         RefreshEnhancement();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
@@ -691,7 +693,7 @@ public partial class MainWindow : Window
         RemoteCameraEffects? pendingPhoneEffects=null;
         PreparedLayouts? preparedLayouts=null;
         string? pendingBreakImage=null,pendingEndingImage=null;
-        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null;
+        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null,trackerDataFile=null;
         bitrateRestarting=false;pendingBitrate=null;
         try
         {
@@ -973,6 +975,12 @@ public partial class MainWindow : Window
                 var bindingKeys=activeLayouts.SelectMany(l=>l.Layers).Where(l=>l.Visible).SelectMany(l=>l.Text!=null?SceneLiveValues.Keys(l.Text.Template):l.ImageBinding!=null?new[]{l.ImageBinding.Key}:Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
                 if(bindingKeys.Length>0)liveValues=new SceneLiveValues(bindingKeys);
             }
+            // The tracker owns only its supported keys; external data and manual overrides remain independent.
+            if(trackerState.Installed&&liveValues!=null&&liveValues.AllowedKeys.Any(k=>ValorantTrackerStats.Keys.Contains(k,StringComparer.Ordinal)))
+            {
+                if(trackerState.ProviderPath!=null)trackerDataFile=new SceneDataFile(trackerState.ProviderPath,liveValues,true);
+                else liveValues.ApplyJson(trackerState.Current.Snapshot(),true);
+            }
             if(EnableLiveData.IsChecked==true)
             {
                 if(liveValues==null||liveDataPath==null)throw new ArgumentException("External live data requires native streaming with visible text or image bindings and an explicitly selected JSON file.");
@@ -985,7 +993,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues);
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_nvenc":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues);
             bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
@@ -1057,7 +1065,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();trackerDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private void OpenDeveloperProfile(object sender, RoutedEventArgs e)
     {

@@ -106,12 +106,14 @@ public partial class MainWindow
         ExtensionStoreCatalogCard.IsEnabled=ExtensionIdle;
         ExtensionManualImportCard.IsEnabled=ExtensionIdle;
         InstalledVideoEnhancementCard.Visibility=enhancementInstalled?Visibility.Visible:Visibility.Collapsed;
-        InstalledExtensionsEmpty.Visibility=enhancementInstalled?Visibility.Collapsed:Visibility.Visible;
+        InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||trackerState.Installed?Visibility.Collapsed:Visibility.Visible;
         EnhancementControls.IsEnabled=enhancementValid&&CanEditEnhancement&&!enhancementApplying;
         EnhancementShowLive.IsEnabled=enhancementValid&&!enhancementApplying&&(ExtensionIdle||EnhancementLiveEditor);
         RemoveEnhancementButton.IsEnabled=enhancementInstalled&&ExtensionIdle;
         ApplyEnhancementButton.IsEnabled=!enhancementApplying;
         LiveVideoEnhancementCard.Visibility=enhancementValid&&enhancementShowLive?Visibility.Visible:Visibility.Collapsed;
+        RefreshAudioMixerExtension();
+        RefreshTrackerAvailability();
     }
     private void RefreshEnhancement()
     {
@@ -121,7 +123,8 @@ public partial class MainWindow
             enhancementInstalled=VideoEnhancementStore.HasPackage;
             var p=VideoEnhancementStore.Installed();
             enhancementValid=p.HasValue;enhancementShowLive=p?.ShowInLiveControls??false;
-            ExtensionHomeStatus.Text=EnhancementStatus.Text=p.HasValue?"Installed · Video Enhancement 1.0.0":"No optional extension installed.";
+            EnhancementStatus.Text=p.HasValue?"Installed · Video Enhancement 1.0.0":"Video Enhancement is not installed.";
+            ExtensionHomeStatus.Text=$"{(enhancementInstalled?1:0)+(mixerState.Installed?1:0)+(trackerState.Installed?1:0)} optional extension(s) installed.";
             if(p.HasValue&&!enhancementApplying){LoadEnhancement(p.Value.Filter);EnhancementEnabled.IsChecked=p.Value.Enabled;}
             if(!enhancementApplying)EnhancementShowLive.IsChecked=enhancementShowLive;
             if(EnhancementLiveEditor&&session!=null&&!CanEditEnhancement)EnhancementStatus.Text="Live adjustment needs an active end-to-end native v0.2.2 session. Stop to change filter settings.";
@@ -172,13 +175,13 @@ public partial class MainWindow
         catch{EnhancementStatus.Text="Could not apply or save extension settings.";}
         finally{enhancementApplying=false;RefreshExtensionAvailability();}
     }
-    private void RemoveEnhancement(object sender,RoutedEventArgs e){if(!ExtensionIdle)return;try{VideoEnhancementStore.Remove();RefreshEnhancement();if(monitoring)BackLiveDetail();else WorkflowBackClick(sender,e);}catch{EnhancementStatus.Text="Could not remove extension.";}}
+    private void RemoveEnhancement(object sender,RoutedEventArgs e){if(!ExtensionIdle)return;if(MessageBox.Show(this,"Remove Video Enhancement and its saved filter settings?","Uninstall extension",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;try{VideoEnhancementStore.Remove();RefreshEnhancement();if(monitoring)BackLiveDetail();else WorkflowBackClick(sender,e);}catch{EnhancementStatus.Text="Could not remove extension.";}}
     private void ImportVideoEnhancement(object sender,RoutedEventArgs e)
     {
         if(!ExtensionIdle)return;
-        var picker=new OpenFileDialog{Title="Import Video Enhancement package",Filter="SYS32 extension JSON (*.json)|*.json"};
+        var picker=new OpenFileDialog{Title="Import SYS32 extension package",Filter="SYS32 extension JSON (*.json)|*.json"};
         if(picker.ShowDialog(this)!=true)return;
-        try{VideoEnhancementStore.Import(picker.FileName);NavigateExtensionPage(InstalledExtensionsPage);}
+        try{InstallRepositoryPackage(RepositoryExtensionPackages.Read(picker.FileName));NavigateExtensionPage(InstalledExtensionsPage);}
         catch{ExtensionHomeStatus.Text="Import rejected: invalid or unsupported extension package.";}
     }
     private async void DownloadVideoEnhancement(object sender,RoutedEventArgs e)
