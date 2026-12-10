@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         StopButton.IsEnabledChanged += (_,_) => RefreshWorkflow();
         InitPreferences();
         InitAudioMixerExtension();
+        InitValorantTracker();
         RefreshEnhancement();
         Config.SelectedItem=StudioHomePage;
         RefreshWorkflow();
@@ -692,7 +693,7 @@ public partial class MainWindow : Window
         RemoteCameraEffects? pendingPhoneEffects=null;
         PreparedLayouts? preparedLayouts=null;
         string? pendingBreakImage=null,pendingEndingImage=null;
-        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null;
+        PreparedCustomScenes? preparedCustom=null;SceneTransitionCue? transitionCue=null;SceneDataFile? liveDataFile=null,trackerDataFile=null;
         bitrateRestarting=false;pendingBitrate=null;
         try
         {
@@ -974,6 +975,12 @@ public partial class MainWindow : Window
                 var bindingKeys=activeLayouts.SelectMany(l=>l.Layers).Where(l=>l.Visible).SelectMany(l=>l.Text!=null?SceneLiveValues.Keys(l.Text.Template):l.ImageBinding!=null?new[]{l.ImageBinding.Key}:Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
                 if(bindingKeys.Length>0)liveValues=new SceneLiveValues(bindingKeys);
             }
+            // The tracker owns only its supported keys; external data and manual overrides remain independent.
+            if(trackerState.Installed&&liveValues!=null&&liveValues.AllowedKeys.Any(k=>ValorantTrackerStats.Keys.Contains(k,StringComparer.Ordinal)))
+            {
+                if(trackerState.ProviderPath!=null)trackerDataFile=new SceneDataFile(trackerState.ProviderPath,liveValues,true);
+                else liveValues.ApplyJson(trackerState.Current.Snapshot(),true);
+            }
             if(EnableLiveData.IsChecked==true)
             {
                 if(liveValues==null||liveDataPath==null)throw new ArgumentException("External live data requires native streaming with visible text or image bindings and an explicitly selected JSON file.");
@@ -1058,7 +1065,7 @@ public partial class MainWindow : Window
         }
         catch (ArgumentException ex) { MessageBox.Show(this,ex.Message,"Check configuration",MessageBoxButton.OK,MessageBoxImage.Warning); }
         catch { Log("Could not start session. Check settings and FFmpeg installation."); }
-        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
+        finally { await FinishManagedYouTube(captureStopRequested); StopIngestHealth(); StopPhoneControls(); pendingPhoneEffects?.Dispose(); preparedLayouts?.Dispose();liveDataFile?.Dispose();trackerDataFile?.Dispose();preparedCustom?.Dispose();transitionCue?.Dispose(); if(pendingBreakImage!=null)try{File.Delete(pendingBreakImage);}catch{} if(pendingEndingImage!=null)try{File.Delete(pendingEndingImage);}catch{} pendingBitrate=null;bitrateRestarting=false;captureProbeBusy=false; ReleaseSessionHotkey(); telemetry.Stop(); monitoredGame=null; monitoredStream=null; NetworkHealth.Text="Network telemetry: idle"; session=null; monitorEnded=Environment.TickCount64; breakActive=false; cameraActive=false;endingActive=false;customActive=-1; RefreshLivePreview(); RenderSceneControls(); Config.IsEnabled=true; StartButton.IsEnabled=youtubeOperation==null; StopButton.IsEnabled=false; SessionStatus.Text="Idle"; }
     }
     private void OpenDeveloperProfile(object sender, RoutedEventArgs e)
     {
