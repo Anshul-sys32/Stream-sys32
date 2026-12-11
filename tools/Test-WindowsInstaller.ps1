@@ -8,7 +8,7 @@ $install = Join-Path $env:LOCALAPPDATA 'Programs\Stream-sys32'
 $payload = Join-Path $install 'payload'
 $data = Join-Path $env:LOCALAPPDATA 'Stream-sys32'
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Stream-sys32.Windows_is1'
-if ((Test-Path $install) -or (Test-Path $data) -or (Test-Path $reg)) { throw 'Expected a fresh disposable test user.' }
+if ((Test-Path $install) -or (Test-Path $reg)) { throw 'Expected a fresh disposable test user.' }
 $work = Join-Path $env:RUNNER_TEMP ('ss32-installer-smoke-' + [guid]::NewGuid().ToString('N'))
 function Run-Checked([string]$exe,[string[]]$argsList,[int]$timeoutMs=300000) {
     $proc = Start-Process -FilePath $exe -ArgumentList $argsList -PassThru
@@ -18,7 +18,7 @@ function Run-Checked([string]$exe,[string[]]$argsList,[int]$timeoutMs=300000) {
     } finally { $proc.Dispose() }
 }
 try {
-    New-Item -ItemType Directory -Path $data | Out-Null
+    New-Item -ItemType Directory -Path $data -Force | Out-Null
     $sentinel = Join-Path $data 'installer-smoke-preserve.txt'
     Set-Content -LiteralPath $sentinel -Value 'user data' -Encoding utf8NoBOM
     $log = Join-Path $work 'install.log'
@@ -45,10 +45,16 @@ try {
     if (!(Test-Path -LiteralPath $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne (Join-Path $payload 'Desktop.exe')) { throw 'Start menu shortcut missing or invalid.' }
     # Simulate a new file introduced by an in-app update after the setup was run.
     Set-Content -LiteralPath (Join-Path $payload 'future-update-owned.dll') -Value 'test'
+    Add-Content -LiteralPath (Join-Path $payload 'installer-owned-files.txt') -Value 'future-update-owned.dll' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $payload 'user-recording.txt') -Value 'unowned data'
     $uninstaller = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
     if ($uninstaller.Count -ne 1) { throw 'Expected exactly one uninstaller.' }
     Run-Checked $uninstaller[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
-    if (Test-Path -LiteralPath $payload) { throw 'Updater-managed payload was not removed.' }
+    if (Test-Path -LiteralPath (Join-Path $payload 'future-update-owned.dll')) { throw 'Updated application-owned file was not removed.' }
+    $remaining = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
+    if ($remaining.Count -ne 1 -or $remaining[0].Name -ne 'user-recording.txt' -or (Get-Content -LiteralPath $remaining[0].FullName -Raw).Trim() -ne 'unowned data') { throw 'Uninstall removed an unowned file or left application binaries.' }
+    Remove-Item -LiteralPath $remaining[0].FullName
+    if ((Get-ChildItem -LiteralPath $payload -Force | Measure-Object).Count -eq 0) { Remove-Item -LiteralPath $payload }
     if (Test-Path -LiteralPath $reg) { throw 'Uninstall registration remains.' }
     if (Test-Path -LiteralPath $shortcut) { throw 'Start menu shortcut remains.' }
     if (!(Test-Path -LiteralPath $sentinel) -or (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'user data') { throw 'Uninstall altered AppData.' }
