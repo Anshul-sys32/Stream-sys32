@@ -56,6 +56,18 @@ public partial class MainWindow
         if(sender is not Button button)return;
         var package=CompatibilityPackages.FirstOrDefault(p=>p.Version==button.Tag?.ToString());
         if(package==null)return;
+        await InstallCompatibilityPackageAsync(package);
+    }
+    internal async Task PrepareInstallerMediaAsync()
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null||EnableNativeFull.IsChecked==true||EngineCandidates().Length!=0)return;
+        var configured=Ffmpeg.Text.Trim();
+        if(configured.Length!=0&&!configured.Equals("ffmpeg",StringComparison.OrdinalIgnoreCase)&&!configured.Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))return; // Keep an explicitly selected engine path.
+        await InstallCompatibilityPackageAsync(CompatibilityPackages[0]);
+    }
+    private async Task InstallCompatibilityPackageAsync(CompatibilityPackage package)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null||!Config.IsEnabled)return;
         if(MessageBox.Show(this,$"Download FFmpeg {package.Version} from Gyan's pinned GitHub release (large download, SHA-256 checked)? It is an older compatibility build and may lack recent security fixes. Prefer a current compatible engine; no drivers or system PATH will be changed. Only use trusted media.","Install compatibility engine",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
         string stage=Path.Combine(CompatibilityRoot,"download-"+Guid.NewGuid().ToString("N"));
