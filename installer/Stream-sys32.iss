@@ -25,8 +25,8 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.17763
 OutputDir={#OutputFolder}
 OutputBaseFilename=Stream-sys32-Setup-x64
@@ -83,7 +83,11 @@ begin
       Result := 'Unable to verify the installed version. Uninstall the damaged application first; your settings are kept.';
       Exit;
     end;
-    NewVersion := StrToVersion('{#InstalledVersion}');
+    if not StrToVersion('{#InstalledVersion}', NewVersion) then
+    begin
+      Result := 'Unable to verify installer version.';
+      Exit;
+    end;
     if ComparePackedVersion(OldVersion, NewVersion) > 0 then
       Result := 'A newer version is already installed. Use Settings > About & updates instead.';
   end
