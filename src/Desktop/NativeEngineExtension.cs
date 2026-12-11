@@ -10,7 +10,7 @@ namespace StreamSys32.Desktop;
 internal sealed record NativeEngineInstall(string Version,string Hash,string Dll);
 internal static class NativeEngineExtension
 {
-    private const string DllName="SYS32.NativeEngine.dll", ManifestName="manifest.json";
+    private const string DllName="SYS32.NativeEngine.dll", ManifestName="manifest.json", NoticeName="THIRD_PARTY_NOTICES.md", AmfLicenseName="AMF-LICENSE.txt";
     private const int MaxDll=24*1024*1024;
     private static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","extensions","native-engine");
     private static string Active=>Path.Combine(Root,"active");
@@ -51,22 +51,35 @@ internal static class NativeEngineExtension
             (pe.PEHeaders.CoffHeader.Characteristics&Characteristics.Dll)==0||pe.PEHeaders.PEHeader?.Magic!=PEMagic.PE32Plus)
             throw new InvalidDataException("Expected a native Windows x64 DLL.");
     }
+    // Strict root-only allowlist: AMD adds a license, not an executable dependency.
+    internal static void ValidateArchiveEntries(ZipArchive archive)
+    {
+        var entries=archive.Entries.ToArray();
+        if(entries.Length is <2 or >4||entries.Select(e=>e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length||
+            entries.Any(e=>e.FullName is not (DllName or ManifestName or NoticeName or AmfLicenseName)))
+            throw new InvalidDataException("Unexpected extension ZIP entries. Import the inner SYS32-Native-Engine versioned ZIP, not a GitHub Actions artifact wrapper or source ZIP.");
+        if(archive.GetEntry(ManifestName)==null||archive.GetEntry(DllName)==null)
+            throw new InvalidDataException("Native engine manifest or DLL missing.");
+        foreach(var entry in entries)
+        {
+            int limit=entry.FullName==DllName?MaxDll:entry.FullName==ManifestName?8192:65536;
+            if(entry.Length<=0||entry.Length>limit)
+                throw new InvalidDataException("Extension entry exceeds size limit.");
+        }
+    }
     internal static NativeEngineInstall Install(string zip)
     {
         if(!Environment.Is64BitProcess)throw new PlatformNotSupportedException("Native engine requires Windows x64.");
         using var input=new FileStream(zip,FileMode.Open,FileAccess.Read,FileShare.Read);
         if(input.Length<=0||input.Length>32*1024*1024)throw new InvalidDataException("Extension ZIP is too large.");
         using var archive=new ZipArchive(input,ZipArchiveMode.Read);
-        // Extract only known root files, never arbitrary ZIP paths.
-        var entries=archive.Entries.ToArray();
-        if(entries.Length is <2 or >3||entries.Select(e=>e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length||
-            entries.Any(e=>e.FullName is not (DllName or ManifestName or "THIRD_PARTY_NOTICES.md")))
-            throw new InvalidDataException("Unexpected extension ZIP entries.");
+        ValidateArchiveEntries(archive);
         var manifest=Read(archive.GetEntry(ManifestName)??throw new InvalidDataException("Manifest missing."),8192);
         var info=Manifest(manifest);
         var bytes=Read(archive.GetEntry(DllName)??throw new InvalidDataException("DLL missing."),MaxDll);
         CheckDll(bytes,info.Hash);
-        var notice=archive.GetEntry("THIRD_PARTY_NOTICES.md") is {} n?Read(n,65536):null;
+        var notice=archive.GetEntry(NoticeName) is {} n?Read(n,65536):null;
+        var amfLicense=archive.GetEntry(AmfLicenseName) is {} a?Read(a,65536):null;
         Directory.CreateDirectory(Root);
         var folder=Path.Combine(Root,info.Hash);
         var temp=Path.Combine(Root,"staging-"+Guid.NewGuid().ToString("N"));
@@ -76,7 +89,8 @@ internal static class NativeEngineExtension
         {
             File.WriteAllBytes(Path.Combine(temp,DllName),bytes);
             File.WriteAllBytes(Path.Combine(temp,ManifestName),manifest);
-            if(notice!=null)File.WriteAllBytes(Path.Combine(temp,"THIRD_PARTY_NOTICES.md"),notice);
+            if(notice!=null)File.WriteAllBytes(Path.Combine(temp,NoticeName),notice);
+            if(amfLicense!=null)File.WriteAllBytes(Path.Combine(temp,AmfLicenseName),amfLicense);
             if(!Directory.Exists(folder))Directory.Move(temp,folder);
             else CheckDll(ReadDll(Path.Combine(folder,DllName)),info.Hash);
             File.WriteAllText(pointer,info.Hash);
