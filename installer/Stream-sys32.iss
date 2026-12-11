@@ -54,7 +54,7 @@ Name: "{userprograms}\Stream-sys32"; Filename: "{app}\payload\Desktop.exe"; Work
 Name: "{userdesktop}\Stream-sys32"; Filename: "{app}\payload\Desktop.exe"; WorkingDir: "{app}\payload"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\payload\Desktop.exe"; WorkingDir: "{app}\payload"; Description: "Launch Stream-sys32"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\payload\Desktop.exe"; Parameters: "--installer-first-run"; WorkingDir: "{app}\payload"; Description: "Launch Stream-sys32"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; The payload is reserved exclusively for application binaries. In-app updates
