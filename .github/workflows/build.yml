@@ -60,16 +60,28 @@ jobs:
             }
             $json = @{ twitchClientId = $twitch; kickClientId = $kick; kickBackendUrl = $backend } | ConvertTo-Json -Compress
             [System.IO.File]::WriteAllText($config, $json, [System.Text.UTF8Encoding]::new($false))
-            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows "-p:PlatformOAuthConfigPath=$config"
+            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/windows "-p:PlatformOAuthConfigPath=$config"
             if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
             if (-not (Test-Path 'artifacts/windows/StreamSys32.WindowCapture.dll')) { throw 'Native GPU capture DLL missing.' }
           } finally {
             Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue
           }
+      - name: Prepare Windows installer compiler
+        shell: pwsh
+        run: ./tools/Install-CiInnoSetup.ps1
+      - name: Build installer and matching updater ZIP
+        shell: pwsh
+        run: ./tools/Build-WindowsInstaller.ps1
+      - name: Smoke test installer and retained user data
+        shell: pwsh
+        run: ./tools/Test-WindowsInstaller.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: Stream-sys32-Windows
-          path: artifacts/windows/
+          path: |
+            Stream-sys32-Windows-x64.zip
+            Stream-sys32-Setup-x64.exe
+          if-no-files-found: error
   android:
     runs-on: ubuntu-latest
     steps:
