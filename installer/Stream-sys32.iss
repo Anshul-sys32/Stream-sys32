@@ -115,12 +115,15 @@ function ReadOwnedFiles(const Payload: String; var Files: TArrayOfString): Boole
 var
   I: Integer;
   Manifest: String;
+  Size: Int64;
 begin
   Result := False;
   SetArrayLength(Files, 0);
   Manifest := Payload + '\installer-owned-files.txt';
   if not FileExists(Manifest) then Exit;
   if not NoReparsePoints(Manifest) then Exit;
+  if not FileSize64(Manifest, Size) then Exit;
+  if (Size <= 0) or (Size > 1048576) then Exit;
   if not LoadStringsFromFile(Manifest, Files) then Exit;
   if (GetArrayLength(Files) < 5) or (GetArrayLength(Files) > 4096) then Exit;
   for I := 0 to GetArrayLength(Files) - 1 do
