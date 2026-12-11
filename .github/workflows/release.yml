@@ -117,7 +117,7 @@ jobs:
             $publicJson = @{ twitchClientId = $twitch; kickClientId = $kick; kickBackendUrl = $backend } | ConvertTo-Json -Compress
             [System.IO.File]::WriteAllText($publicConfig, $publicJson, [System.Text.UTF8Encoding]::new($false))
             Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
-            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained false -o artifacts/windows "-p:GoogleOAuthConfigPath=$config" "-p:PlatformOAuthConfigPath=$publicConfig"
+            dotnet publish src/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/windows "-p:GoogleOAuthConfigPath=$config" "-p:PlatformOAuthConfigPath=$publicConfig"
             if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
             if (-not (Test-Path 'artifacts/windows/StreamSys32.WindowCapture.dll')) { throw 'Native GPU capture DLL missing.' }
             $dll = (Resolve-Path 'artifacts/windows/Desktop.dll').Path
@@ -151,16 +151,21 @@ jobs:
             Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
             $raw = $null; $minimal = $null; $secret = $null; $parsed = $null; $actual = $null
           }
-      - shell: pwsh
-        run: |
-          $root = (Resolve-Path 'artifacts/windows').Path
-          $files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/') } | Sort-Object)
-          ConvertTo-Json -InputObject $files -Compress | Set-Content -LiteralPath (Join-Path $root 'update-files.json') -Encoding utf8NoBOM
-          [IO.Compression.ZipFile]::CreateFromDirectory($root, (Join-Path (Get-Location) 'Stream-sys32-Windows-x64.zip'), [IO.Compression.CompressionLevel]::Optimal, $false)
+      - name: Prepare Windows installer compiler
+        shell: pwsh
+        run: ./tools/Install-CiInnoSetup.ps1
+      - name: Package installer and in-app update ZIP
+        shell: pwsh
+        run: ./tools/Build-WindowsInstaller.ps1
+      - name: Smoke test installer and retained user data
+        shell: pwsh
+        run: ./tools/Test-WindowsInstaller.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: Stream-sys32-Windows-x64.zip
+          path: |
+            Stream-sys32-Windows-x64.zip
+            Stream-sys32-Setup-x64.exe
           if-no-files-found: error
 
   android:
@@ -272,8 +277,9 @@ jobs:
         run: |
           set -euo pipefail
           test -s Stream-sys32-Windows-x64.zip
+          test -s Stream-sys32-Setup-x64.exe
           test -s Stream-sys32-Android.apk
-          sha256sum Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk > SHA256SUMS.txt
+          sha256sum Stream-sys32-Windows-x64.zip Stream-sys32-Setup-x64.exe Stream-sys32-Android.apk > SHA256SUMS.txt
           tag="v$RELEASE_VERSION"
           # Do not publish a version older than or equal to the current stable release.
           latest="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
@@ -294,7 +300,7 @@ jobs:
           fi
           # Refuse to overwrite an existing release or its assets.
           gh release create "$tag" --verify-tag --draft --title "Stream-sys32 $tag" --generate-notes \
-            Stream-sys32-Windows-x64.zip Stream-sys32-Android.apk SHA256SUMS.txt
+            Stream-sys32-Windows-x64.zip Stream-sys32-Setup-x64.exe Stream-sys32-Android.apk SHA256SUMS.txt
           gh release edit "$tag" --draft=false --latest
 
       - name: Clean up completed development branches for v0.4.0
