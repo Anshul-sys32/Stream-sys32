@@ -35,3 +35,6 @@ Still outstanding: full GPU scene/camera compositor, native PC encoded preview, 
 ## v0.2.3 AMD hardware-test package
 
 Stream-sys32 v0.4.59 accepts the trusted private v0.2.3 ABI 1 ZIP and validates numeric version 203 without relaxing existing package, checksum or PE checks. Import does not execute the DLL. For this hardware-test candidate, Test native codecs queries the AMD AMF runtime; it does not run a hardware encoder. The private engine's `tools/Run-AmfProbe.ps1` performs the isolated synthetic H.264 encode in PowerShell 7. Follow the private `docs/MULTI_VENDOR_VALIDATION.md` checklist. Native live toggles remain disabled for 0.2.3 until vendor-dispatch integration and physical AMD/NVIDIA tests; normal streaming and previously supported packages remain unchanged.
+
+## Experimental multi-vendor v0.2.4
+Requires Stream-sys32 v0.4.61 or later. Explicitly enable only after local synthetic A/V and approved-window tests succeed. Shared GPU composition, camera, preview, privacy, audio, recording, native publishing and bitrate controls use the same pipeline with actual texture-adapter encoder dispatch. NVIDIA is preferred on mixed NVIDIA/AMD systems; AMD uses bounded polling rather than NVIDIA completion events. v0.2.3 remains diagnostics only. Physical AMD live, sustained throughput and privacy tests are pending; no HEVC/AV1 parity claim.

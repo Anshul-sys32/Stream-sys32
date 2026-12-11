@@ -18,17 +18,18 @@ public partial class MainWindow
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
             // 0.2.3 is an isolated hardware-test candidate, not a validated live backend.
             bool hardwareTestOnly=engine?.Version=="0.2.3";
+            if(engine?.Version=="0.2.4")NativeExtensionStatus.Text+="\nExperimental AMD/NVIDIA live candidate. Run local codec, synthetic A/V and approved-window tests before enabling live streaming.";
             if(hardwareTestOnly)NativeExtensionStatus.Text+="\nAMD/NVIDIA hardware-test candidate. Live integration is pending; use normal streaming or an older supported NVIDIA package.";
             EnableNativeExtension.IsEnabled=engine!=null&&!hardwareTestOnly;
             if(!EnableNativeExtension.IsEnabled)EnableNativeExtension.IsChecked=false;
-            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.3";
-            NativeAvTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-            NativeWindowTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-            EnableNativeFull.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-            EnableNativeAsync.IsEnabled=engine?.Version is ("0.2.0" or "0.2.1" or "0.2.2");if(!EnableNativeAsync.IsEnabled)EnableNativeAsync.IsChecked=false;
+            EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
+            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.3";
+            NativeAvTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
+            NativeWindowTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
+            EnableNativeFull.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
+            EnableNativeAsync.IsEnabled=engine?.Version is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4");if(!EnableNativeAsync.IsEnabled)EnableNativeAsync.IsChecked=false;
             if(!EnableNativeFull.IsEnabled)EnableNativeFull.IsChecked=false;
-            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
+            EnableNativeWasapi.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
             if(!EnableNativeWasapi.IsEnabled)EnableNativeWasapi.IsChecked=false;
             if(!EnableNativeGpuAudio.IsEnabled)EnableNativeGpuAudio.IsChecked=false;
             UninstallNativeExtension.IsEnabled=engine!=null;
@@ -51,7 +52,7 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.3"))throw new InvalidOperationException("Import native engine v0.1.2–0.2.3 first.");
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.3"))throw new InvalidOperationException("Import a supported native engine v0.1.2–0.2.4 first.");
                 using var module=new NativeEngineModule(engine);return engine.Version=="0.2.3"?module.TestAmfRuntime():module.TestNativeCodecs();
             });
         }
@@ -68,7 +69,7 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2"))throw new InvalidOperationException();
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4"))throw new InvalidOperationException();
                 using var module=new NativeEngineModule(engine);return module.RecordSyntheticAv(picker.FileName);
             });
         }
@@ -80,13 +81,13 @@ public partial class MainWindow
         if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
         var choices=SelectedAppWindows();
         if(choices.Count==0){NativeCodecResult.Text="Approve a running application in Display & apps first.";return;}
-        if(MessageBox.Show(this,"This local test captures only an approved foreground window and encodes it on the NVIDIA GPU. No media is saved or sent. Switch to the approved app within 12 seconds and keep it in focus for the test. Continue?","Native zero-copy test",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(this,"This local test captures only an approved foreground window and encodes it on the selected NVIDIA or AMD GPU. No media is saved or sent. Switch to the approved app within 12 seconds and keep it in focus for the test. Continue?","Native zero-copy test",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;NativeCodecResult.Text="Switch to an approved application now…";
         try
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2"))throw new InvalidOperationException();
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4"))throw new InvalidOperationException();
                 using var module=new NativeEngineModule(engine);return module.TestApprovedWindowGpu(choices);
             });
         }

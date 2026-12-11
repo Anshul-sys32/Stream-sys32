@@ -55,7 +55,7 @@ internal sealed class StreamingSession
     private bool nativeManualRate;
     public bool CanChangeEnhancement=>config.LiveEnhancement!=null&&!IsStopping&&!Completion.IsCompleted;
     internal Task<bool>? ApplyEnhancement(VideoEnhancement? filter)=>CanChangeEnhancement?config.LiveEnhancement!.TryRequest(filter):null;
-    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
+    public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
     public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;
     private int ActiveRate(Target t)=>nativeRates.TryGetValue((t.Vertical,t.EffectiveKbps(config.Bitrate)),out var rate)?rate.Applied:t.EffectiveKbps(config.Bitrate);
     public bool CanChangeNativeBitrate=>nativeRates.Count>0&&!IsStopping&&!Completion.IsCompleted&&CaptureFresh;
@@ -78,7 +78,7 @@ internal sealed class StreamingSession
     public int GroupCountAfterRate(int index,int kbps)
         =>BitrateGroups.Plan(targets.Select((t,i)=>new BitrateFeed(t.Vertical,index<0||i==index?kbps:t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public string CaptureFormat=>$"{config.OutputHeight}p · {config.Fps} fps · {config.Encoder}";
-    public string VideoPipelineLabel=>config.NativeFull?"SYS32 Native Engine · GPU texture / NVENC / AAC":config.NativeEngine!=null?"SYS32 Native Engine · GPU I420 + "+(config.PhoneRawEncoding?"Android H.264/AAC":config.Encoder):config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
+    public string VideoPipelineLabel=>config.NativeFull?"SYS32 Native Engine · GPU texture / hardware H.264 / AAC":config.NativeEngine!=null?"SYS32 Native Engine · GPU I420 + "+(config.PhoneRawEncoding?"Android H.264/AAC":config.Encoder):config.PhoneRawEncoding?"Raw I420 to Android hardware H.264":(config.GpuAppCapture?"Windows Graphics Capture + GPU resize / ":"")+GpuVideoPipeline.Label(config.VideoPipeline)+(config.ExperimentalGpu?" · experimental":"");
     private double captureCpu=-1;
     public double? CaptureCpuPercent=>Volatile.Read(ref captureCpu) is var value&&value>=0?value:null;
     private long lastVideoAt;
@@ -317,10 +317,10 @@ internal sealed class StreamingSession
         diagnostics=diagnostic;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
-        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
+        if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.4"?204:config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
         quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
-        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
-        if(config.NativeFull&&config.NativeEngine?.Version=="0.2.2")this.config=config=config with {LiveEnhancement=new(nativeRates.Count,config.Enhancement)};
+        if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
+        if(config.NativeFull&&config.NativeEngine?.Version is ("0.2.2" or "0.2.4"))this.config=config=config with {LiveEnhancement=new(nativeRates.Count,config.Enhancement)};
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
         {
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
@@ -417,8 +417,8 @@ internal sealed class StreamingSession
             }
             if(config.NativeFull)
             {
-                bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null&&(config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||config.Display==null)||config.PhoneRawEncoding||config.CameraDevice!=null&&config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2")||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0&&config.NativeGameEndpoint==null)
+                bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4",v3=config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
+                if((v3?feeds.Count is <1 or >2:feeds.Count!=1||feeds[0].Vertical||config.PushToTalkKey!=0||config.Layouts!=null)||config.NativeEngine==null||!config.NativeGpuAudio||config.ApprovedApps==null&&(config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")||config.Display==null)||config.PhoneRawEncoding||config.CameraDevice!=null&&config.NativeEngine.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")||(!v4&&(config.BreakImage!=null||config.EndingImage!=null))||(!config.NativeRtmp&&route.Mode!=RouteMode.AndroidFanout)||config.MicrophoneDevice!=null&&config.NativeMicEndpoint==null||config.AudioDevice.Length!=0&&config.NativeGameEndpoint==null)
                     throw new InvalidOperationException("Native end-to-end session configuration is not supported.");
                 if(v3)
                 {

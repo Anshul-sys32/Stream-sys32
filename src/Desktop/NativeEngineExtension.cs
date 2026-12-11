@@ -20,7 +20,7 @@ internal static class NativeEngineExtension
     internal static int VersionCode(string? version)=>version switch
     {
         "0.1.0"=>100,"0.1.1"=>101,"0.1.2"=>102,"0.1.3"=>103,"0.1.4"=>104,
-        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,_=>-1
+        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,_=>-1
     };
     internal static (string Version,string Hash) Manifest(byte[] bytes)
     {
@@ -148,6 +148,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AmfVersionCall(out ulong version);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
+    private readonly bool MultiVendor;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
     private readonly IntCall probe,stage,error,borderless;
@@ -157,6 +158,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     private T Export<T>(string name) where T:Delegate=>Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module,name));
     internal NativeEngineModule(NativeEngineInstall install)
     {
+        MultiVendor=install.Version=="0.2.4";
         NativeEngineExtension.Validate(install);
         // Only this absolute DLL and Windows system directories may resolve imports.
         module=LoadLibraryExW(install.Dll,IntPtr.Zero,0x900);
@@ -176,10 +178,20 @@ internal sealed partial class NativeEngineModule : IDisposable
         if(!NativeLibrary.TryGetExport(module,"ss32_amf_runtime_version",out var address))
             return "AMD AMF runtime query export unavailable.";
         int rc=Marshal.GetDelegateForFunctionPointer<AmfVersionCall>(address)(out ulong version);
-        return rc==1?$"AMD AMF runtime detected (0x{version:X16}). Runtime query only; hardware encode not tested. Use the private engine Run-AmfProbe.ps1 in a separate PowerShell 7 process for RX 9060 XT validation.":$"AMD AMF runtime unavailable or query failed ({rc}). Check AMD Adrenalin driver installation. Hardware encode not tested.";
+        return rc==1?$"AMD AMF runtime detected (0x{version:X16}). Runtime query only; hardware encode not tested. Use the private engine Run-AmfProbe.ps1 in a separate Windows PowerShell 5.1 or PowerShell 7 process for RX 9060 XT validation.":$"AMD AMF runtime unavailable or query failed ({rc}). Check AMD Adrenalin driver installation. Hardware encode not tested.";
     }
     internal string TestNativeCodecs()
     {
+        if(MultiVendor&&Export<IntCall>("ss32_gpu_preferred_vendor")()==0x1002)
+        {
+            var test=Export<NvencTestCall>("ss32_amf_test");var bytes=new byte[4*1024*1024];
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            int result=test(1920,1080,60,4500,bytes,bytes.Length,out int length,out int stage,out int error);
+            timer.Stop();
+            bool aac=Export<IntCall>("ss32_aac_self_test")()==1;
+            NativeDiagnosticLog.Write("codec.aac.test",aac?1:0);
+            return (result==1&&length>0?$"AMD AMF 1080p60 synthetic H.264: {length} bytes; {timer.Elapsed.TotalMilliseconds:F1} ms including initialization.":$"AMD AMF hardware test failed: stage {stage}, status {error}.")+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
+        }
         int driver=Export<NvencApiCall>("ss32_nvenc_max_api")(out uint major,out uint minor);
         string nvenc=driver==1?$"NVIDIA driver API {major}.{minor} (API query only; hardware encode not tested)":driver==0?"NVIDIA driver API not found":"NVIDIA driver API query failed";
         NativeDiagnosticLog.Write("codec.nvenc.api",driver,major,minor);

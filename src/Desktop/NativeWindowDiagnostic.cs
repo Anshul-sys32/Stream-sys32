@@ -17,11 +17,11 @@ internal sealed partial class NativeEngineModule
     {
         const int w=1280,h=720,fps=30,kbps=3000;
         var approval=AppWindowCapture.CreateApproval(choices);
-        var openCapture=Export<TextureCaptureOpen>("ss32_gpu_texture_open");
+        var openCapture=Export<TextureCaptureOpen>(MultiVendor?"ss32_gpu_texture_open_auto":"ss32_gpu_texture_open");
         var readTexture=Export<TextureRead>("ss32_gpu_texture_read");
-        var openEncoder=Export<TextureEncoderOpen>("ss32_nvenc_texture_open");
-        var encode=Export<SyntheticFrame>("ss32_nvenc_texture_frame");
-        var closeEncoder=Export<CloseCall>("ss32_nvenc_texture_close");
+        var openEncoder=Export<TextureEncoderOpen>(MultiVendor?"ss32_encoder_texture_open":"ss32_nvenc_texture_open");
+        var encode=Export<SyntheticFrame>(MultiVendor?"ss32_encoder_texture_frame_basic":"ss32_nvenc_texture_frame");
+        var closeEncoder=Export<CloseCall>(MultiVendor?"ss32_encoder_texture_close":"ss32_nvenc_texture_close");
         IntPtr localCapture=IntPtr.Zero,encoder=IntPtr.Zero;
         var encoded=new byte[4*1024*1024];
         var clock=Stopwatch.StartNew();int stage=0,error=0,count=0,missed=0,firstAge=0;
@@ -51,7 +51,7 @@ internal sealed partial class NativeEngineModule
                     if(encoder==IntPtr.Zero)
                     {
                         encoder=openEncoder(texture,w,h,fps,kbps,out stage,out error);
-                        if(encoder==IntPtr.Zero)throw new IOException("NVENC texture registration failed.");
+                        if(encoder==IntPtr.Zero)throw new IOException("Hardware encoder texture registration failed.");
                         firstAge=age;
                     }
                     if(AppWindowCapture.Foreground(approval)!=id)throw new IOException("Approved window lost focus.");

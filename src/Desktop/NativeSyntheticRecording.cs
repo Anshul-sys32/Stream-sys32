@@ -18,9 +18,9 @@ internal sealed partial class NativeEngineModule
     internal string RecordSyntheticAv(string destination)
     {
         const int w=1280,h=720,fps=30,kbps=3000,frames=60,audioBlocks=94;
-        var open=Export<SyntheticOpen>("ss32_nvenc_synthetic_open");
-        var encode=Export<SyntheticFrame>("ss32_nvenc_synthetic_frame");
-        var closeVideo=Export<CloseCall>("ss32_nvenc_synthetic_close");
+        var open=Export<SyntheticOpen>(MultiVendor?"ss32_encoder_synthetic_open":"ss32_nvenc_synthetic_open");
+        var encode=Export<SyntheticFrame>(MultiVendor?"ss32_encoder_synthetic_frame":"ss32_nvenc_synthetic_frame");
+        var closeVideo=Export<CloseCall>(MultiVendor?"ss32_encoder_synthetic_close":"ss32_nvenc_synthetic_close");
         var openAudio=Export<AudioOpen>("ss32_aac_open");
         var push=Export<AacPush>("ss32_aac_push");
         var pull=Export<AacPull>("ss32_aac_pull");
@@ -49,7 +49,7 @@ internal sealed partial class NativeEngineModule
             for(int i=0;i<frames;i++)
             {
                 if(encode(video,encoded,encoded.Length,out int length,out stage,out error)!=1||length<1||length>encoded.Length)
-                    throw new IOException("Native NVENC frame failed.");
+                    throw new IOException("Native hardware encoder frame failed.");
                 var units=NativeAnnexB.Parse(encoded.AsSpan(0,length));
                 foreach(var nal in units)
                 {
