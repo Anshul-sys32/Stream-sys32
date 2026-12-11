@@ -29,10 +29,11 @@ internal sealed partial class NativeEngineModule
         var (w,h)=GpuVideoPipeline.Size(spec.Vertical,config.OutputHeight);
         bool monitorMode=config.ApprovedApps==null;
         var openCapture=Export<TextureCaptureOpen>(MultiVendor?(monitorMode?"ss32_gpu_monitor_open_auto":"ss32_gpu_texture_open_auto"):(monitorMode?"ss32_gpu_monitor_open":"ss32_gpu_texture_open"));
-        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5";
+        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6";
         // Extended repeat is limited to the approved, camera-free composed target.
-        bool extended=ResilientEngine&&camera==null;
-        var readTexture=Export<TextureRead>(extended?"ss32_gpu_texture_read_bounded":v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
+        bool extended=RecomposeEngine||ResilientEngine&&camera==null;
+        var invalidate=RecomposeEngine?Export<SlateCall>("ss32_gpu_texture_invalidate"):null;
+        var readTexture=Export<TextureRead>(RecomposeEngine?"ss32_gpu_texture_recompose":extended?"ss32_gpu_texture_read_bounded":v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
         var layerUpload=v4?Export<LayerCall>("ss32_gpu_texture_layer"):null;
         var screenZ=v4?Export<SceneCall>("ss32_gpu_texture_screen_z"):null;
         var sceneRender=v4?Export<SceneCall>("ss32_gpu_texture_scene"):null;
@@ -53,7 +54,7 @@ internal sealed partial class NativeEngineModule
         int stage=0,error=0,frames=0,misses=0,late=0,slates=0,discarded=0,repeated=0;
         long lastPreview=0;bool previewFailed=false;byte[]? previewPixels=null;
         double elapsed=0,max=0,maxAge=0;
-        int? previousScene=null;bool forceIdr=true,needFresh=true;
+        int? previousScene=null;bool forceIdr=true,needFresh=true,wasApproved=false;
         uint? previous=null;byte[]? sps=null,pps=null;
         int cameraUploads=0;double cameraUploadMs=0,cameraUploadMax=0;
         Action? updateCamera=null;bool cameraLayerFresh=false;long cameraSeen=0;int cameraSlot=-1;byte[]? cameraPixels=null,cameraMask=null;
@@ -102,7 +103,7 @@ internal sealed partial class NativeEngineModule
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -119,7 +120,7 @@ internal sealed partial class NativeEngineModule
                         updateCamera=()=>{
                             if(!camera.Copy(cameraPixels,cameraMask,ref cameraSeen,out bool changed))
                             {
-                                if(cameraLayerFresh){if(Export<SceneCall>("ss32_gpu_texture_layer_clear")(source,slot)!=1)throw new IOException("Native camera layer clear failed.");cameraLayerFresh=false;needFresh=true;NativeDiagnosticLog.Write("native.camera.stale",index);}
+                                if(cameraLayerFresh){if(Export<SceneCall>("ss32_gpu_texture_layer_clear")(source,slot)!=1)throw new IOException("Native camera layer clear failed.");cameraLayerFresh=false;if(!RecomposeEngine)needFresh=true;NativeDiagnosticLog.Write("native.camera.stale",index);}
                                 cameraSeen=0;return;
                             }
                             if(!changed&&cameraLayerFresh)return;
@@ -196,12 +197,14 @@ internal sealed partial class NativeEngineModule
                 raster?.Check();raster?.Select(request.Mode>=4?request.Mode-4:-1);
                 bool approved=Approved();
                 if(monitorMode&&!approved){NativeDiagnosticLog.Write("native.display.change",index);throw new IOException("Selected monitor identity or geometry changed.");}
-                if(!approved||request.Mode!=0){needFresh=true;lastFresh=0;}
+                if(!approved||request.Mode!=0){needFresh=true;lastFresh=0;invalidate?.Invoke(source);}
+                if(approved&&!wasApproved&&RecomposeEngine){invalidate?.Invoke(source);needFresh=true;lastFresh=0;}
+                wasApproved=approved;
                 int r=0,age=1000;IntPtr texture=IntPtr.Zero;
                 if(approved&&(request.Mode==0||encoder==IntPtr.Zero))
                 {
                     updateCamera?.Invoke();foreach(var updateText in textUploads)updateText();
-                    if(camera!=null&&!cameraLayerFresh&&encoder==IntPtr.Zero)continue;
+                    if(camera!=null&&!cameraLayerFresh&&encoder==IntPtr.Zero&&!RecomposeEngine)continue;
                     if(animation!=null&&origin!=0&&request.Mode==0)
                     {
                         int frame=animation.FrameAt((long)Stopwatch.GetElapsedTime(origin).TotalMilliseconds);
@@ -209,10 +212,11 @@ internal sealed partial class NativeEngineModule
                     }
                     stage=2;r=readTexture(source,out texture,out age);
                     approved=Approved();
+                    if(!approved){invalidate?.Invoke(source);needFresh=true;lastFresh=0;wasApproved=false;}
                     if(r<0&&approved){error=Error();throw new IOException("Native GPU frame capture failed.");}
                 }
                 long now=Stopwatch.GetTimestamp();
-                bool fresh=approved&&r==1&&texture!=IntPtr.Zero&&age is >=0 and <=180;
+                bool fresh=approved&&r==1&&texture!=IntPtr.Zero&&age>=0&&age<=(RecomposeEngine?350:180);
                 if(fresh){lastFresh=now;maxAge=Math.Max(maxAge,age);needFresh=false;}else misses++;
                 bool repeat=v4&&approved&&r==2&&texture!=IntPtr.Zero&&age>=0&&age<=(extended?350:180)&&!needFresh&&previousScene==0;
                 if(encoder==IntPtr.Zero)
@@ -229,7 +233,7 @@ internal sealed partial class NativeEngineModule
                 if(origin==0){origin=commonOrigin.GetAwaiter().GetResult();lastReport=Stopwatch.GetTimestamp();misses=late=0;}
                 // v4 may repeat only a native-validated, still-fresh approved texture.
                 // Manual scenes use only explicitly uploaded local images; no desktop acquisition.
-                int scene=request.Mode!=0?request.Mode:!approved||(!fresh&&!repeat&&(lastFresh==0||Stopwatch.GetElapsedTime(lastFresh,now).TotalMilliseconds>=180||previousScene is >0))?3:0;
+                int scene=request.Mode!=0?request.Mode:!approved||(!fresh&&!repeat&&(lastFresh==0||Stopwatch.GetElapsedTime(lastFresh,now).TotalMilliseconds>=(extended?350:180)||previousScene is >0))?3:0;
                 if(scene==0&&!fresh&&!repeat)continue;
                 if(scene!=0)
                 {
@@ -250,7 +254,7 @@ internal sealed partial class NativeEngineModule
                     }
                     if((scene==3?clear(source):sceneRender!(source,scene>=4?1:scene))!=1){error=Error();throw new IOException("Native scene rendering failed.");}
                 }
-                if(scene==0&&!Approved()){forceIdr=true;lastFresh=0;needFresh=true;if(index==0)preview.ClearNative();continue;}
+                if(scene==0&&!Approved()){invalidate?.Invoke(source);wasApproved=false;forceIdr=true;lastFresh=0;needFresh=true;if(index==0)preview.ClearNative();continue;}
                 int requested=spec.Rate.Requested;
                 if(requested!=spec.Rate.Applied)
                 {
@@ -271,7 +275,7 @@ internal sealed partial class NativeEngineModule
                 double ms=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                 // Never emit a captured window frame when identity changed during capture/encode.
                 // Black slate is independent of foreground. Invalidate references after any discard.
-                if(scene==0&&!Approved()){forceIdr=true;lastFresh=0;needFresh=true;discarded++;if(index==0)preview.ClearNative();continue;}
+                if(scene==0&&!Approved()){invalidate?.Invoke(source);wasApproved=false;forceIdr=true;lastFresh=0;needFresh=true;discarded++;if(index==0)preview.ClearNative();continue;}
                 var units=NativeAnnexB.Parse(encoded.AsSpan(0,length));
                 foreach(var nal in units)
                 {
@@ -355,7 +359,7 @@ internal static partial class NativeLivePipeline
         if(specs.Count is <1 or >2)throw new ArgumentException("Native v0.1.3 supports one or two encoder groups.");
         var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
         var approval=config.ApprovedApps==null?null:AppWindowCapture.CreateApproval(config.ApprovedApps);
-        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
+        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
         var camera=config.CameraDevice==null?null:new NativeCameraMailbox();
         if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;

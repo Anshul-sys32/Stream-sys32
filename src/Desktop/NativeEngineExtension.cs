@@ -20,7 +20,7 @@ internal static class NativeEngineExtension
     internal static int VersionCode(string? version)=>version switch
     {
         "0.1.0"=>100,"0.1.1"=>101,"0.1.2"=>102,"0.1.3"=>103,"0.1.4"=>104,
-        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,"0.2.5"=>205,_=>-1
+        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,"0.2.5"=>205,"0.2.6"=>206,_=>-1
     };
     internal static (string Version,string Hash) Manifest(byte[] bytes)
     {
@@ -148,7 +148,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AmfVersionCall(out ulong version);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
-    private readonly bool MultiVendor,ResilientEngine;
+    private readonly bool MultiVendor,ResilientEngine,RecomposeEngine;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
     private readonly IntCall probe,stage,error,borderless;
@@ -158,7 +158,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     private T Export<T>(string name) where T:Delegate=>Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module,name));
     internal NativeEngineModule(NativeEngineInstall install)
     {
-        MultiVendor=install.Version is "0.2.4" or "0.2.5";ResilientEngine=install.Version=="0.2.5";
+        MultiVendor=install.Version is "0.2.4" or "0.2.5" or "0.2.6";ResilientEngine=install.Version is "0.2.5" or "0.2.6";RecomposeEngine=install.Version=="0.2.6";
         NativeEngineExtension.Validate(install);
         // Only this absolute DLL and Windows system directories may resolve imports.
         module=LoadLibraryExW(install.Dll,IntPtr.Zero,0x900);

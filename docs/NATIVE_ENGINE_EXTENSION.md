@@ -41,3 +41,6 @@ Requires Stream-sys32 v0.4.61 or later. Explicitly enable only after local synth
 
 ## v0.4.63 resilience / native v0.2.5
 Phase-locked frame scheduling on the new engine; WGC acquisition remains free-threaded with newest-frame selection and D3D composition on its owner. Bounded 350 ms reuse only for camera-free approved capture; immediate focus-loss invalidation is retained. Bounded GPU PCM readback emits silence on missed deadline, and no GPU dispatch for silent blocks. V3 mux recovers transient 750 ms gaps, requests IDR for video, discards stale packets, and fails after 5 s of producer skew. Audio clock recovery allows at most 1.5 s. Live dashboard shows sampled actual FPS, encode latency and frame counters. Physical verification required; older native releases retain their strict frame/audio APIs.
+
+## v0.4.64 / native v0.2.6
+Recompose latest camera and overlays over the bounded approved-screen cache (350 ms). Explicit invalidation on approval loss and manual scenes; camera expiry clears its own layer, not the screen cache. Raw camera updates target up to 30 fps; AI effects retain the 15 fps cap. Native video can start without waiting indefinitely for camera pixels. Physical camera and capture tests still required.

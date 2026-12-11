@@ -49,7 +49,7 @@ internal sealed partial class NativeEngineModule
             NativeDiagnosticLog.Write("native.camera.ready",640,360,(int)config.CameraBackground);
             while(!token.IsCancellationRequested){
                 stage=3;int r=read(camera,frame,frame.Length,out error);if(r<0)throw new IOException("Native camera read failed.");if(r==0){token.WaitHandle.WaitOne(5);continue;}
-                if(Environment.TickCount64<next)continue;next=Environment.TickCount64+67;
+                if(Environment.TickCount64<next)continue;next=Environment.TickCount64+(config.CameraBackground==CameraEffect.None?33:67);
                 long begin=Stopwatch.GetTimestamp();stage=4;
                 if(model!=null)model.BuildNativeMask(frame,rgb,mask);else Array.Fill(mask,(byte)255);
                 token.ThrowIfCancellationRequested();mailbox.Offer(frame,mask);
