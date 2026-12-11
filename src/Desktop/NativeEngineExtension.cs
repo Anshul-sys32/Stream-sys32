@@ -16,7 +16,13 @@ internal static class NativeEngineExtension
     private static string Active=>Path.Combine(Root,"active");
     private static bool Hex(string s)=>s.Length==64&&s.All(Uri.IsHexDigit);
     private static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private static (string Version,string Hash) Manifest(byte[] bytes)
+    // One version table for both package validation and DLL numeric ABI validation.
+    internal static int VersionCode(string? version)=>version switch
+    {
+        "0.1.0"=>100,"0.1.1"=>101,"0.1.2"=>102,"0.1.3"=>103,"0.1.4"=>104,
+        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,_=>-1
+    };
+    internal static (string Version,string Hash) Manifest(byte[] bytes)
     {
         using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=4});
         var m=doc.RootElement;
@@ -25,7 +31,7 @@ internal static class NativeEngineExtension
             throw new InvalidDataException("Not a compatible SYS32 Native Engine ABI 1 Windows x64 package.");
         var version=m.GetProperty("version").GetString()??"";
         var hash=m.GetProperty("sha256").GetString()??"";
-        if(version is not ("0.1.0" or "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2")||!Hex(hash))
+        if(VersionCode(version)<0||!Hex(hash))
             throw new InvalidDataException("Unsupported native engine version or hash.");
         return(version,hash.ToLowerInvariant());
     }
@@ -125,6 +131,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioOpen();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioMix(IntPtr mixer,[In]byte[] game,[In]byte[] mic,[Out]byte[] output,int frames,float gg,float mg);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencApiCall(out uint major,out uint minor);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AmfVersionCall(out ulong version);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
     private AudioMix? audioMix;
@@ -142,13 +149,20 @@ internal sealed partial class NativeEngineModule : IDisposable
         if(module==IntPtr.Zero)throw new IOException("Native extension load failed: "+Marshal.GetLastWin32Error());
         try
         {
-            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=(install.Version switch {"0.2.2"=>202,"0.2.1"=>201,"0.2.0"=>200,"0.1.4"=>104,"0.1.3"=>103,"0.1.2"=>102,"0.1.1"=>101,_=>100}))
+            if(Export<IntCall>("ss32_native_abi")()!=1||Export<IntCall>("ss32_native_version")()!=NativeEngineExtension.VersionCode(install.Version))
                 throw new InvalidDataException("Native extension ABI/version mismatch.");
             probe=Export<IntCall>("ss32_gpu_probe");stage=Export<IntCall>("ss32_gpu_last_stage");error=Export<IntCall>("ss32_gpu_last_error");
             borderless=Export<IntCall>("ss32_gpu_request_borderless");
             open=Export<OpenCall>("ss32_native_open_i420");read=Export<ReadCall>("ss32_gpu_read");close=Export<CloseCall>("ss32_gpu_close");
         }
         catch{FreeLibrary(module);module=IntPtr.Zero;throw;}
+    }
+    internal string TestAmfRuntime()
+    {
+        if(!NativeLibrary.TryGetExport(module,"ss32_amf_runtime_version",out var address))
+            return "AMD AMF runtime query export unavailable.";
+        int rc=Marshal.GetDelegateForFunctionPointer<AmfVersionCall>(address)(out ulong version);
+        return rc==1?$"AMD AMF runtime detected (0x{version:X16}). Runtime query only; hardware encode not tested. Use the private engine Run-AmfProbe.ps1 in a separate PowerShell 7 process for RX 9060 XT validation.":$"AMD AMF runtime unavailable or query failed ({rc}). Check AMD Adrenalin driver installation. Hardware encode not tested.";
     }
     internal string TestNativeCodecs()
     {

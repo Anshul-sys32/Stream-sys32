@@ -5,6 +5,7 @@ void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 DnsParserTests.Run();
+NativeEnginePackageTests.Run();
 
 var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
 browserSource.Validate();
