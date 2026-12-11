@@ -3,9 +3,17 @@ using System.Windows.Controls;
 namespace StreamSys32.Desktop;
 public partial class App : Application
 {
+    // The installer and uninstaller must not replace files while any app or staged updater is alive.
+    private System.Threading.Mutex? installerGuard;
+    protected override void OnExit(ExitEventArgs e)
+    {
+        installerGuard?.Dispose();
+        base.OnExit(e);
+    }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        installerGuard=new System.Threading.Mutex(false,@"Local\Stream-sys32-InstallerGuard");
         if(e.Args.Length==2&&e.Args[0]=="--apply-update")
         {
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
@@ -35,11 +43,11 @@ public partial class App : Application
             void Ready(object? sender,EventArgs args)
             {
                 window.ContentRendered-=Ready;
-                try{WindowsUpdater.Acknowledge(e.Args[1],helperPid);}
+                try{WindowsUpdater.Acknowledge(e.Args[1],helperPid);InstallerRegistration.RefreshVersion();}
                 catch{Shutdown(1);}
             }
         }
-        else _=Task.Run(WindowsUpdater.CleanupCompleted);
+        else{InstallerRegistration.RefreshVersion();_=Task.Run(WindowsUpdater.CleanupCompleted);}
         window.Show();
     }
 }
