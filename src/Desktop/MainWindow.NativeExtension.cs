@@ -16,9 +16,13 @@ public partial class MainWindow
         {
             var engine=NativeEngineExtension.Installed();
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
-            EnableNativeExtension.IsEnabled=engine!=null;
+            // 0.2.3 is an isolated hardware-test candidate, not a validated live backend.
+            bool hardwareTestOnly=engine?.Version=="0.2.3";
+            if(hardwareTestOnly)NativeExtensionStatus.Text+="\nAMD/NVIDIA hardware-test candidate. Live integration is pending; use normal streaming or an older supported NVIDIA package.";
+            EnableNativeExtension.IsEnabled=engine!=null&&!hardwareTestOnly;
+            if(!EnableNativeExtension.IsEnabled)EnableNativeExtension.IsChecked=false;
             EnableNativeGpuAudio.IsEnabled=engine?.Version is "0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
-            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
+            NativeCodecTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.3";
             NativeAvTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
             NativeWindowTest.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
             EnableNativeFull.IsEnabled=engine?.Version is "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2";
@@ -47,8 +51,8 @@ public partial class MainWindow
         {
             NativeCodecResult.Text=await Task.Run(()=>{
                 var engine=NativeEngineExtension.Installed();
-                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2"))throw new InvalidOperationException("Import native engine v0.1.2–0.2.2 first.");
-                using var module=new NativeEngineModule(engine);return module.TestNativeCodecs();
+                if(engine?.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.3"))throw new InvalidOperationException("Import native engine v0.1.2–0.2.3 first.");
+                using var module=new NativeEngineModule(engine);return engine.Version=="0.2.3"?module.TestAmfRuntime():module.TestNativeCodecs();
             });
         }
         catch{NativeDiagnosticLog.Write("codec.failure");NativeCodecResult.Text="Native codec diagnostic failed; no capture or publishing was started.";} 
@@ -107,7 +111,7 @@ public partial class MainWindow
         try
         {
             var installed=await Task.Run(()=>NativeEngineExtension.Install(picker.FileName));
-            Log($"Native engine v{installed.Version} installed; explicitly enable for the next session.");
+            Log(installed.Version=="0.2.3"?"Native engine v0.2.3 installed; hardware-test candidate, live integration disabled.":$"Native engine v{installed.Version} installed; explicitly enable for the next session.");
         }
         catch(Exception ex){MessageBox.Show(this,"Extension import failed: "+ex.Message,"Native engine",MessageBoxButton.OK,MessageBoxImage.Warning);}
         finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&youtubeOperation==null;RefreshNativeExtension();}
