@@ -49,7 +49,18 @@ try {
     Set-Content -LiteralPath (Join-Path $payload 'user-recording.txt') -Value 'unowned data'
     $uninstaller = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
     if ($uninstaller.Count -ne 1) { throw 'Expected exactly one uninstaller.' }
-    Run-Checked $uninstaller[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+    $uninstallLog = Join-Path $work 'uninstall.log'
+    Run-Checked $uninstaller[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $uninstallLog + '"'))
+    # Inno's original uninstaller launches a temporary copy and can return
+    # before that worker finishes deleting files or removing registration.
+    $deadline = [DateTime]::UtcNow.AddMinutes(2)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if (!(Test-Path -LiteralPath $reg) -and
+            !(Test-Path -LiteralPath $uninstaller[0].FullName) -and
+            !(Test-Path -LiteralPath (Join-Path $payload 'future-update-owned.dll')) -and
+            !(Test-Path -LiteralPath $shortcut)) { break }
+        Start-Sleep -Milliseconds 500
+    }
     if (Test-Path -LiteralPath (Join-Path $payload 'future-update-owned.dll')) { throw 'Updated application-owned file was not removed.' }
     $remaining = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
     if ($remaining.Count -ne 1 -or $remaining[0].Name -ne 'user-recording.txt' -or (Get-Content -LiteralPath $remaining[0].FullName -Raw).Trim() -ne 'unowned data') { throw 'Uninstall removed an unowned file or left application binaries.' }
@@ -61,6 +72,7 @@ try {
     Write-Host 'Installer smoke passed: exact updater payload, launch validation, registration, shortcut, removal and AppData preservation.'
 } catch {
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 }
+    if ($uninstallLog -and (Test-Path -LiteralPath $uninstallLog)) { Get-Content -LiteralPath $uninstallLog -Tail 120 }
     throw
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
