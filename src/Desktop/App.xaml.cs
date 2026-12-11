@@ -14,6 +14,18 @@ public partial class App : Application
     {
         base.OnStartup(e);
         installerGuard=new System.Threading.Mutex(false,@"Local\Stream-sys32-InstallerGuard");
+        if(e.Args.Length==1&&e.Args[0]=="--verify-package")
+        {
+            try
+            {
+                var root=AppContext.BaseDirectory;
+                WindowsUpdater.ValidateStage(root,WindowsUpdater.CurrentVersion);
+                if(StreamSys32.Studio.WindowsUpdatePackage.ReadManifest(root).Any(f=>!System.IO.File.Exists(StreamSys32.Studio.WindowsUpdatePackage.Resolve(root,f))))throw new System.IO.IOException();
+                Shutdown(0);
+            }
+            catch{Shutdown(1);}
+            return;
+        }
         if(e.Args.Length==2&&e.Args[0]=="--apply-update")
         {
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
@@ -48,6 +60,15 @@ public partial class App : Application
             }
         }
         else{InstallerRegistration.RefreshVersion();_=Task.Run(WindowsUpdater.CleanupCompleted);}
+        if(e.Args.Length==1&&e.Args[0]=="--installer-first-run")
+        {
+            window.ContentRendered+=FirstRun;
+            async void FirstRun(object? sender,EventArgs args)
+            {
+                window.ContentRendered-=FirstRun;
+                await window.PrepareInstallerMediaAsync();
+            }
+        }
         window.Show();
     }
 }
