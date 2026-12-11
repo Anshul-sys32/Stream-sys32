@@ -63,3 +63,27 @@ public sealed class NativeAdaptiveRate(int ceilingKbps,bool localDiscard=false)
         return suggestion;
     }
 }
+
+// Phase-locked cadence for the resilient live path: advance by scheduled slots
+// rather than permanently accumulating timer overshoot. Never burst to catch up.
+public sealed class NativePhaseSchedule(long frequency)
+{
+    private long? due,last;private int previousFps;
+    public (long Due,int Skipped) Plan(long now,int fps)
+    {
+        if(frequency<=0||fps<=0||fps>frequency)throw new ArgumentOutOfRangeException(nameof(fps));
+        long interval=(frequency+fps-1)/fps;
+        if(due is not long slot)return(now,0);
+        if(previousFps!=fps)slot=checked(last!.Value+interval);
+        long skipped=Math.Max(0,now-slot)/interval;
+        slot=checked(slot+skipped*interval);
+        long minimum=checked(last!.Value+interval*9/10);
+        return(Math.Max(Math.Max(now,slot),minimum),(int)Math.Min(10000,skipped));
+    }
+    public void Started(long actual,long planned,int fps)
+    {
+        long interval=(frequency+fps-1)/fps;
+        // Preserve phase through small timer overshoot, rebase after long stalls.
+        due=checked(planned+interval);last=actual;previousFps=fps;
+    }
+}

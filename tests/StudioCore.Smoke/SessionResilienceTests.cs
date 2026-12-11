@@ -16,6 +16,8 @@ internal static class SessionResilienceTests
         AudioClock();
         AudioTimelineStress();
         InterleaverVideoGap();
+        ResilientMux();
+        PhasePacing();
         Console.WriteLine("Session resilience policy passed.");
     }
 
@@ -188,5 +190,35 @@ internal static class SessionResilienceTests
         output.AddRange(resumed.Offer(Packet(9, 13_000, false)));
         Check(Enumerable.Range(1, output.Count - 1).All(i => output[i].Timestamp >= output[i - 1].Timestamp), "Output timestamps remain monotonic across a recovery.");
         Check(output.Count(p => p.IsKeyframe) == 2, "Only the original and recovered IDR frames are keyframes.");
+    }
+    private static void ResilientMux()
+    {
+        var mux=new NativePacketInterleaver(recoverStalls:true);
+        var output=new List<FlvPacket>();
+        output.AddRange(mux.Offer(Packet(9,0,true)));output.AddRange(mux.Offer(Packet(8,0)));
+        for(uint t=20;t<=1200;t+=20)output.AddRange(mux.Offer(Packet(8,t)));
+        Check(mux.InVideoGap&&mux.RecoveryCount==1,"Video stall enters bounded recovery.");
+        output.AddRange(mux.Offer(Packet(9,1000,false)));
+        Check(mux.DroppedPackets==1,"Stale dependent frame discarded.");
+        output.AddRange(mux.Offer(Packet(9,1220,true)));
+        Check(!mux.InVideoGap,"Fresh IDR resumes video.");
+        for(uint t=1240;t<=2200;t+=20)output.AddRange(mux.Offer(Packet(9,t,false)));
+        output.AddRange(mux.Offer(Packet(8,1400)));
+        output.AddRange(mux.Offer(Packet(8,2220)));
+        Check(mux.RecoveryCount==2&&mux.DroppedPackets==2,"Late audio is dropped during audio recovery.");
+        Check(Enumerable.Range(1,output.Count-1).All(i=>output[i].Timestamp>=output[i-1].Timestamp),"Recovery preserves DTS.");
+        var fatal=new NativePacketInterleaver(recoverStalls:true);fatal.Offer(Packet(9,0,true));fatal.Offer(Packet(8,0));
+        bool failed=false;try{for(uint t=20;t<=5100;t+=20)fatal.Offer(Packet(8,t));}catch(InvalidOperationException){failed=true;}
+        Check(failed&&fatal.FailureCode==6,"Recovery is bounded.");
+        Check(!NativeAudioGap.Plan(60000,true).Fatal&&NativeAudioGap.Plan(72001,true).Fatal,"Extended audio silence is bounded.");
+    }
+    private static void PhasePacing()
+    {
+        var phase=new NativePhaseSchedule(60000);var first=phase.Plan(0,60);
+        phase.Started(0,first.Due,60);var next=phase.Plan(500,60);
+        Check(next.Due==1000,"First scheduled interval.");
+        phase.Started(1050,next.Due,60);
+        Check(phase.Plan(1500,60).Due==2000,"Small timer overshoot does not accumulate.");
+        Check(phase.Plan(5000,60).Skipped==3,"Long delay skips slots.");
     }
 }

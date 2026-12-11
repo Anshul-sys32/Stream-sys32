@@ -13,15 +13,18 @@ internal sealed class NativeFramePacer:IDisposable
     {internal TimerHandle(IntPtr handle){SafeWaitHandle=new SafeWaitHandle(handle,true);}}
     private readonly TimerHandle? timer;
     private readonly StreamSys32.Studio.NativeFrameSchedule schedule=new(Stopwatch.Frequency);
-    internal NativeFramePacer()
+    private readonly StreamSys32.Studio.NativePhaseSchedule phase=new(Stopwatch.Frequency);
+    private readonly bool phaseLocked;
+    internal NativeFramePacer(bool phaseLocked=false)
     {
+        this.phaseLocked=phaseLocked;
         try{var handle=CreateWaitableTimerExW(IntPtr.Zero,null,2,0x00100002);if(handle!=IntPtr.Zero)timer=new(handle);}catch{}
     }
     internal bool HighResolution=>timer!=null;
     internal int Wait(int fps,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var plan=schedule.Plan(Stopwatch.GetTimestamp(),fps);
+        var plan=phaseLocked?phase.Plan(Stopwatch.GetTimestamp(),fps):schedule.Plan(Stopwatch.GetTimestamp(),fps);
         while(true)
         {
             long remaining=plan.Due-Stopwatch.GetTimestamp();if(remaining<=0)break;
@@ -31,7 +34,7 @@ internal sealed class NativeFramePacer:IDisposable
             else token.WaitHandle.WaitOne(Math.Max(1,(int)Math.Ceiling(remaining*1000.0/Stopwatch.Frequency)));
             token.ThrowIfCancellationRequested();
         }
-        token.ThrowIfCancellationRequested();schedule.Started(Stopwatch.GetTimestamp());return plan.Skipped;
+        token.ThrowIfCancellationRequested();if(phaseLocked)phase.Started(Stopwatch.GetTimestamp(),plan.Due,fps);else schedule.Started(Stopwatch.GetTimestamp());return plan.Skipped;
     }
     public void Dispose()=>timer?.Dispose();
 }

@@ -124,7 +124,7 @@ internal sealed partial class NativeEngineModule
         }
     }
 
-    internal void RunLiveAac(Stream pcm,Task<NativeVideoStart> videoStart,NativeStartupBarrier startupBarrier,Action<FlvPacket> emit,CancellationToken ct)
+    internal void RunLiveAac(Stream pcm,Task<NativeVideoStart> videoStart,NativeStartupBarrier startupBarrier,Action<FlvPacket> emit,CancellationToken ct,bool resilient=false)
     {
         var open=Export<AudioOpen>("ss32_aac_open");
         var push=Export<AacPush>("ss32_aac_push");
@@ -186,8 +186,8 @@ internal sealed partial class NativeEngineModule
                 // scheduling jitter; adjust at most two stereo samples per 20 ms block.
                 double expected=(now-firstTick)*(48000.0/Stopwatch.Frequency);
                 double error=expected-(submitted+pending+960);
-                var gap=NativeAudioGap.Plan(error);
-                if(gap.Fatal){NativeDiagnosticLog.Write("native.audio.discontinuity",error,received,submitted,pending);throw new IOException("Native audio clock discontinuity exceeds 750 ms.");}
+                var gap=NativeAudioGap.Plan(error,resilient);
+                if(gap.Fatal){NativeDiagnosticLog.Write("native.audio.discontinuity",error,received,submitted,pending);throw new IOException("Native audio clock discontinuity exceeds the bounded recovery limit.");}
                 if(gap.SilenceFrames!=0||gap.DropInput)
                 {
                     NativeDiagnosticLog.Write("native.audio.recovery",error,gap.SilenceFrames,gap.DropInput?1:0,received,submitted,pending);

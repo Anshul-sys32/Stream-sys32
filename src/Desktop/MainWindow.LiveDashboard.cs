@@ -25,6 +25,7 @@ public partial class MainWindow
         LiveCaptureState.Text=state;
         LiveCaptureState.SetResourceReference(TextBlock.ForegroundProperty,fresh?"SuccessBrush":running?"WarningBrush":"MutedBrush");
         LiveCaptureFormat.Text=active==null?"No capture":active.CaptureFormat+"\n"+active.VideoPipelineLabel;
+        if(active!=null&&!string.IsNullOrEmpty(active.NativeVideoSummary))LiveCaptureFormat.Text+="\n"+active.NativeVideoSummary;
         LiveBitrate.Text=active==null?"—":active.BitrateSummary;
         LivePlannedUpload.Text=active==null?"—":$"{active.PlannedUploadMbps:F2} Mbps";
         LiveUploadBudget.Text=test?"Local LAN payload only · no platform upload":active==null?"No active session":$"{active.PlannedUploadMbps*1.3:F2} Mbps with 30% headroom";

@@ -63,7 +63,7 @@ internal static class GpuAudioPipeline
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
         if(config.NativeMicEndpoint!=null)
         {
-            if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
+            if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
             workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token,ptt==null?()=>!muted():()=>ptt.Observe(Held(config.PushToTalkKey),ready()))));
         }
         else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token,()=>ptt!=null||!muted())));
@@ -75,7 +75,7 @@ internal static class GpuAudioPipeline
             var stream=client.GetStream();
             var g=new byte[Bytes];var m=new byte[Bytes];var output=new byte[Bytes];
             using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(20));
-            long start=Environment.TickCount64,last=start;int count=0;double total=0,max=0;
+            long start=Environment.TickCount64,last=start;int count=0,contention=0,quiet=0;double total=0,max=0;
             status("Native GPU audio active: CPU PCM capture -> D3D11 compute resample/mix/gain/limit -> 48 kHz stereo PCM.");
             try
             {
@@ -87,10 +87,12 @@ internal static class GpuAudioPipeline
                     if(!micAllowed){Array.Clear(m);micBox.Clear();}
                     float gg=(float)Math.Pow(10,gameDb()/20.0),mg=(float)Math.Pow(10,micDb()/20.0);
                     long began=Stopwatch.GetTimestamp();
-                    module.MixAudio(g,m,output,selected?882:960,gg,mg);
+                    // Silence requires no GPU dispatch; never replay a late or unapproved PCM block.
+                    if(Array.TrueForAll(g,b=>b==0)&&Array.TrueForAll(m,b=>b==0)){Array.Clear(output);quiet++;}
+                    else if(!module.MixAudio(g,m,output,selected?882:960,gg,mg))contention++;
                     double elapsed=Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                     count++;total+=elapsed;max=Math.Max(max,elapsed);
-                    if(elapsed>60)NativeDiagnosticLog.Write("native.audio.mixer.stall",elapsed); // A late valid PCM block is not silence.
+                    if(elapsed>60){NativeDiagnosticLog.Write("native.audio.mixer.stall",elapsed);Array.Clear(output);contention++;}
                     // Fail closed if approval or mute changes while the GPU is processing.
                     if(gameAllowed&&!GameAllowed(id)||micAllowed&&!MicAllowed())Array.Clear(output);
                     if(!MicAllowed())micBox.Clear();
@@ -100,7 +102,7 @@ internal static class GpuAudioPipeline
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);
                     long now=Environment.TickCount64;
-                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;var gq=gameBox.Counters;NativeDiagnosticLog.Write("audio.pcm.queue",q.Underflows,q.Overflows,q.Expired,gq.Underflows,gq.Overflows,gq.Expired);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");last=now;count=0;total=0;max=0;}
+                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;var gq=gameBox.Counters;NativeDiagnosticLog.Write("audio.pcm.queue",q.Underflows,q.Overflows,q.Expired,gq.Underflows,gq.Overflows,gq.Expired);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");NativeDiagnosticLog.Write("native.audio.contention",contention,quiet,count);if(contention>0)status($"GPU audio contention: {contention} late blocks replaced by silence.");last=now;count=0;contention=quiet=0;total=0;max=0;}
                 }while(await timer.WaitForNextTickAsync(token));
             }
             finally{Array.Clear(g);Array.Clear(m);Array.Clear(output);}

@@ -20,7 +20,7 @@ internal static class NativeEngineExtension
     internal static int VersionCode(string? version)=>version switch
     {
         "0.1.0"=>100,"0.1.1"=>101,"0.1.2"=>102,"0.1.3"=>103,"0.1.4"=>104,
-        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,_=>-1
+        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,"0.2.5"=>205,_=>-1
     };
     internal static (string Version,string Hash) Manifest(byte[] bytes)
     {
@@ -148,7 +148,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AmfVersionCall(out ulong version);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
-    private readonly bool MultiVendor;
+    private readonly bool MultiVendor,ResilientEngine;
     private AudioMix? audioMix;
     private CloseCall? audioClose;
     private readonly IntCall probe,stage,error,borderless;
@@ -158,7 +158,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     private T Export<T>(string name) where T:Delegate=>Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module,name));
     internal NativeEngineModule(NativeEngineInstall install)
     {
-        MultiVendor=install.Version=="0.2.4";
+        MultiVendor=install.Version is "0.2.4" or "0.2.5";ResilientEngine=install.Version=="0.2.5";
         NativeEngineExtension.Validate(install);
         // Only this absolute DLL and Windows system directories may resolve imports.
         module=LoadLibraryExW(install.Dll,IntPtr.Zero,0x900);
@@ -212,14 +212,16 @@ internal sealed partial class NativeEngineModule : IDisposable
     internal void OpenAudio()
     {
         if(audio!=IntPtr.Zero)throw new InvalidOperationException("GPU audio is already open.");
-        audioMix=Export<AudioMix>("ss32_audio_mix");audioClose=Export<CloseCall>("ss32_audio_close");
+        audioMix=Export<AudioMix>(ResilientEngine?"ss32_audio_mix_bounded":"ss32_audio_mix");audioClose=Export<CloseCall>("ss32_audio_close");
         audio=Export<AudioOpen>("ss32_audio_open")();
         if(audio==IntPtr.Zero)throw new IOException("Hardware GPU audio mixer could not initialize.");
     }
-    internal void MixAudio(byte[] game,byte[] mic,byte[] output,int frames,float gg,float mg)
+    internal bool MixAudio(byte[] game,byte[] mic,byte[] output,int frames,float gg,float mg)
     {
-        if(audio==IntPtr.Zero||audioMix==null||game.Length!=3840||mic.Length!=3840||output.Length!=3840||audioMix(audio,game,mic,output,frames,gg,mg)!=1)
-            throw new IOException("GPU audio mix failed.");
+        if(audio==IntPtr.Zero||audioMix==null||game.Length!=3840||mic.Length!=3840||output.Length!=3840)throw new IOException("GPU audio mix failed.");
+        int result=audioMix(audio,game,mic,output,frames,gg,mg);
+        if(ResilientEngine&&result==2){Array.Clear(output);return false;}
+        if(result!=1)throw new IOException("GPU audio mix failed.");return true;
     }
     internal bool Probe()=>probe()==1;
     internal bool Borderless()=>borderless()==1;

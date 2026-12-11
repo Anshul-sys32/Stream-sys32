@@ -9,6 +9,7 @@ using StreamSys32.Studio;
 namespace StreamSys32.Desktop;
 
 internal sealed record NativeOutputSpec(int Port,bool Vertical,NativeRateControl Rate);
+internal sealed record NativeVideoSample(int Group,double Fps,int TargetFps,int Misses,int Skipped,int Repeated,int Slates,double EncodeMs,double MaxEncodeMs,double Gpu,double Encoder);
 
 internal sealed partial class NativeEngineModule
 {
@@ -23,13 +24,15 @@ internal sealed partial class NativeEngineModule
 
     internal void RunV3Video(CaptureConfig config,NativeOutputSpec spec,int index,AppWindowCapture.Approval? approval,
         Task<AppWindowIdentity> chosen,TaskCompletionSource<bool> warm,Task<long> commonOrigin,TaskCompletionSource<NativeVideoStart> started,
-        Action<FlvPacket> emit,Action<string> state,Action<string> status,NativeSceneControl? scenes,StreamPreview preview,NativeCameraMailbox? camera,CancellationToken ct)
+        Action<FlvPacket> emit,Action<string> state,Action<string> status,NativeSceneControl? scenes,StreamPreview preview,NativeCameraMailbox? camera,Func<bool> takeIdr,Action<NativeVideoSample> sample,CancellationToken ct)
     {
         var (w,h)=GpuVideoPipeline.Size(spec.Vertical,config.OutputHeight);
         bool monitorMode=config.ApprovedApps==null;
         var openCapture=Export<TextureCaptureOpen>(MultiVendor?(monitorMode?"ss32_gpu_monitor_open_auto":"ss32_gpu_texture_open_auto"):(monitorMode?"ss32_gpu_monitor_open":"ss32_gpu_texture_open"));
-        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4";
-        var readTexture=Export<TextureRead>(v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
+        bool v4=config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5";
+        // Extended repeat is limited to the approved, camera-free composed target.
+        bool extended=ResilientEngine&&camera==null;
+        var readTexture=Export<TextureRead>(extended?"ss32_gpu_texture_read_bounded":v4?"ss32_gpu_texture_read_ex":"ss32_gpu_texture_read");
         var layerUpload=v4?Export<LayerCall>("ss32_gpu_texture_layer"):null;
         var screenZ=v4?Export<SceneCall>("ss32_gpu_texture_screen_z"):null;
         var sceneRender=v4?Export<SceneCall>("ss32_gpu_texture_scene"):null;
@@ -43,8 +46,8 @@ internal sealed partial class NativeEngineModule
         var closeEncoder=Export<CloseCall>(MultiVendor?"ss32_encoder_texture_close":"ss32_nvenc_texture_close");
         IntPtr source=IntPtr.Zero,encoder=IntPtr.Zero;
         var encoded=new byte[4*1024*1024];
-        using var pacer=new NativeFramePacer();
-        using var telemetry=index==0?new NativeGpuTelemetry():null;
+        using var pacer=new NativeFramePacer(ResilientEngine);
+        using var telemetry=index==0&&(!MultiVendor||Export<IntCall>("ss32_gpu_preferred_vendor")()==0x10de)?new NativeGpuTelemetry():null;
         var cadence=new NativeAdaptiveCadence(config.Fps);
         long startup=Stopwatch.GetTimestamp(),lastReport=startup,lastFresh=0,origin=0,bytes=0;
         int stage=0,error=0,frames=0,misses=0,late=0,slates=0,discarded=0,repeated=0;
@@ -99,7 +102,7 @@ internal sealed partial class NativeEngineModule
             {
                 var scene=config.Layouts.For(spec.Vertical);scene.Validate();
                 var layer=scene.Layers.Single(x=>x.Source==LayoutSource.Screen);
-                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
+                if(!layer.Visible||scene.Layers.Any(x=>x.Visible&&x.Source!=LayoutSource.Screen&&(!v4||x.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(config.NativeEngine?.Version is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5")&&x.Source==LayoutSource.Camera))))throw new IOException("Unsupported native layout.");
                 var c=layer.Crop;
                 if(layout(source,(float)layer.X/scene.Width,(float)layer.Y/scene.Height,(float)layer.Width/scene.Width,(float)layer.Height/scene.Height,
                     c.Left/100f,c.Top/100f,(100-c.Left-c.Right)/100f,(100-c.Top-c.Bottom)/100f)!=1)throw new IOException("Native GPU layout rejected.");
@@ -162,6 +165,7 @@ internal sealed partial class NativeEngineModule
                     if(memory(source,out ulong used,out ulong budget)==1)NativeDiagnosticLog.Write("native.gpu.memory",index,used/1048576.0,budget/1048576.0);
                     var gpu=telemetry?.Sample()??(-1d,-1d,-1d,-1d);
                     if(index==0)NativeDiagnosticLog.Write("native.gpu.load",gpu.Item1,gpu.Item2,gpu.Item3,gpu.Item4);
+                    sample(new(index,frames/seconds,config.Fps,misses,late,repeated,slates,avg,max,gpu.Item1,gpu.Item2));
                     if(config.GamePriority)
                     {
                         bool overload=frames==0||gpu.Item1>=95||gpu.Item2>=95||late>cadence.Current*seconds/4||avg>800.0/cadence.Current;
@@ -210,7 +214,7 @@ internal sealed partial class NativeEngineModule
                 long now=Stopwatch.GetTimestamp();
                 bool fresh=approved&&r==1&&texture!=IntPtr.Zero&&age is >=0 and <=180;
                 if(fresh){lastFresh=now;maxAge=Math.Max(maxAge,age);needFresh=false;}else misses++;
-                bool repeat=v4&&approved&&r==2&&texture!=IntPtr.Zero&&age is >=0 and <=180&&!needFresh&&previousScene==0;
+                bool repeat=v4&&approved&&r==2&&texture!=IntPtr.Zero&&age>=0&&age<=(extended?350:180)&&!needFresh&&previousScene==0;
                 if(encoder==IntPtr.Zero)
                 {
                     if(!fresh)continue;
@@ -255,6 +259,7 @@ internal sealed partial class NativeEngineModule
                     spec.Rate.Confirm(requested);forceIdr=true;NativeDiagnosticLog.Write("native.bitrate.applied",index,requested);
                     status($"Native encoder group {index+1}: bitrate applied {requested} kbps without reconnect.");
                 }
+                if(takeIdr())forceIdr=true;
                 bool transition=previousScene!=scene;
                 long tick=Stopwatch.GetTimestamp();
                 var clock=new NativeMediaClock(origin,Stopwatch.Frequency);
@@ -333,7 +338,9 @@ internal static partial class NativeLivePipeline
         internal readonly TaskCompletionSource<NativeVideoStart> Start=new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly NativeStartupBarrier MuxReady=new();
         internal readonly Channel<FlvPacket> Queue=Channel.CreateBounded<FlvPacket>(new BoundedChannelOptions(128){SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
-        internal long Bytes;internal int Packets;
+        internal long Bytes;internal int Packets;private int idr;
+        internal void RequestIdr()=>Interlocked.Exchange(ref idr,1);
+        internal bool TakeIdr()=>Interlocked.Exchange(ref idr,0)!=0;
         internal void Emit(FlvPacket packet,CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
@@ -343,12 +350,12 @@ internal static partial class NativeLivePipeline
         }
     }
     internal static async Task RunV3Async(CaptureConfig config,IReadOnlyList<NativeOutputSpec> specs,PushToTalkGate? ptt,Func<bool> audioControlReady,Func<bool> muted,Func<int> gameDb,Func<int> micDb,
-        Action<string> appState,Action<string> audioState,Action<string> status,Action mediaReady,NativeSceneControl? scenes,StreamPreview preview,CancellationToken ct)
+        Action<string> appState,Action<string> audioState,Action<string> status,Action mediaReady,NativeSceneControl? scenes,StreamPreview preview,Action<NativeVideoSample> sample,Func<bool> stopRequested,CancellationToken ct)
     {
         if(specs.Count is <1 or >2)throw new ArgumentException("Native v0.1.3 supports one or two encoder groups.");
         var install=config.NativeEngine??throw new ArgumentException("Native extension missing.");
         var approval=config.ApprovedApps==null?null:AppWindowCapture.CreateApproval(config.ApprovedApps);
-        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
+        if(approval==null&&(install.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5")||config.Display==null))throw new ArgumentException("Approved window or explicit monitor required.");
         var camera=config.CameraDevice==null?null:new NativeCameraMailbox();
         if(Interlocked.CompareExchange(ref busy,1,0)!=0)throw new IOException("Previous native GPU session is still releasing resources.");
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=stop.Token;
@@ -358,7 +365,7 @@ internal static partial class NativeLivePipeline
         long startup=Stopwatch.GetTimestamp();
         void Report(int worker,Exception e)
         {
-            if(!token.IsCancellationRequested&&failure.TryReport(worker,e))
+            if(!token.IsCancellationRequested&&!(stopRequested()&&(e is IOException or OperationCanceledException or ObjectDisposedException or SocketException))&&failure.TryReport(worker,e))
             {
                 NativeDiagnosticLog.Write("native.worker.failure",worker,e.HResult,e is OperationCanceledException?1:0,Stopwatch.GetElapsedTime(startup).TotalMilliseconds);
                 status($"Native worker {worker} failed (HRESULT 0x{e.HResult:X8}); export diagnostics.");
@@ -388,12 +395,12 @@ internal static partial class NativeLivePipeline
             for(int i=0;i<feeds.Length;i++)
             {
                 int index=i;var f=feeds[index];
-                tasks.Add(Observe(10+index,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunV3Video(config,f.Spec,index,approval,selected,f.Warm,origin.Task,f.Start,p=>f.Emit(p,token),appState,status,scenes,preview,camera,token);})));
+                tasks.Add(Observe(10+index,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunV3Video(config,f.Spec,index,approval,selected,f.Warm,origin.Task,f.Start,p=>f.Emit(p,token),appState,status,scenes,preview,camera,f.TakeIdr,sample,token);})));
                 tasks.Add(Observe(20+index,async ()=>{
                     using var client=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
                     using var close=token.Register(client.Dispose);
                     await client.ConnectAsync(IPAddress.Loopback,f.Spec.Port,token);
-                    var begin=await f.Start.Task.WaitAsync(token);var output=client.GetStream();var interleave=new NativePacketInterleaver();
+                    var begin=await f.Start.Task.WaitAsync(token);var output=client.GetStream();var interleave=new NativePacketInterleaver(recoverStalls:true);int recoveryCount=0,dropped=0;
                     async Task Write(byte[] data)
                     {
                         token.ThrowIfCancellationRequested();using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(3));
@@ -407,7 +414,9 @@ internal static partial class NativeLivePipeline
                     {
                         Interlocked.Decrement(ref f.Packets);Interlocked.Add(ref f.Bytes,-packet.Raw.Length);
                         IReadOnlyList<FlvPacket> ready;
-                        try{ready=interleave.Offer(packet);}catch{NativeDiagnosticLog.Write("native.group.mux.failure",index,packet.Type,packet.Timestamp);throw;}
+                        try{ready=interleave.Offer(packet);}catch{NativeDiagnosticLog.Write("native.group.mux.failure",index,packet.Type,packet.Timestamp,interleave.FailureCode);throw;}
+                        if(interleave.InVideoGap)f.RequestIdr();
+                        if(recoveryCount!=interleave.RecoveryCount||dropped!=interleave.DroppedPackets){if(recoveryCount!=interleave.RecoveryCount)status($"Native group {index+1}: recovering a bounded A/V gap.");recoveryCount=interleave.RecoveryCount;dropped=interleave.DroppedPackets;NativeDiagnosticLog.Write("native.mux.recovery",index,recoveryCount,dropped,packet.Timestamp);}
                         foreach(var item in ready){await Write(item.Raw);f.MuxReady.MarkWritten(item.Type);}
                         if(Stopwatch.GetElapsedTime(last).TotalSeconds>=1){NativeDiagnosticLog.Write("native.group.queue",index,Volatile.Read(ref f.Packets),Interlocked.Read(ref f.Bytes),interleave.PendingPackets,interleave.PendingBytes,packet.Timestamp);last=Stopwatch.GetTimestamp();}
                     }
@@ -422,7 +431,7 @@ internal static partial class NativeLivePipeline
                 try
                 {
                     await peer.ConnectAsync(IPAddress.Loopback,port,token);
-                    var aac=Observe(3,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunLiveAac(peer.GetStream(),feeds[0].Start.Task,audioBarrier,p=>{foreach(var f in feeds)f.Emit(p,token);},token);}));
+                    var aac=Observe(3,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunLiveAac(peer.GetStream(),feeds[0].Start.Task,audioBarrier,p=>{foreach(var f in feeds)f.Emit(p,token);},token,true);}));
                     try{await await Task.WhenAny(mixer,aac);}
                     finally{stop.Cancel();peer.Dispose();try{await Task.WhenAll(mixer,aac);}catch{}}
                 }
@@ -439,6 +448,7 @@ internal static partial class NativeLivePipeline
                 await Task.Delay(Timeout.InfiniteTimeSpan,token);
             }));
             await Task.WhenAny(tasks.Append(failure.Signal));
+            if(stopRequested())return;
             ct.ThrowIfCancellationRequested();failure.ThrowIfReported();throw new IOException("Native worker ended unexpectedly.");
         }
         catch(Exception e) when(!ct.IsCancellationRequested){Report(6,e);failure.ThrowIfReported();throw;}
