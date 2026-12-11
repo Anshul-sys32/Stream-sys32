@@ -187,10 +187,10 @@ internal sealed partial class NativeEngineModule : IDisposable
             var test=Export<NvencTestCall>("ss32_amf_test");var bytes=new byte[4*1024*1024];
             var timer=System.Diagnostics.Stopwatch.StartNew();
             int result=test(1920,1080,60,4500,bytes,bytes.Length,out int length,out int stage,out int error);
-            timer.Stop();
-            bool aac=Export<IntCall>("ss32_aac_self_test")()==1;
-            NativeDiagnosticLog.Write("codec.aac.test",aac?1:0);
-            return (result==1&&length>0?$"AMD AMF 1080p60 synthetic H.264: {length} bytes; {timer.Elapsed.TotalMilliseconds:F1} ms including initialization.":$"AMD AMF hardware test failed: stage {stage}, status {error}.")+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
+            timer.Stop();NativeDiagnosticLog.Write("codec.amf.encode",result,length,stage,error,timer.Elapsed.TotalMilliseconds);
+            bool amfAac=Export<IntCall>("ss32_aac_self_test")()==1;
+            NativeDiagnosticLog.Write("codec.aac.test",amfAac?1:0);
+            return (result==1&&length>0?$"AMD AMF 1080p60 synthetic H.264: {length} bytes; {timer.Elapsed.TotalMilliseconds:F1} ms including initialization.":$"AMD AMF hardware test failed: stage {stage}, status {error}.")+"\nNative AAC synthetic encode: "+(amfAac?"passed":"failed or unavailable");
         }
         int driver=Export<NvencApiCall>("ss32_nvenc_max_api")(out uint major,out uint minor);
         string nvenc=driver==1?$"NVIDIA driver API {major}.{minor} (API query only; hardware encode not tested)":driver==0?"NVIDIA driver API not found":"NVIDIA driver API query failed";

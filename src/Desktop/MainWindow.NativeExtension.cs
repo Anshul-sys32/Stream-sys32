@@ -18,7 +18,7 @@ public partial class MainWindow
             NativeExtensionStatus.Text=engine==null?"Not installed":$"Installed · v{engine.Version} · ABI 1 · Windows x64\nDLL SHA-256: {engine.Hash}";
             // 0.2.3 is an isolated hardware-test candidate, not a validated live backend.
             bool hardwareTestOnly=engine?.Version=="0.2.3";
-            if(engine?.Version=="0.2.4")NativeExtensionStatus.Text+="\nExperimental AMD/NVIDIA live candidate. Run local codec, synthetic A/V and approved-window tests before enabling live streaming.";
+            if(engine?.Version=="0.2.4")NativeExtensionStatus.Text+="\nExperimental AMD/NVIDIA live candidate. NVIDIA preferred on mixed systems; AMD uses polling. Run local codec, synthetic A/V and approved-window tests before enabling live streaming.";
             if(hardwareTestOnly)NativeExtensionStatus.Text+="\nAMD/NVIDIA hardware-test candidate. Live integration is pending; use normal streaming or an older supported NVIDIA package.";
             EnableNativeExtension.IsEnabled=engine!=null&&!hardwareTestOnly;
             if(!EnableNativeExtension.IsEnabled)EnableNativeExtension.IsChecked=false;
