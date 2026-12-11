@@ -10,6 +10,7 @@ $root = (Resolve-Path -LiteralPath $Payload).Path
 $out = (Resolve-Path -LiteralPath $Output).Path
 if ($out.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or $out -eq $root) { throw 'Output must be outside the payload.' }
 $manifest = Join-Path $root 'update-files.json'
+$ownedList = Join-Path $root 'installer-owned-files.txt'
 $required = @('Desktop.exe','Desktop.dll','Desktop.deps.json','Desktop.runtimeconfig.json','StudioCore.dll','hostfxr.dll','coreclr.dll','StreamSys32.WindowCapture.dll')
 foreach ($relative in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) { throw "Missing self-contained payload file: $relative" }
@@ -17,8 +18,8 @@ foreach ($relative in $required) {
 if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $root 'Desktop.dll')).Version.ToString(3) -ne $version) { throw 'Payload version does not match VERSION.' }
 $items = @(Get-ChildItem -LiteralPath $root -Recurse -Force)
 if ($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { throw 'Reparse points are not allowed in the installer payload.' }
-$files = @($items | Where-Object { !$_.PSIsContainer -and $_.FullName -ne $manifest })
-if ($files.Count -lt 5 -or $files.Count -gt 4095) { throw 'Unexpected payload file count.' }
+$files = @($items | Where-Object { !$_.PSIsContainer -and $_.FullName -ne $manifest -and $_.FullName -ne $ownedList })
+if ($files.Count -lt 5 -or $files.Count -gt 4094) { throw 'Unexpected payload file count.' }
 if (($files | Measure-Object -Property Length -Sum).Sum -gt 1GB) { throw 'Payload exceeds updater expanded-size limit.' }
 $names = @($files | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/') } | Sort-Object)
 foreach ($name in $names) {
@@ -27,6 +28,8 @@ foreach ($name in $names) {
         if ($part -notmatch '^[a-zA-Z0-9_.-]+$' -or $part -in @('.','..') -or $part.EndsWith('.') -or $part.Split('.')[0] -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$') { throw "Invalid updater path: $name" }
     }
 }
+$names = @($names + 'installer-owned-files.txt' | Sort-Object)
+@($names + 'update-files.json') | Set-Content -LiteralPath $ownedList -Encoding ascii
 ConvertTo-Json -InputObject $names -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 $zip = Join-Path $out 'Stream-sys32-Windows-x64.zip'
 $setup = Join-Path $out 'Stream-sys32-Setup-x64.exe'
