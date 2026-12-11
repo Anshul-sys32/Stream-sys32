@@ -28,8 +28,10 @@ public sealed class RecoveryQualityAdvisor
     private int congestedSamples,stableSamples;
     public int RecommendedKbps{get;private set;}
     public bool ReadyToApply{get;private set;}
-    public RecoveryQualityAdvisor(int configuredKbps,int? ceilingKbps=null)
+    private readonly bool localDiscard;
+    public RecoveryQualityAdvisor(int configuredKbps,int? ceilingKbps=null,bool localDiscard=false)
     {
+        this.localDiscard=localDiscard;
         configured=Math.Clamp(configuredKbps,500,25000);
         maximum=Math.Clamp(ceilingKbps??configured,configured,25000);
         RecommendedKbps=configured;
@@ -41,7 +43,7 @@ public sealed class RecoveryQualityAdvisor
         // a dead connection. Sustained congestion across every destination is needed.
         bool congestion=reports.Count>0&&reports.All(r=>
             (r.AgeMilliseconds>=900||r.State is "buffer-full" or "stalled")&&
-            r.State is not ("failed" or "ended"));
+            (localDiscard?r.State=="discarding":r.State is not ("failed" or "ended" or "discarding")));
         bool measured=reports.Any(r=>r.UploadKbps>200);
         if(congestion&&measured)
         {
@@ -57,7 +59,7 @@ public sealed class RecoveryQualityAdvisor
         else
         {
             congestedSamples=0;
-            if(reports.Count>0&&reports.All(r=>r.State=="publishing"&&r.AgeMilliseconds<250&&r.UploadKbps>0))
+            if(reports.Count>0&&reports.All(r=>r.State==(localDiscard?"discarding":"publishing")&&r.AgeMilliseconds<250&&r.UploadKbps>0))
             {
                 stableSamples=Math.Min(120,stableSamples+1);
                 if(stableSamples>=90&&configured<maximum)
@@ -70,4 +72,12 @@ public sealed class RecoveryQualityAdvisor
         }
         return RecommendedKbps;
     }
+}
+
+// Only discard reports are eligible for LAN-only rate advice. Queue age is
+// measured on the PC transport, not fabricated from remote platform status.
+public static class LocalRelayQuality
+{
+    public static RelayMetrics WithPcQueue(RelayMetrics report,RecoveryBufferStats queue)
+        =>report.State=="discarding"?report with {Bytes=queue.Bytes,Tags=queue.Tags,AgeMilliseconds=queue.AgeMilliseconds,DroppedTags=queue.DroppedTags}:report;
 }

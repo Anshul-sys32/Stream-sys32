@@ -150,6 +150,16 @@ await NativeStartupTests.Run();
 SessionResilienceTests.Run();
 Check(RelayMetrics.TryParse("M 0 discarding 0 0 0 0 4500 0 -1",1,out var testIndex,out var testReport)&&testIndex==0&&testReport?.State=="discarding"&&testReport.UploadKbps==4500,"Local discard telemetry is distinct from publishing.");
 Check(!RelayMetrics.TryParse("M 1 discarding 0 0 0 0 4500 0 -1",1,out _,out _),"Reject out-of-range discard telemetry.");
+var localSlow=LocalRelayQuality.WithPcQueue(new RelayMetrics("discarding",0,0,0,0,2800,0),new RecoveryBufferStats(1000000,150,1500,0));
+var localAdvisor=new RecoveryQualityAdvisor(4500,null,true);
+var publishAdvisor=new RecoveryQualityAdvisor(4500);
+for(int i=0;i<5;i++){localAdvisor.Observe([localSlow]);publishAdvisor.Observe([localSlow]);}
+Check(localAdvisor.ReadyToApply&&localAdvisor.RecommendedKbps<4500,"Local test advice uses actual PC queue age and receipt rate.");
+Check(!publishAdvisor.ReadyToApply&&publishAdvisor.RecommendedKbps==4500,"Discard metrics cannot drive production rate advice.");
+var localRestore=new RecoveryQualityAdvisor(2000,4500,true);
+for(int i=0;i<90;i++)localRestore.Observe([new RelayMetrics("discarding",0,0,0,0,2000,0)]);
+Check(localRestore.ReadyToApply&&localRestore.RecommendedKbps>2000,"Local test rate recovers with stable receipt.");
+
 var expRates=new[]{new BitrateFeed(false,8000),new BitrateFeed(false,4500),new BitrateFeed(true,4500)};
 var expGraph=ExperimentalCapture.SharedVideoGraph(expRates,VideoPipeline.Compatible,720,"h264_nvenc");
 Check(expGraph.Contains("[0:v]split=2[src0][src1]")&&expGraph.Contains("split=2[enc0][enc1]")&&expGraph.Contains("[enc2]")&&expGraph.Split("scale=").Length==3,"Scale once per orientation.");

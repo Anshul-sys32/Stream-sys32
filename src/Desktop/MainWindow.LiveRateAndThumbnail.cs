@@ -25,7 +25,7 @@ public partial class MainWindow
             UpdateRateInput();
         }
         LiveRateCurrent.Text=active==null?"No active stream":$"Current: {active.BitrateSummary}";
-        LiveRateSuggestion.Text=active==null?"":active.HasIndependentRates?"Shared-rate recovery recommendation unavailable with independent rates.":$"Recovery recommendation: {active.RecommendedKbps:N0} kbps";
+        LiveRateSuggestion.Text=active==null?"":active.HasIndependentRates?"Shared-rate recovery recommendation unavailable with independent rates.":$"{(active.IsRelayTest?"Local LAN":"Recovery")} recommendation: {active.RecommendedKbps:N0} kbps";
         UseLiveSuggestedRate.IsEnabled=active!=null&&!active.HasIndependentRates;
         ApplyLiveRate.IsEnabled=RateAvailable(active);
         LiveRateStatus.Text=bitrateRestarting?"Reconnecting capture…":active==null?"Start a stream first.":active.CanChangeNativeBitrate?"Native: change the selected encoder group in place.":active.HasRecording?"Unavailable while recording.":!active.CanRestartBitrate?"Unavailable for this capture configuration or unconfirmed audio gain.":autoYouTubeTask is {IsCompleted:false}?"Wait for broadcast publication to finish.":"Apply a new bitrate when capture is active and controls are idle.";
@@ -49,7 +49,7 @@ public partial class MainWindow
         if(active.CanChangeNativeBitrate)
         {
             string nativeScope=index<0?"all active encoder groups":"the encoder group shared by "+rates[index].Label;
-            if(MessageBox.Show(this,$"Request {kbps} kbps for {nativeScope}? NVENC reconfigures without restarting; experimental failure may stop the session.","Native live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+            if(MessageBox.Show(this,$"Request {kbps} kbps for {nativeScope}? The native hardware encoder reconfigures without restarting; experimental failure may stop the session.","Native live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             if(session==active&&active.RequestNativeBitrate(index,kbps))Log("Native live bitrate requested; wait for encoder confirmation in log.");
             return;
         }
@@ -58,7 +58,7 @@ public partial class MainWindow
         try{groups=active.GroupCountAfterRate(index,kbps);}
         catch(ArgumentException ex){MessageBox.Show(this,ex.Message,"Live bitrate");return;}
         string scope=index<0?"all destinations (clears individual overrides)":rates[index].Label;
-        if(MessageBox.Show(this,$"Set {scope} to {kbps} kbps ({groups} encoder group(s))? All publishers reconnect, and playback may be interrupted. More encoder groups increase processing load. If the new configuration fails preflight the session stops.","Apply live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(this,$"Set {scope} to {kbps} kbps ({groups} encoder group(s))? All output links reconnect, and playback or local test receipt may be interrupted. More encoder groups increase processing load. If the new configuration fails preflight the session stops.","Apply live bitrate",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         if(session!=active||!RateAvailable(active))return;
         pendingBitrate=new(index,kbps,active.GameGainDb,active.MicGainDb,active.MicrophoneMuted,active.PushToTalkArmed,breakActive,cameraActive,endingActive);
         bitrateRestarting=true;Log("Manual bitrate change requested; preserving scene and audio settings.");

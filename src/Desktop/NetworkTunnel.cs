@@ -16,7 +16,7 @@ internal sealed record RouteConfig(RouteMode Mode, AdapterChoice? Adapter, IPEnd
 internal sealed record Target(string Label, Uri Server, string Key, bool Vertical, IPAddress? RemoteIp,int? BitrateOverride=null)
 {
     public int EffectiveKbps(int fallback)=>BitrateOverride??fallback;
-    public static Target LocalTest(BitrateFeed feed)=>new($"Local test · {(feed.Vertical?"Vertical":"Horizontal")} · {feed.Kbps} kbps",new Uri("rtmps://local-test.invalid/discard"),"",feed.Vertical,null,feed.Kbps);
+    public static Target LocalTest(BitrateFeed feed,int defaultKbps)=>new($"Local test · {(feed.Vertical?"Vertical":"Horizontal")}",new Uri("rtmps://local-test.invalid/discard"),"",feed.Vertical,null,feed.Kbps==defaultKbps?null:feed.Kbps);
     public bool IsLocalTest=>Server.IdnHost=="local-test.invalid"&&Key.Length==0;
 }
 

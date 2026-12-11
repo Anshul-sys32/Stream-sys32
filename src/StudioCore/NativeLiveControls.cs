@@ -42,7 +42,7 @@ public sealed class NativeFrameSchedule(long frequency)
 
 /// <summary>In-place shared-rate control; requires fresh telemetry from every publisher.
 /// The caller owns serialization and gives manual requests precedence.</summary>
-public sealed class NativeAdaptiveRate(int ceilingKbps)
+public sealed class NativeAdaptiveRate(int ceilingKbps,bool localDiscard=false)
 {
     private RecoveryQualityAdvisor? advisor;
     private int lastApplied;
@@ -53,10 +53,10 @@ public sealed class NativeAdaptiveRate(int ceilingKbps)
         if(advisor==null||lastApplied!=applied)
         {
             lastApplied=applied;changedAt=now;lastSample=-1;
-            advisor=new RecoveryQualityAdvisor(applied,ceilingKbps);
+            advisor=new RecoveryQualityAdvisor(applied,ceilingKbps,localDiscard);
         }
         if(lastSample>=0&&now-lastSample<1000)return null;
-        if(lastSample>=0&&now-lastSample>3000)advisor=new RecoveryQualityAdvisor(applied,ceilingKbps);
+        if(lastSample>=0&&now-lastSample>3000)advisor=new RecoveryQualityAdvisor(applied,ceilingKbps,localDiscard);
         lastSample=now;
         int suggestion=advisor.Observe(reports);
         if(now-changedAt<30000||!advisor.ReadyToApply||suggestion==applied)return null;

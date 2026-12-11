@@ -314,7 +314,7 @@ public partial class MainWindow : Window
         StopButton.Content=(session?.IsRelayTest==true||RelayStressTest?.IsChecked==true)?"Stop stress test":"Stop stream";
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing or recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {FpsValue.Text} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing; optional local recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {FpsValue.Text} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
@@ -771,7 +771,7 @@ public partial class MainWindow : Window
             {
                 var rates=rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray();
                 if(rates.Length==0)rates=new[]{new BitrateFeed(false,bitrate)};
-                foreach(var feed in BitrateGroups.Plan(rates))targets.Add(Target.LocalTest(feed));
+                foreach(var feed in BitrateGroups.Plan(rates))targets.Add(Target.LocalTest(feed,bitrate));
             }
             else foreach (var row in rows.Where(r => r.Enabled.IsChecked == true))
             {
@@ -794,7 +794,7 @@ public partial class MainWindow : Window
             }
             if (targets.Count > 16) throw new ArgumentException("Experimental build supports at most 16 outputs per session.");
             string? record = null;
-            if (!relayTest && Record.IsChecked == true)
+            if (Record.IsChecked == true)
             {
                 if (!Path.IsPathFullyQualified(RecordPath.Text) || !(RecordPath.Text.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase)||nativeFull&&RecordPath.Text.EndsWith(".flv",StringComparison.OrdinalIgnoreCase)) ||
                     File.Exists(RecordPath.Text)) throw new ArgumentException(nativeFull?"Choose a new absolute .mkv or .flv recording file.":"Choose a new absolute .mkv recording file.");
@@ -833,7 +833,7 @@ public partial class MainWindow : Window
             if(approvedApps!=null)consent+="\n\nApp audio: "+(appAudio?"Only the approved foreground process and its children; other apps are silent.":"Disabled; no system audio will be captured.")+" Microphone remains independent.";
             if(targets.Count>0)
             {
-                if(relayTest)consent+="\n\nLOCAL STRESS TEST ONLY: media will be discarded by the paired phone. No platform publishing, stream keys, recording or provider control.";
+                if(relayTest)consent+="\n\nLOCAL STRESS TEST ONLY: media will be discarded by the paired phone. No platform publishing, stream keys or provider control. "+(record==null?"Local recording is off.":"The explicitly selected local recording will be saved on this PC.")+"";
                 else {
                 consent+="\n\n"+(mode==RouteMode.Default?"Direct streaming may share your gaming network.":mode==RouteMode.AndroidFanout?"Stream keys are sent over the pinned encrypted connection to your paired phone. Verify the selected phone uplink. Wi-Fi may share the gaming internet connection.":"Streaming will use the selected protected adapter. Verify network isolation.");
                 if(mode!=RouteMode.AndroidFanout&&!nativeFull&&EnableNativeRtmp.IsChecked!=true)consent+=" FFmpeg receives stream keys in local process arguments.";
@@ -870,13 +870,13 @@ public partial class MainWindow : Window
                 if(enhancement!=null)consent+="\n\nVideo Enhancement enabled (GPU scaling and post-processing).";
                 if(EnableLiveData.IsChecked==true)consent+="\n\nThe selected local JSON data file may update only declared text or image bindings during this session. Verify the source; values may be visible to viewers.";
                 if(nativeV4&&CustomScenesEnabled.IsChecked==true&&customScenes.Count>0)consent+="\n\nCustom scenes with images, text and bounded GIF playback available in the live monitor; no additional capture sources.";
-                if(nativeAsync)consent+="\n\nExperimental NVENC completion-event mode: one frame in flight, no automatic fallback. "+(relayTest?"Local relay test; no internet publishing.":"Live publishing/recording is enabled for this selected route. Hardware stability and platform interoperability are not yet established; monitor output and stop if errors occur.");
+                if(nativeAsync)consent+="\n\nExperimental NVIDIA completion-event mode (AMD uses polling): one frame in flight, no automatic fallback. "+(relayTest?"Local relay test; no internet publishing.":"Live publishing/recording is enabled for this selected route. Hardware stability and platform interoperability are not yet established; monitor output and stop if errors occur.");
                 if(nativeV2&&EnableCamera.IsChecked==true)consent+="\n\nNative camera remains enabled until the session stops. AI segmentation is CPU inference with GPU blur/removal composition. Camera is omitted on the privacy slate or if frames are stale.";
                 if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
                 consent+=nativeV3?"\n\nNative v0.1.3+: switch to the approved app within 15 seconds. Black GPU privacy slate on lost focus/stale capture; resume only the same approved window identity. Already-approved encoded packets may drain. Up to two independent GPU capture/encode groups share AAC. Native FLV/MKV recording and live bitrate control. v0.1.4 additionally enables static scenes, a bounded opaque full-frame GIF overlay and optional low-resolution preview.":"\n\nNative v0.1.2: switch to the approved app within 15 seconds; lost focus or stale capture stops the session. Native FLV/MKV recording; no desktop preview or live bitrate changes.";
             }
-            bool nativeAutoAdapt=nativeV3&&!relayTest&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&rateGroups.Length==1&&!targets.Any(t=>t.BitrateOverride.HasValue);
-            if(nativeAutoAdapt)consent+="\n\nExperimental native adaptive bitrate: fresh shared phone publisher congestion reports can lower and gradually restore the bitrate without restarting. Manual changes disable automatic control.";
+            bool nativeAutoAdapt=nativeV3&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&rateGroups.Length==1&&!targets.Any(t=>t.BitrateOverride.HasValue);
+            if(nativeAutoAdapt)consent+="\n\nExperimental native adaptive bitrate: "+(relayTest?"local PC-to-phone queue and receipt metrics only (not WAN or platform capacity).":"fresh shared phone publisher congestion reports.")+" Can lower and gradually restore the bitrate without restarting. Manual changes disable automatic control.";
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
             Config.IsEnabled=false; StartButton.IsEnabled=false; captureProbeBusy=true;
             SessionStatus.Text="Testing capture engine…";
@@ -1043,7 +1043,7 @@ public partial class MainWindow : Window
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
             var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_h264":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues,BrowserFrames:browserFrames);
-            bool autoAdapt=!nativeFull&&!relayTest&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
+            bool autoAdapt=!nativeFull&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};
             captureProbeBusy=false;
@@ -1054,7 +1054,7 @@ public partial class MainWindow : Window
             StartPowerMonitor();
             ShowWorkflowMonitor();
             RefreshEnhancement();
-            if(nativeFull)Log($"Video pipeline: native WGC texture → NVENC + native AAC → FLV · {outputHeight}p · {fps} fps.");
+            if(nativeFull)Log($"Video pipeline: native WGC texture → hardware H.264 + native AAC → FLV · {outputHeight}p · {fps} fps.");
             else Log($"Video pipeline: {(gpuApp?"Windows Graphics Capture + GPU resize / ":"")}{GpuVideoPipeline.Label(pipeline)} · {outputHeight}p · {fps} fps · {ActualEncoder()}.");
             if(experimental)Log("Experimental GPU-first: NVENC P2 / low latency / no lookahead, "+(hasScenes?"compatible scene compositor":"shared resize per orientation")+". "+(approvedApps!=null?$"Selected-app source {ExperimentalCapture.AppSourceFps(fps,sourceLimit,gpuApp)} fps; CPU transfer remains. ":"")+(gamePriority?"Capture priority below normal requested.":"Capture priority unchanged."));
             pendingPhoneEffects=null; // Ownership transferred to the session.
@@ -1064,7 +1064,7 @@ public partial class MainWindow : Window
             StartPhoneControls(route,targets.Count>0);
             if(!relayTest)StartIngestHealth(targets);
             StartManagedYouTube(managedSelected,active);
-            if(relayTest)Log("LOCAL RELAY STRESS TEST: no internet publishing or recording.");
+            if(relayTest)Log("LOCAL RELAY STRESS TEST: no internet publishing. "+(record==null?"Recording off.":"Local recording enabled."));
             RefreshLivePreview();
             if(mode != RouteMode.Default && targets.Count>0) StartTelemetry(game,adapter);
             while(true)
@@ -1090,6 +1090,8 @@ public partial class MainWindow : Window
                     if(request.Index<0)targets=targets.Select(t=>t with {BitrateOverride=null}).ToList();
                     else targets=targets.Select((t,i)=>i==request.Index?t with {BitrateOverride=request.Kbps}:t).ToList();
                 }
+                if(relayTest)
+                    targets=BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(next)))).Select(feed=>Target.LocalTest(feed,next)).ToList();
                 capture=capture with {Bitrate=next,QualityCeilingKbps=Math.Max(bitrate,next)};
                 if(request!=null)
                 {

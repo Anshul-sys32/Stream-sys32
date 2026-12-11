@@ -52,3 +52,6 @@ Repeat the 1080p60 local relay baseline with the same native v0.2.0 extension. R
 
 ## Live publishing trial (v0.4.46)
 The optional v0.2.0 NVENC completion-event path may now be used with existing publishing routes. For a live trial, select one destination first, turn off Phone relay stress test, explicitly confirm the start dialog, and monitor platform ingest and native diagnostic events. Prefer an unlisted/private stream where supported. Stop manually if playback freezes, audio repeatedly recovers or ingestion fails. The local test harness deliberately remains restricted to discard-only tests. Phone raw encoding remains local-only; there is no automatic engine fallback. Do not share stream keys or pairing secrets.
+
+## Expanded local stress mode (v0.4.62)
+Optional PC-local recording, manual compatible encoder rate changes and opt-in LAN-only adaptation are available without internet publishing. Use existing capture approval, scene, audio, camera and preview controls. Tests may exercise two native encoder groups; existing hardware/group/recording constraints remain. The phone still discards all media; no stream keys or real publishing targets enter this route. For automated harness runs leave local recording off unless explicitly testing it. LAN rate advice is not WAN or ingest capacity.

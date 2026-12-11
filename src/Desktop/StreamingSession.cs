@@ -70,7 +70,7 @@ internal sealed class StreamingSession
             nativeManualRate=true;return control.Request(kbps);
         }
     }
-    public double PlannedUploadMbps=>targets.Sum(t=>(t.EffectiveKbps(config.Bitrate)+160)/1000.0);
+    public double PlannedUploadMbps=>targets.Sum(t=>(ActiveRate(t)+160)/1000.0);
     public int PlannedEncoderGroups=>BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null).Length;
     public bool HasIndependentRates=>targets.Any(t=>t.BitrateOverride.HasValue);
     public string BitrateSummary=>targets.Count==0?$"{ConfiguredKbps:N0} kbps":string.Join(" / ",targets.Select(ActiveRate).Distinct().OrderByDescending(x=>x).Select(x=>x.ToString("N0")))+" kbps";
@@ -87,7 +87,7 @@ internal sealed class StreamingSession
     public bool IsStopping=>lifetime.IsCancellationRequested;
     public bool IsRelayTest=>route.RelayTest;
     public bool HasRecording=>config.Recording!=null;
-    public bool CanRestartBitrate=>!config.NativeFull&&!IsRelayTest&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
+    public bool CanRestartBitrate=>!config.NativeFull&&!HasRecording&&config.PhoneEffects==null&&!IsStopping&&!Completion.IsCompleted&&GameGainConfirmed&&MicGainConfirmed;
     public sealed record DestinationView(string Label,string Format,string State,string Detail,bool Sending,bool Warning);
     public IReadOnlyList<DestinationView> DestinationViews()
     {
@@ -154,7 +154,7 @@ internal sealed class StreamingSession
         bool changed=!health.TryGetValue(i,out var previous)||previous.Report.State!=report.State;
         health[i]=(report,Environment.TickCount64);
         if(changed)status(target.Label+": "+report.State);
-        if(IsRelayTest||HasIndependentRates)return;
+        if(HasIndependentRates||IsRelayTest&&config.PhoneRawEncoding)return;
         lock(qualityGate)
         {
             var now=Environment.TickCount64;
@@ -311,14 +311,14 @@ internal sealed class StreamingSession
     public Task Completion { get; }
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
-        if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||config.Recording!=null||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
+        if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
         this.config = config; this.route = route; this.targets = targets;
         bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
         diagnostics=diagnostic;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
         if(diagnostic)NativeDiagnosticLog.Write("session.begin",config.OutputHeight,config.Fps,config.Bitrate,(int)route.Mode,config.NativeGpuAudio?1:0,config.NativeGameEndpoint!=null?1:0,config.NativeMicEndpoint!=null?1:0);
         if(config.NativeFull)NativeDiagnosticLog.Write("native.configuration",config.NativeEngine?.Version=="0.2.4"?204:config.NativeEngine?.Version=="0.2.2"?202:config.NativeEngine?.Version=="0.2.1"?201:config.NativeEngine?.Version=="0.2.0"?200:config.NativeEngine?.Version=="0.1.4"?104:config.NativeEngine?.Version=="0.1.3"?103:102,config.Display!=null?1:0,config.CameraDevice!=null?1:0,(int)config.CameraBackground,config.NativeAsync?1:0,config.NativeAutoRate?1:0);
-        quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps);recommended=config.Bitrate;
+        quality=new RecoveryQualityAdvisor(config.Bitrate,config.QualityCeilingKbps,route.RelayTest);recommended=config.Bitrate;
         if(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4")foreach(var group in BitrateGroups.Plan(targets.Select(t=>new BitrateFeed(t.Vertical,t.EffectiveKbps(config.Bitrate))),config.Recording!=null?config.Bitrate:null))nativeRates.Add((group.Vertical,group.Kbps),new(group.Kbps));
         if(config.NativeFull&&config.NativeEngine?.Version is ("0.2.2" or "0.2.4"))this.config=config=config with {LiveEnhancement=new(nativeRates.Count,config.Enhancement)};
         if(config.PushToTalkKey!=0&&config.MicrophoneDevice!=null)
@@ -326,8 +326,8 @@ internal sealed class StreamingSession
             if(!PushToTalkGate.ValidKey(config.PushToTalkKey))throw new ArgumentException("Invalid push-to-talk key.");
             pushToTalkGate=new PushToTalkGate();pushToTalkGate.SetArmed(config.InitialPttArmed);
         }
-        if(config.NativeAutoRate&&config.NativeFull&&!route.RelayTest&&route.Mode==RouteMode.AndroidFanout&&nativeRates.Count==1&&!HasIndependentRates&&!HasRecording)
-            nativeAutoRate=new NativeAdaptiveRate(config.Bitrate);
+        if(config.NativeAutoRate&&config.NativeFull&&route.Mode==RouteMode.AndroidFanout&&nativeRates.Count==1&&!HasIndependentRates&&!HasRecording)
+            nativeAutoRate=new NativeAdaptiveRate(config.Bitrate,route.RelayTest);
         if(NativePreviewAvailable)nativeScenes=new NativeSceneControl(nativeRates.Count,config.InitialBreak,config.InitialEnding);
         microphoneMuted=config.MicrophoneStartsMuted?1:0;
         gameGainDb=config.InitialGameGain;micGainDb=config.InitialMicGain;
@@ -753,7 +753,7 @@ internal sealed class StreamingSession
                     await PhoneFanout.PublishAsync(route,selected,attempt,status,(i,m)=>{
                         var pc=attempt.Stats;
                         linkHealth[sink.Label]=$"connected · PC queue {pc.Bytes/1024} KiB / {pc.AgeMilliseconds} ms · {pc.DroppedTags} tags discarded this attempt";
-                        ReportHealth(selected[i],m);
+                        ReportHealth(selected[i],route.RelayTest?LocalRelayQuality.WithPcQueue(m,pc):m);
                     },attempt.Token);
                     if(!ct.IsCancellationRequested&&!sink.InputEnded)throw new IOException("Relay ended.");
                 }
