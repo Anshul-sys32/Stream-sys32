@@ -1,0 +1,62 @@
+param([string]$Output = '.')
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Run this destructive installer smoke test only on a disposable Windows GitHub Actions runner.' }
+$out = (Resolve-Path -LiteralPath $Output).Path
+$setup = Join-Path $out 'Stream-sys32-Setup-x64.exe'
+$zip = Join-Path $out 'Stream-sys32-Windows-x64.zip'
+$install = Join-Path $env:LOCALAPPDATA 'Programs\Stream-sys32'
+$payload = Join-Path $install 'payload'
+$data = Join-Path $env:LOCALAPPDATA 'Stream-sys32'
+$reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Stream-sys32.Windows_is1'
+if ((Test-Path $install) -or (Test-Path $data) -or (Test-Path $reg)) { throw 'Expected a fresh disposable test user.' }
+$work = Join-Path $env:RUNNER_TEMP ('ss32-installer-smoke-' + [guid]::NewGuid().ToString('N'))
+function Run-Checked([string]$exe,[string[]]$argsList,[int]$timeoutMs=300000) {
+    $proc = Start-Process -FilePath $exe -ArgumentList $argsList -PassThru
+    try {
+        if (!$proc.WaitForExit($timeoutMs)) { $proc.Kill(); throw "Process timed out: $exe" }
+        if ($proc.ExitCode -ne 0) { throw "Process failed ($($proc.ExitCode)): $exe" }
+    } finally { $proc.Dispose() }
+}
+try {
+    New-Item -ItemType Directory -Path $data | Out-Null
+    $sentinel = Join-Path $data 'installer-smoke-preserve.txt'
+    Set-Content -LiteralPath $sentinel -Value 'user data' -Encoding utf8NoBOM
+    $log = Join-Path $work 'install.log'
+    New-Item -ItemType Directory -Path $work | Out-Null
+    Run-Checked $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/TASKS=desktopicon',('/LOG="' + $log + '"'))
+    if (!(Test-Path -LiteralPath (Join-Path $payload 'Desktop.exe'))) { throw 'Application not installed.' }
+    $extracted = Join-Path $work 'zip'
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip,$extracted)
+    $expected = @(Get-ChildItem -LiteralPath $extracted -Recurse -File -Force)
+    $actual = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
+    if ($expected.Count -ne $actual.Count) { throw 'Installer and update ZIP file counts differ.' }
+    foreach ($file in $expected) {
+        $relative = [IO.Path]::GetRelativePath($extracted,$file.FullName)
+        $installed = Join-Path $payload $relative
+        if (!(Test-Path -LiteralPath $installed -PathType Leaf) -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $installed).Hash) {
+            throw "Installed payload differs from updater ZIP: $relative"
+        }
+    }
+    Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-package') 30000
+    $entry = Get-ItemProperty -LiteralPath $reg
+    if ($entry.DisplayVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Installed version registration is wrong.' }
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Stream-sys32.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    if (!(Test-Path -LiteralPath $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne (Join-Path $payload 'Desktop.exe')) { throw 'Start menu shortcut missing or invalid.' }
+    # Simulate a new file introduced by an in-app update after the setup was run.
+    Set-Content -LiteralPath (Join-Path $payload 'future-update-owned.dll') -Value 'test'
+    $uninstaller = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
+    if ($uninstaller.Count -ne 1) { throw 'Expected exactly one uninstaller.' }
+    Run-Checked $uninstaller[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+    if (Test-Path -LiteralPath $payload) { throw 'Updater-managed payload was not removed.' }
+    if (Test-Path -LiteralPath $reg) { throw 'Uninstall registration remains.' }
+    if (Test-Path -LiteralPath $shortcut) { throw 'Start menu shortcut remains.' }
+    if (!(Test-Path -LiteralPath $sentinel) -or (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'user data') { throw 'Uninstall altered AppData.' }
+    Write-Host 'Installer smoke passed: exact updater payload, launch validation, registration, shortcut, removal and AppData preservation.'
+} catch {
+    if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 }
+    throw
+} finally {
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+    if (Test-Path -LiteralPath (Join-Path $data 'installer-smoke-preserve.txt')) { Remove-Item -LiteralPath (Join-Path $data 'installer-smoke-preserve.txt') -Force }
+}
