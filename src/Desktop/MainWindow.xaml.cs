@@ -310,12 +310,14 @@ public partial class MainWindow : Window
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
         WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
+        if(StressFeedOptions!=null)StressFeedOptions.Visibility=RelayStressTest?.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
         StartButton.Content=RelayStressTest?.IsChecked==true?"Start stress test":"Start streaming";
         StopButton.Content=(session?.IsRelayTest==true||RelayStressTest?.IsChecked==true)?"Stop stress test":"Stop stream";
         StopButton.Visibility=monitoring&&StopButton.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         if(page==4)
-            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing; optional local recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {FpsValue.Text} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {rows.Count(r=>r.Enabled.IsChecked==true)}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
+            WorkflowSummary.Text=(RelayStressTest?.IsChecked==true?"LOCAL STRESS TEST — no publishing; optional local recording\n":"")+$"Route: {SelectedRouteSummary.Text}\nVideo: {CaptureSourceSummary()} · {SelectedOutputHeight}p · {FpsValue.Text} fps\nGame / system audio: {(appCaptureSelected?(UseSelectedAppAudio?"Selected app audio (automatic)":"None"):AudioDevice.Text.Trim().Length==0?"None":AudioDevice.Text.Trim())}\nMicrophone: {(MicrophoneDevice.Text.Trim().Length==0?"None":MicrophoneDevice.Text.Trim()+(PushToTalkEnabled.IsChecked==true?" (push to talk · "+PushToTalkKeyText()+")":StartMicMuted.IsChecked==true?" (starts muted)":" (starts live)"))}\nCamera: {(EnableCamera.IsChecked==true?"Enabled":"Off")}\nEnabled feeds: {(RelayStressTest?.IsChecked==true?(StressFeedMode?.SelectedIndex switch {1=>"Horizontal",2=>"Vertical",3=>"Horizontal + vertical",_=>"Match enabled destinations (horizontal if none)"}):rows.Count(r=>r.Enabled.IsChecked==true).ToString())}\nCustom layout: {(UseCustomLayout.IsChecked==true?"Enabled":"Default")}\nRecording: {(Record.IsChecked==true?"Enabled":"Off")}";
     }
+    private void StressFeedChanged(object sender,SelectionChangedEventArgs e){if(IsLoaded)RefreshWorkflow();}
     private void NetworkChanged(object sender, SelectionChangedEventArgs? e)
     {
         if (AdapterPanel == null || PhonePanel == null || RouteHelp == null || GamePanel == null || PhoneModeCard == null || DedicatedModeCard == null || DirectModeCard == null || CompatibilityMode == null) return;
@@ -769,8 +771,7 @@ public partial class MainWindow : Window
             var keys = new HashSet<(string,string)>();
             if(relayTest)
             {
-                var rates=rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray();
-                if(rates.Length==0)rates=new[]{new BitrateFeed(false,bitrate)};
+                var rates=LocalStressFeeds.Select(StressFeedMode.SelectedIndex,bitrate,()=>rows.Where(r=>r.Enabled.IsChecked==true).Select(r=>new BitrateFeed(r.Format.SelectedIndex==1,BitrateGroups.ParseOverride(r.Rate.Text)??bitrate)).ToArray());
                 foreach(var feed in BitrateGroups.Plan(rates))targets.Add(Target.LocalTest(feed,bitrate));
             }
             else foreach (var row in rows.Where(r => r.Enabled.IsChecked == true))
