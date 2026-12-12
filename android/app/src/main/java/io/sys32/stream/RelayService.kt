@@ -44,6 +44,7 @@ class RelayService : Service() {
     private val permits = Semaphore(16)
     private val aiPermit = Semaphore(1)
     private val livePermit = Semaphore(1)
+    private val phoneCameraPermit=Semaphore(1)
     private val lifecycleLock = Any()
     @Volatile private var running = false
     @Volatile private var uplinkNetwork: Network? = null
@@ -216,7 +217,7 @@ class RelayService : Service() {
             }
             val input = client.inputStream
             val protocol = line(input)
-            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/RAWTEST/1","SS32/RAWAUDIO/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1")) return
+            if (protocol !in setOf("SS32/1","SS32/FANOUT/1","SS32/FANOUT/2","SS32/DISCARD/1","SS32/RAWTEST/1","SS32/RAWAUDIO/1","SS32/CHECK/1","SS32/AI/1","SS32/LIVE/1","SS32/CAMERA/1")) return
             if (!MessageDigest.isEqual(line(input).toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII))) {
                 if (protocol == "SS32/CHECK/1") {
                     client.outputStream.write("NO\n".toByteArray(Charsets.US_ASCII))
@@ -259,6 +260,14 @@ class RelayService : Service() {
             }
             if (protocol == "SS32/DISCARD/1") {
                 handleDiscard(client,input)
+                return
+            }
+            if(protocol=="SS32/CAMERA/1"){
+                if(!phoneCameraPermit.tryAcquire())return
+                try{
+                    client.soTimeout=5000
+                    RelayPhoneCamera.serve(input,client.outputStream)
+                }finally{phoneCameraPermit.release()}
                 return
             }
             if (protocol == "SS32/LIVE/1") {
@@ -477,6 +486,7 @@ class RelayService : Service() {
     private fun closeUplink() { uplinkSockets.forEach { runCatching { it.close() } } }
     private fun closeActive() { active.forEach { runCatching { it.close() } } }
     override fun onDestroy() {
+        RelayPhoneCamera.stop()
         PhoneEventLog.add("Relay stopped")
         synchronized(lifecycleLock) {
             running = false; uplinkNetwork = null; pair = ""; LiveControl.clear(); runCatching { server?.close() }; closeActive()
