@@ -54,7 +54,7 @@ public partial class MainWindow
         RenderSceneControls();
         RenderLiveDashboard(active);
         RenderLiveRate(active);
-        YouTubePublishButton.IsEnabled=active!=null&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
+        YouTubePublishButton.IsEnabled=active!=null&&!active.IsRelayTest&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
         if(active!=null)lastSuggestedBitrate=active.HasIndependentRates?0:active.RecommendedKbps;
         RecoveryBanner.Text=active?.RecoveryHeadline()??"Recovery: idle";
@@ -135,16 +135,41 @@ public partial class MainWindow
         var chats=chatRooms.Values.Where(room=>room.Id==phoneChatId).Select(room=>new PhoneChatSnapshot(room.Id,room.Label,room.Platform,room.ViewerText+" · "+room.Status,room.CanSend,room.Lines.TakeLast(40).ToArray())).ToArray();
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
         return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting,
-            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,CombinedRecoveryHealth());
+            phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,CombinedRecoveryHealth(),
+            LocalTest:active?.IsRelayTest==true,EndingActive:endingActive,CanEnding:active?.IsRelayTest==true&&active.CanSwitchEnding&&!sceneBusy&&!bitrateRestarting,
+            CustomActive:customActive,CanCustom:active?.IsRelayTest==true&&active.CanSwitchCustomScene&&!sceneBusy&&!endingActive&&!bitrateRestarting,
+            Scenes:active?.CustomScenes.Select((s,i)=>new PhoneSceneChoice(i,s.Name)).ToArray()??Array.Empty<PhoneSceneChoice>(),
+            CanMic:active?.CanToggleMicrophone==true&&!microphoneBusy&&!bitrateRestarting,MicMuted:active?.MicrophoneMuted!=false,
+            Ptt:active?.PushToTalkEnabled==true,PttArmed:active?.PushToTalkArmed==true,
+            CanRate:active?.IsRelayTest==true&&active.CanChangeNativeBitrate&&RateAvailable(active),
+            Rates:active?.DestinationRates().Select((r,i)=>new PhoneRateChoice(i,r.Label,r.Kbps)).ToArray()??Array.Empty<PhoneRateChoice>(),
+            CanStop:active?.IsRelayTest==true&&!active.IsStopping);
     }
     private async Task HandlePhoneCommand(PhoneLiveCommand cmd)
     {
-        if(session==null||bitrateRestarting)return;
+        var active=session;if(active==null||active.IsStopping||active.Completion.IsCompleted)return;
+        if(cmd.Action=="stop-test"&&active.IsRelayTest){RequestCaptureStop(StopInitiator.User,StopReason.StopButton);return;}
+        if(bitrateRestarting)return;
+        if(active.IsRelayTest&&cmd.Action.StartsWith("chat-",StringComparison.Ordinal))return;
         switch(cmd.Action)
         {
             case "preview":phonePreview=cmd.Enabled;RefreshLivePreview();break;
             case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false);break;
             case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true);break;
+            case "ending":if(active.IsRelayTest&&endingActive!=cmd.Enabled)await SwitchEndingSceneAsync();break;
+            case "custom":if(active.IsRelayTest&&cmd.Index is int scene&&scene>=-1&&scene<active.CustomScenes.Count&&active.CanSwitchCustomScene)await SelectCustomScene(active,scene);break;
+            case "mic-mute":
+                // Never remotely unmute or transmit through an armed PTT gate. The operator speaks/arms locally.
+                if(active.IsRelayTest&&cmd.Enabled&&active.CanToggleMicrophone&&!active.PushToTalkEnabled&&!active.MicrophoneMuted&&!microphoneBusy)
+                {microphoneBusy=true;try{await active.SetMicrophoneMutedAsync(true);}finally{microphoneBusy=false;RefreshLivePreview();}}
+                break;
+            case "ptt-arm":
+                if(active.IsRelayTest&&active.PushToTalkEnabled&&!cmd.Enabled&&active.CanToggleMicrophone)active.SetPushToTalkArmed(false);
+                break;
+            case "native-rate":
+                if(active.IsRelayTest&&active.CanChangeNativeBitrate&&RateAvailable(active)&&cmd.Index is int rateIndex&&rateIndex>=-1&&cmd.Kbps is int kbps&&kbps is >=500 and <=25000&&active.RequestNativeBitrate(rateIndex,kbps))
+                    Log("Phone local test: native encoder rate requested.");
+                break;
             case "chat-open":
                 if(AvailableChatAccounts().FirstOrDefault(a=>a.Id==cmd.Account) is { } selected)
                 {

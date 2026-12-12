@@ -368,6 +368,9 @@ class RelayService : Service() {
         if(!discardPermits.tryAcquire())return
         count.incrementAndGet();discardActive.incrementAndGet()
         val previewId = RelayPreview.open()
+        RelayTestAudio.open(previewId)
+        RelayTestMediaStats.open(previewId)
+        val intervalVideo=AtomicLong();val intervalAudio=AtomicLong();val intervalKeys=AtomicLong()
         PhoneEventLog.add("Local encoded relay test started")
         val diagnosticId=diagnosticDiscardId.incrementAndGet()
         android.util.Log.i("SS32Native","discard.begin $diagnosticId")
@@ -385,7 +388,9 @@ class RelayService : Service() {
             telemetry.scheduleAtFixedRate({
                 try {
                     val now=System.nanoTime()/1_000_000
-                    val rate=bytes.getAndSet(0)*8/(now-last).coerceAtLeast(1)
+                    val interval=(now-last).coerceAtLeast(1)
+                    val rate=bytes.getAndSet(0)*8/interval
+                    RelayTestMediaStats.sample(previewId,rate,intervalVideo.getAndSet(0),intervalAudio.getAndSet(0),intervalKeys.getAndSet(0),interval)
                     last=now
                     output.write("M 0 discarding 0 0 0 0 $rate 0 -1\n".toByteArray(Charsets.US_ASCII));output.flush()
                 } catch (_: Exception) { runCatching { client.close() } }
@@ -399,9 +404,10 @@ class RelayService : Service() {
                 val tag = reader.next() ?: break
                 client.soTimeout=7000
                 totalBytes+=tag.data.size+15L
-                if(tag.type==9&&tag.data.size>=2&&tag.data[1].toInt()==1){videoFrames++;if((tag.data[0].toInt() and 0xf0)==0x10)idrs++}
-                if(tag.type==8&&tag.data.size>=2&&tag.data[1].toInt()==1)audioFrames++
+                if(tag.type==9&&tag.data.size>=2&&tag.data[1].toInt()==1){videoFrames++;intervalVideo.incrementAndGet();if((tag.data[0].toInt() and 0xf0)==0x10){idrs++;intervalKeys.incrementAndGet()}}
+                if(tag.type==8&&tag.data.size>=2&&tag.data[1].toInt()==1){audioFrames++;intervalAudio.incrementAndGet()}
                 runCatching { RelayPreview.offer(previewId,tag) }
+                runCatching { RelayTestAudio.offer(previewId,tag) }
             }
         } catch(e: java.net.SocketTimeoutException){endReason="media-timeout"}
         catch(e: java.io.EOFException){endReason="partial-eof"}
@@ -411,7 +417,7 @@ class RelayService : Service() {
         finally {
             if(!running)endReason="relay-stopped"
             runCatching { client.close() };telemetry.shutdownNow()
-            RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
+            RelayTestAudio.close(previewId);RelayTestMediaStats.close(previewId);RelayPreview.close(previewId);discardActive.decrementAndGet();count.decrementAndGet();discardPermits.release()
             val duration=System.nanoTime()/1_000_000-startedAt
             PhoneEventLog.add("Local encoded relay test ended · $endReason · duration $duration ms · video $videoFrames · AAC $audioFrames · keyframes $idrs · media bytes $totalBytes")
             // Fixed event names and numeric counters only. Do not log peers, media or pairing material.

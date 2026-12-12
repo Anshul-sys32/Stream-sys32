@@ -180,6 +180,7 @@ public partial class MainWindow
         =>await BroadcastOperation(async (_,ct)=>{await LoadBroadcasts(ct);YouTubeBroadcastStatus.Text="Broadcasts refreshed.";});
     private async void UploadYouTubeThumbnail(object sender,RoutedEventArgs e)
     {
+        if(session?.IsRelayTest==true)return;
         if(youtube?.IsConnected!=true||youtubeOperation!=null||YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)
         {YouTubeBroadcastStatus.Text="Select a broadcast before uploading its thumbnail.";return;}
         var picker=new OpenFileDialog{Title="Choose YouTube thumbnail",Filter="JPEG or PNG (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"};
@@ -198,6 +199,7 @@ public partial class MainWindow
     private async void EndYouTubeBroadcast(object sender,RoutedEventArgs e)=>await TransitionYouTube("complete");
     private async Task TransitionYouTube(string state)
     {
+        if(session?.IsRelayTest==true){YouTubeBroadcastStatus.Text="Platform control is disabled during a local stress test.";return;}
         if(YouTubeBroadcastList.SelectedItem is not YouTubeBroadcast b)return;
         if(autoYouTubeTask is {IsCompleted:false}){YouTubeBroadcastStatus.Text="Automatic publication is checking ingest. Wait for its result or stop streaming.";return;}
         var active=session;

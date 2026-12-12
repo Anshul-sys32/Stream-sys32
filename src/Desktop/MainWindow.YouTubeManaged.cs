@@ -52,8 +52,8 @@ public partial class MainWindow
     private string ManagedYouTubeConsent(ManagedYouTube[] selected)=>selected.Length==0?"":"\n\nPublish prepared YouTube broadcasts after ingest is confirmed: "+string.Join(", ",selected.Select(m=>m.Broadcast.Title+" ("+m.Privacy+")"))+". Stop stream ends these broadcasts permanently.";
     private void StartManagedYouTube(ManagedYouTube[] selected,StreamingSession active)
     {
-        currentYouTube=selected;attemptedYouTubeLive.Clear();
-        if(selected.Length==0||youtube?.IsConnected!=true)return;
+        currentYouTube=active.IsRelayTest?Array.Empty<ManagedYouTube>():selected;attemptedYouTubeLive.Clear();
+        if(active.IsRelayTest||selected.Length==0||youtube?.IsConnected!=true)return;
         var stop=new CancellationTokenSource();autoYouTubeStop=stop;
         autoYouTubeTask=PublishManagedYouTube(youtube,selected,active,stop.Token);
     }
