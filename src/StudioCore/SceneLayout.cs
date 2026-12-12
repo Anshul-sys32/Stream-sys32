@@ -11,7 +11,7 @@ public sealed record LayerCrop(int Left=0,int Top=0,int Right=0,int Bottom=0)
             throw new ArgumentException("Crop percentages must leave at least 10% of the source on each axis.");
     }
 }
-public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true,SceneText? Text=null,SceneImageBinding? ImageBinding=null,BrowserSceneSource? Browser=null)
+public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int Width,int Height,LayerCrop Crop,string? Path=null,bool Visible=true,SceneText? Text=null,SceneImageBinding? ImageBinding=null,BrowserSceneSource? Browser=null,int CameraRoundness=0)
 {
     public void Validate(int w,int h)
     {
@@ -19,6 +19,7 @@ public sealed record LayoutLayer(LayoutSource Source,string Name,int X,int Y,int
            Width<32||Height<32||Width%2!=0||Height%2!=0||X<0||Y<0||X>w-Width||Y>h-Height||Crop==null)
             throw new ArgumentException("Layer must fit the fixed canvas; dimensions must be even and at least 32 px.");
         Crop.Validate();
+        if(CameraRoundness is <0 or >50||Source!=LayoutSource.Camera&&CameraRoundness!=0)throw new ArgumentException("Camera corner rounding must be 0–50% of the shorter side and is camera-only.");
         if(Source is LayoutSource.Image or LayoutSource.Gif)
         {
             if(string.IsNullOrWhiteSpace(Path)||Path.Length>1024||!System.IO.Path.IsPathFullyQualified(Path)||Path.Any(char.IsControl))
