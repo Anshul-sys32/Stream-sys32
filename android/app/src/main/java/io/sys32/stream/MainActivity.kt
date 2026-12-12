@@ -655,8 +655,10 @@ class MainActivity : Activity() {
         val custom=if(active)snap?.optInt("customActive",-1)?:-1 else -1
         liveStatus.text=if(!active)"Waiting for paired desktop session." else (if(localTest)"LOCAL TEST · " else "")+(if(ending)"Ending screen active" else if(brk)"Break screen active" else if(custom>=0)"Custom scene active" else if(cam)"Full-screen camera active" else "Stream layout active")
         endingButton.text=if(ending)"Resume previous scene" else "Show ending screen"
-        endingButton.isEnabled=active&&snap?.optBoolean("canEnding")==true
-        customSceneButton.isEnabled=active&&snap?.optBoolean("canCustom")==true
+        endingButton.visibility=if(localTest)View.VISIBLE else View.GONE
+        endingButton.isEnabled=localTest&&snap?.optBoolean("canEnding")==true
+        customSceneButton.visibility=if(localTest)View.VISIBLE else View.GONE
+        customSceneButton.isEnabled=localTest&&snap?.optBoolean("canCustom")==true
         for(view in listOf(testFeedButton,testAudioButton,testAudioStatus,testMicButton,testRateButton,stopTestButton))view.visibility=if(localTest)View.VISIBLE else View.GONE
         testFeedButton.isEnabled=localTest&&RelayPreview.feedCount()>1
         testFeedButton.text="Switch received feed · "+RelayPreview.feedLabel()
@@ -667,7 +669,7 @@ class MainActivity : Activity() {
         testAudioStatus.text=RelayTestAudio.status
         val ptt=snap?.optBoolean("ptt")==true
         testMicButton.text=if(ptt)"Disable PTT (arm locally on PC)" else "Mute microphone (unmute on PC)"
-        testMicButton.isEnabled=localTest&&snap?.optBoolean("canMic")==true&&(if(ptt)snap.optBoolean("pttArmed") else !snap.optBoolean("micMuted",true))
+        testMicButton.isEnabled=localTest&&snap?.optBoolean("canMic")==true&&(if(ptt)snap?.optBoolean("pttArmed")==true else snap?.optBoolean("micMuted",true)==false)
         testRateButton.isEnabled=localTest&&snap?.optBoolean("canRate")==true
         stopTestButton.isEnabled=localTest&&snap?.optBoolean("canStop")==true
         previewButton.text=if(preview)"Hide preview" else "Show preview"
