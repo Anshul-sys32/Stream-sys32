@@ -50,6 +50,20 @@ internal object RelayPreview {
             if (owner === id) { owner = sources.keys.firstOrNull(); config = sources[owner]; reset(); if (surface != null) status = "Waiting for relay feed" }
         }
     }
+    fun feedCount(): Int = synchronized(lock) { sources.size }
+    fun feedLabel(): String = synchronized(lock) {
+        if(owner==null) "No feed" else "Feed "+(sources.keys.indexOf(owner)+1)+" / "+sources.size
+    }
+    fun selectedSource(): Any? = synchronized(lock) { owner }
+    fun nextFeed() {
+        synchronized(lock) {
+            if(sources.size<2)return
+            val ids=sources.keys.toList()
+            val index=ids.indexOf(owner)
+            owner=ids[(index+1)%ids.size];config=sources[owner];reset()
+            if(surface!=null)status="Waiting for selected relay keyframe"
+        }
+    }
     private fun reset() { generation++; queue.clear(); queuedBytes = 0; needsKey = true }
 
     fun offer(id: Any, tag: FlvTag) {
