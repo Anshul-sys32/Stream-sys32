@@ -140,7 +140,7 @@ public partial class MainWindow
             var frame=await Task.Run(()=>PhoneCameraClient.PreviewAsync(route,timeout.Token));
             var image=BitmapSource.Create(NativeCameraMailbox.Width,NativeCameraMailbox.Height,96,96,PixelFormats.Bgra32,null,frame.Pixels,NativeCameraMailbox.Width*4);
             image.Freeze();
-            CameraStatus.Text=$"Phone camera frame received · age bound {frame.AgeMs} ms.";
+            CameraStatus.Text=$"Phone camera frame received · estimated age {frame.AgeMs} ms.";
             var window=new Window{Owner=this,Title="Phone camera snapshot (local only)",Width=680,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new System.Windows.Controls.Image{Source=image,Stretch=Stretch.Uniform}};
             ApplySecondaryTheme(window,this);window.ShowDialog();
         }
