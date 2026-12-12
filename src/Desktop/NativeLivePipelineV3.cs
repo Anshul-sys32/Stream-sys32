@@ -116,7 +116,10 @@ internal sealed partial class NativeEngineModule
                         if(camera==null)continue;
                         if(cameraSlot>=0)throw new IOException("Only one native camera layer is supported.");
                         cameraSlot=z;int slot=z;cameraPixels=new byte[NativeCameraMailbox.Bytes];cameraMask=new byte[NativeCameraMailbox.MaskBytes];
-                        var fx=config.CameraBackground==CameraEffect.None?null:Export<CameraLayerCall>("ss32_gpu_camera_layer");
+                        var shape=item.CameraRoundness>0?CameraLayerMask.Create(crop,item.CameraRoundness):null;
+                        var shaped=shape==null?null:new byte[NativeCameraMailbox.MaskBytes];
+                        if(shape!=null&&config.CameraBackground==CameraEffect.Blur)throw new IOException("Rounded camera with background blur is not supported by this native engine.");
+                        var fx=config.CameraBackground==CameraEffect.None&&shape==null?null:Export<CameraLayerCall>("ss32_gpu_camera_layer");
                         updateCamera=()=>{
                             if(!camera.Copy(cameraPixels,cameraMask,ref cameraSeen,out bool changed))
                             {
@@ -127,7 +130,12 @@ internal sealed partial class NativeEngineModule
                             long begin=Stopwatch.GetTimestamp();stage=17;
                             float x=(float)item.X/scene.Width,y=(float)item.Y/scene.Height,dw=(float)item.Width/scene.Width,dh=(float)item.Height/scene.Height,sx=crop.Left/100f,sy=crop.Top/100f,cw=(100-crop.Left-crop.Right)/100f,ch=(100-crop.Top-crop.Bottom)/100f;
                             if(fx==null)UploadPixels(slot,cameraPixels,640,360,x,y,dw,dh,sx,sy,cw,ch);
-                            else if(fx(source,slot,cameraPixels,cameraPixels.Length,cameraMask,cameraMask.Length,(int)config.CameraBackground,config.BlurStrength,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU camera effect failed.");}
+                            else{
+                                if(shape!=null)CameraLayerMask.Multiply(cameraMask,shape,shaped!);
+                                var alpha=shaped??cameraMask;
+                                int mode=shape!=null?2:(int)config.CameraBackground;
+                                if(fx(source,slot,cameraPixels,cameraPixels.Length,alpha,alpha.Length,mode,config.BlurStrength,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU camera effect failed.");}
+                            }
                             double ms=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;cameraUploads++;cameraUploadMs+=ms;cameraUploadMax=Math.Max(cameraUploadMax,ms);
                             if(!cameraLayerFresh){NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);status($"Native camera layer ready on encoder group {index+1}.");}
                             cameraLayerFresh=true;
