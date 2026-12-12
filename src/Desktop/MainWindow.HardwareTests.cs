@@ -49,7 +49,7 @@ public partial class MainWindow
         return process;
     }
     private static void EndLocalTest(Process process){try{if(!process.HasExited)process.Kill(true);}catch{}}
-    private void ShowHardwareTest(string title,string hint,FrameworkElement content,Func<CancellationToken,Task> run,TextBlock result)
+    private void ShowHardwareTest(string title,string hint,FrameworkElement content,Func<CancellationToken,Task> run,TextBlock result,string? failureMessage=null)
     {
         if(captureProbeBusy||pairingBusy||youtubeOperation!=null||session!=null)return;
         captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
@@ -70,7 +70,8 @@ public partial class MainWindow
         dialog.Loaded+=async (_,_)=>{
             try{status.Text="Local only · automatically stops after 30 seconds.";await run(stop.Token);outcome="Test finished.";}
             catch(OperationCanceledException) when(stop.IsCancellationRequested){outcome="Test stopped; device released.";}
-            catch{outcome="Test failed. Check the selected device, FFmpeg and Windows permissions.";}
+            catch when(stop.IsCancellationRequested){outcome="Test stopped; device released.";}
+            catch{outcome=failureMessage??"Test failed. Check the selected device, FFmpeg and Windows permissions.";}
             finally{done=true;dialog.Close();}
         };
         try{dialog.ShowDialog();}
@@ -80,6 +81,7 @@ public partial class MainWindow
     private void TestWebcam(object sender,RoutedEventArgs e)
     {
         string device=CameraDevice.Text.Trim();
+        if(device==PhoneCameraClient.DeviceName){TestPhoneWebcam();return;}
         if(device.Length==0){CameraStatus.Text="Detect and select a camera first.";return;}
         var preview=new WriteableBitmap(480,270,96,96,PixelFormats.Bgr24,null);
         var image=new Image{Source=preview,Width=480,Height=270,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center};
