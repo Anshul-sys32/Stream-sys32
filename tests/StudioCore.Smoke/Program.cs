@@ -6,6 +6,17 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 NativeEnginePackageTests.Run();
+var shape=CameraLayerMask.Create(new LayerCrop(),50);
+Check(shape[0]==0&&shape[96*192+96]==255,"Rounded camera clips corners, preserves center.");
+var opaqueShape=CameraLayerMask.Create(new LayerCrop(),0);
+Check(opaqueShape.All(x=>x==255),"Zero camera rounding is opaque.");
+var combinedShape=new byte[192*192];CameraLayerMask.Multiply(Enumerable.Repeat((byte)128,192*192).ToArray(),shape,combinedShape);
+Check(combinedShape[0]==0&&combinedShape[96*192+96]==128,"Rounded mask preserves segmentation alpha.");
+var roundedLayer=SceneLayout.Default(false).Layers[1] with {CameraRoundness=25};
+roundedLayer.Validate(1920,1080);
+Check(System.Text.Json.JsonSerializer.Deserialize<LayoutLayer>(System.Text.Json.JsonSerializer.Serialize(roundedLayer))!.CameraRoundness==25,"Camera roundness persists.");
+try{(roundedLayer with {CameraRoundness=51}).Validate(1920,1080);throw new Exception("Invalid rounding accepted.");}catch(ArgumentException){}
+
 
 Check(LocalStressFeeds.Select(0,4500,()=>Array.Empty<BitrateFeed>()).SequenceEqual(new[]{new BitrateFeed(false,4500)}),"Empty destination list defaults to horizontal stress test.");
 Check(LocalStressFeeds.Select(1,4500,()=>throw new Exception("Platform settings accessed")).Single()==new BitrateFeed(false,4500),"Explicit horizontal stress feed ignores destination fields.");
