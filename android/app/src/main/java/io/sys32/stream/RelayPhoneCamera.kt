@@ -14,7 +14,7 @@ import kotlin.math.abs
 
 /** Camera is activated only by the visible phone UI. The relay can read, never start it. */
 internal object RelayPhoneCamera {
-    data class Frame(val jpeg:ByteArray,val capturedNs:Long,val rotation:Int,val serial:Long)
+    data class Frame(val jpeg:ByteArray,val capturedNs:Long,val rotation:Int,val serial:Long,val mirrored:Boolean=false)
     private val lock=Any()
     private val handler by lazy { Handler(HandlerThread("Relay phone camera").apply{start()}.looper) }
     private var generation=0L
@@ -25,8 +25,11 @@ internal object RelayPhoneCamera {
     private var latest:Frame?=null
     private var lastPublish=0L
     private var manualRotation=0
+    private var mirror=false
+    fun mirrored():Boolean=synchronized(lock){mirror}
+    fun toggleMirror(){synchronized(lock){mirror=!mirror;latest=latest?.copy(mirrored=mirror,serial=++serial)}}
     fun rotationOffset():Int=synchronized(lock){manualRotation}
-    fun rotate(){synchronized(lock){manualRotation=(manualRotation+90)%360;latest=latest?.let{it.copy(rotation=(it.rotation+90)%360,serial=++serial)}}}
+    fun rotate(delta:Int){require(delta==90||delta==-90);synchronized(lock){manualRotation=(manualRotation+delta+360)%360;latest=latest?.let{it.copy(rotation=(it.rotation+delta+360)%360,serial=++serial)}}}
     @Volatile var enabled=false
         private set
     @Volatile var status="Phone camera off"
@@ -78,7 +81,7 @@ internal object RelayPhoneCamera {
                                 if(buffer.remaining() !in 4..512*1024)return@synchronized
                                 val capture=if(realtime&&image.timestamp in (now-250_000_000L)..now)image.timestamp else if(realtime)return@synchronized else now
                                 val jpeg=ByteArray(buffer.remaining());buffer.get(jpeg)
-                                latest=Frame(jpeg,capture,(rotation+manualRotation)%360,++serial);lastPublish=now
+                                latest=Frame(jpeg,capture,(rotation+manualRotation)%360,++serial,mirror);lastPublish=now
                                 status="Phone camera ready · "+size.width+"×"+size.height
                             }
                         }
@@ -127,7 +130,7 @@ internal object RelayPhoneCamera {
             val value=frame()
             val age=value?.let{(SystemClock.elapsedRealtimeNanos()-it.capturedNs)/1_000_000}?:Long.MAX_VALUE
             if(value==null||value.serial==sent||age !in 0L..250L){sink.writeInt(0);sink.flush();continue}
-            sink.writeInt(value.jpeg.size);sink.writeInt(age.toInt());sink.writeInt(value.rotation);sink.write(value.jpeg);sink.flush()
+            sink.writeInt(value.jpeg.size);sink.writeInt(age.toInt());sink.writeInt(value.rotation+if(value.mirrored)360 else 0);sink.write(value.jpeg);sink.flush()
             sent=value.serial
         }
     }
