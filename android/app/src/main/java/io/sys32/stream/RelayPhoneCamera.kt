@@ -24,6 +24,9 @@ internal object RelayPhoneCamera {
     private var reader:ImageReader?=null
     private var latest:Frame?=null
     private var lastPublish=0L
+    private var manualRotation=0
+    fun rotationOffset():Int=synchronized(lock){manualRotation}
+    fun rotate(){synchronized(lock){manualRotation=(manualRotation+90)%360;latest=latest?.let{it.copy(rotation=(it.rotation+90)%360,serial=++serial)}}}
     @Volatile var enabled=false
         private set
     @Volatile var status="Phone camera off"
@@ -75,7 +78,7 @@ internal object RelayPhoneCamera {
                                 if(buffer.remaining() !in 4..512*1024)return@synchronized
                                 val capture=if(realtime&&image.timestamp in (now-250_000_000L)..now)image.timestamp else if(realtime)return@synchronized else now
                                 val jpeg=ByteArray(buffer.remaining());buffer.get(jpeg)
-                                latest=Frame(jpeg,capture,rotation,++serial);lastPublish=now
+                                latest=Frame(jpeg,capture,(rotation+manualRotation)%360,++serial);lastPublish=now
                                 status="Phone camera ready · "+size.width+"×"+size.height
                             }
                         }
@@ -113,13 +116,14 @@ internal object RelayPhoneCamera {
     }
 
     // One outstanding pull at a time, no frame queue. Existing pinned TLS + token
-    // authenticate the receiver. Zero length means disabled, stale or no new image.
+    // authenticate the receiver. -1 means disabled; zero means no new fresh image.
     fun serve(input:InputStream,output:OutputStream){
         val source=DataInputStream(input);val sink=DataOutputStream(output)
         sink.write("OK\n".toByteArray(Charsets.US_ASCII));sink.flush()
         var sent=0L
         while(true){
             if(source.readUnsignedByte()!=1)throw IOException("Invalid camera request")
+            if(!enabled){sink.writeInt(-1);sink.flush();continue}
             val value=frame()
             val age=value?.let{(SystemClock.elapsedRealtimeNanos()-it.capturedNs)/1_000_000}?:Long.MAX_VALUE
             if(value==null||value.serial==sent||age !in 0L..250L){sink.writeInt(0);sink.flush();continue}
