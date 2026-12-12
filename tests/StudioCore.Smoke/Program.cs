@@ -7,6 +7,13 @@ void Check(bool condition, string message)
 DnsParserTests.Run();
 NativeEnginePackageTests.Run();
 
+Check(LocalStressFeeds.Select(0,4500,()=>Array.Empty<BitrateFeed>()).SequenceEqual(new[]{new BitrateFeed(false,4500)}),"Empty destination list defaults to horizontal stress test.");
+Check(LocalStressFeeds.Select(1,4500,()=>throw new Exception("Platform settings accessed")).Single()==new BitrateFeed(false,4500),"Explicit horizontal stress feed ignores destination fields.");
+Check(LocalStressFeeds.Select(2,4500,()=>throw new Exception("Platform settings accessed")).Single()==new BitrateFeed(true,4500),"Explicit portrait stress feed ignores destination fields.");
+Check(BitrateGroups.Plan(LocalStressFeeds.Select(3,4500,()=>throw new Exception("Platform settings accessed"))).SequenceEqual(new[]{new BitrateFeed(false,4500),new BitrateFeed(true,4500)}),"Dual local feed uses the production group planner.");
+Check(LocalStressFeeds.Select(0,4500,()=>new[]{new BitrateFeed(true,6000)}).Single()==new BitrateFeed(true,6000),"Match mode retains configured orientation and rate.");
+
+
 var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
 browserSource.Validate();
 var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);
