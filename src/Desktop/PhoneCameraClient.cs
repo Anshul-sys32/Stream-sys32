@@ -12,7 +12,7 @@ internal static class PhoneCameraClient
     internal const string DeviceName="Paired phone camera (SYS32 relay)";
     internal const int MaxAgeMs=250,MaxJpeg=512*1024;
     internal sealed record Frame(byte[] Pixels,long CapturedAt,int AgeMs);
-    private static async Task RunConnection(RouteConfig route,Func<Frame,bool> consume,Action<string> status,CancellationToken ct,int noFrameTimeoutMs=0)
+    private static async Task RunConnection(RouteConfig route,Func<Frame,bool> consume,Action<string> status,CancellationToken ct,int noFrameTimeoutMs=0,Action? clear=null)
     {
         if(route.Mode!=RouteMode.AndroidFanout||route.Adapter==null||route.Phone==null)throw new ArgumentException("Phone camera requires standard paired Phone relay.");
         using var handshake=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -36,7 +36,8 @@ internal static class PhoneCameraClient
             await tls.WriteAsync(request,deadline.Token);await tls.FlushAsync(deadline.Token);
             await tls.ReadExactlyAsync(header.AsMemory(0,4),deadline.Token);
             int size=BinaryPrimitives.ReadInt32BigEndian(header);
-            if(size!=0)
+            if(size==-1){clear?.Invoke();}
+            else if(size!=0)
             {
                 if(size is <4 or >MaxJpeg)throw new IOException("Invalid camera packet size.");
                 await tls.ReadExactlyAsync(header.AsMemory(4,8),deadline.Token);
@@ -87,7 +88,7 @@ internal static class PhoneCameraClient
                         if(!first){status("Phone camera first frame ready for native composition.");first=true;}
                     }
                     return true;
-                },status,ct);
+                },status,ct,clear:mailbox.Clear);
             }
             catch when(ct.IsCancellationRequested){break;}
             catch(Exception e){status($"Phone camera unavailable ({e.GetType().Name}); camera layer will clear, stream continues. Retrying paired connection.");}
