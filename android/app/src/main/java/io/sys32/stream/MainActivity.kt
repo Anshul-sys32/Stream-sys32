@@ -125,6 +125,12 @@ class MainActivity : Activity() {
     private var chatLabels=emptyList<String>()
     private var openedChat: String?=null
     private var liveForeground=false
+    private var phoneCameraFront=true
+    private var phoneCameraShown=0L
+    private lateinit var phoneCameraToggle:Button
+    private lateinit var phoneCameraLens:Button
+    private lateinit var phoneCameraStatus:TextView
+    private lateinit var phoneCameraImage:ImageView
     private lateinit var overviewTab: Button
     private lateinit var settingsTab: Button
     private var selectedPage = 0
@@ -411,6 +417,24 @@ class MainActivity : Activity() {
         liveMenu.block(navigationCard("Preview and scene controls  ›") { showPage(2) },10)
         liveMenu.block(navigationCard("Show comments  ›") { showPage(3) },6)
         home.block(liveMenu,14)
+        val cameraCard=card()
+        cameraCard.block(heading("Phone camera"))
+        cameraCard.block(caption("Enable here before preview or streaming. The paired PC receives camera frames only while this app stays visible. No microphone is captured."),6)
+        phoneCameraImage=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;visibility=View.GONE;contentDescription="Local phone camera preview"}
+        cameraCard.addView(phoneCameraImage,LinearLayout.LayoutParams(-1,dp(180)))
+        phoneCameraStatus=caption("Phone camera off");cameraCard.block(phoneCameraStatus,6)
+        phoneCameraToggle=button("Enable phone camera"){
+            if(RelayPhoneCamera.enabled)RelayPhoneCamera.stop()
+            else startPhoneCamera()
+            renderPhoneCamera()
+        }
+        phoneCameraLens=button("Lens: Front"){
+            phoneCameraFront=!phoneCameraFront
+            if(RelayPhoneCamera.enabled)startPhoneCamera()
+            renderPhoneCamera()
+        }
+        cameraCard.block(phoneCameraToggle,8);cameraCard.block(phoneCameraLens,6)
+        home.block(cameraCard,14)
         overview = scroll(home)
 
         val preferences = page()
@@ -782,7 +806,34 @@ class MainActivity : Activity() {
         updateDashboard()
     }
 
+    private fun startPhoneCamera(){
+        if(!liveForeground||RelayService.pairing().isBlank())return
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(Manifest.permission.CAMERA),43);return
+        }
+        @Suppress("DEPRECATION")
+        val rotation=windowManager.defaultDisplay.rotation
+        RelayPhoneCamera.start(this,phoneCameraFront,rotation)
+    }
+    private fun renderPhoneCamera(){
+        if(!::phoneCameraToggle.isInitialized)return
+        val enabled=RelayPhoneCamera.enabled
+        phoneCameraToggle.text=if(enabled)"Disable phone camera" else "Enable phone camera"
+        phoneCameraToggle.isEnabled=enabled||RelayService.pairing().isNotBlank()
+        phoneCameraLens.text=if(phoneCameraFront)"Lens: Front" else "Lens: Rear"
+        phoneCameraStatus.text=RelayPhoneCamera.status
+        val frame=if(liveForeground&&selectedPage==0)RelayPhoneCamera.frame() else null
+        if(frame==null){phoneCameraImage.setImageDrawable(null);phoneCameraImage.visibility=View.GONE;phoneCameraShown=0}
+        else{
+            phoneCameraImage.visibility=View.VISIBLE
+            if(phoneCameraShown!=frame.serial){
+                val bitmap=android.graphics.BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.size)
+                if(bitmap!=null){phoneCameraImage.setImageBitmap(bitmap);phoneCameraImage.rotation=frame.rotation.toFloat();phoneCameraShown=frame.serial}
+            }
+        }
+    }
     private fun updateDashboard() {
+        renderPhoneCamera()
         if(selectedPage==10&&::phoneLogText.isInitialized) {
             val value=PhoneEventLog.snapshot().ifBlank { "No events recorded" }
             if(phoneLogText.text.toString()!=value)phoneLogText.text=value
@@ -958,6 +1009,7 @@ class MainActivity : Activity() {
     }
     override fun onStop() {
         liveForeground=false
+        RelayPhoneCamera.stop()
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
         previewRequested=false;RelayPreview.show(null);testAudioRequested=false;RelayTestAudio.listen(false)
