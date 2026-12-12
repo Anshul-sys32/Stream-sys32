@@ -879,6 +879,11 @@ public partial class MainWindow : Window
                 if(NativeLivePipeline.Busy)throw new ArgumentException("A previous native GPU worker is still releasing resources.");
                 consent+=nativeV3?"\n\nNative v0.1.3+: switch to the approved app within 15 seconds. Black GPU privacy slate on lost focus/stale capture; resume only the same approved window identity. Already-approved encoded packets may drain. Up to two independent GPU capture/encode groups share AAC. Native FLV/MKV recording and live bitrate control. v0.1.4 additionally enables static scenes, a bounded opaque full-frame GIF overlay and optional low-resolution preview.":"\n\nNative v0.1.2: switch to the approved app within 15 seconds; lost focus or stale capture stops the session. Native FLV/MKV recording; no desktop preview or live bitrate changes.";
             }
+            if(EnableCamera.IsChecked==true&&UseCustomLayout.IsChecked==true&&rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Camera&&l.CameraRoundness>0)))
+            {
+                if(!nativeFull||!nativeV2)throw new ArgumentException("Rounded camera layers require the native camera-compatible engine.");
+                if(SelectedCameraEffect()==CameraEffect.Blur)throw new ArgumentException("Rounded camera layers support no background effect or background removal; set rounding to 0 for blur with this engine.");
+            }
             bool nativeAutoAdapt=nativeV3&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&rateGroups.Length==1&&!targets.Any(t=>t.BitrateOverride.HasValue);
             if(nativeAutoAdapt)consent+="\n\nExperimental native adaptive bitrate: "+(relayTest?"local PC-to-phone queue and receipt metrics only (not WAN or platform capacity).":"fresh shared phone publisher congestion reports.")+" Can lower and gradually restore the bitrate without restarting. Manual changes disable automatic control.";
             if(MessageBox.Show(this,consent+"\n\nStart the session?","Start stream",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
