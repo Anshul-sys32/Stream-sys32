@@ -666,7 +666,7 @@ class MainActivity : Activity() {
         RelayTestAudio.listen(testAudioRequested&&localTest)
         testAudioButton.text=if(testAudioRequested)"Pause received audio" else "Listen to received audio"
         testAudioButton.isEnabled=localTest
-        testAudioStatus.text=RelayTestAudio.status
+        testAudioStatus.text=RelayTestMediaStats.selected()+"\n"+RelayTestAudio.status
         val ptt=snap?.optBoolean("ptt")==true
         testMicButton.text=if(ptt)"Disable PTT (arm locally on PC)" else "Mute microphone (unmute on PC)"
         testMicButton.isEnabled=localTest&&snap?.optBoolean("canMic")==true&&(if(ptt)snap?.optBoolean("pttArmed")==true else snap?.optBoolean("micMuted",true)==false)
