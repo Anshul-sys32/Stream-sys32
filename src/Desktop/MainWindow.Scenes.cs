@@ -87,7 +87,8 @@ public partial class MainWindow
             if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6"} install)
             {
                 var names=await Task.Run(()=>{using var module=new NativeEngineModule(install);return module.NativeCameraNames();});
-                CameraChoices.ItemsSource=names;CameraChoices.SelectedItem=names.Contains(CameraDevice.Text)?CameraDevice.Text:null;
+                var choices=names.Append(PhoneCameraClient.DeviceName).Distinct(StringComparer.Ordinal).ToArray();
+                CameraChoices.ItemsSource=choices;CameraChoices.SelectedItem=choices.Contains(CameraDevice.Text)?CameraDevice.Text:null;
                 CameraStatus.Text=names.Length==0?"No Media Foundation cameras detected.":"Select a unique Media Foundation camera name.";
                 return;
             }
@@ -114,6 +115,37 @@ public partial class MainWindow
         }
         catch {CameraStatus.Text="Camera detection failed. Check FFmpeg and Windows camera permissions.";}
         finally {captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
+    }
+    private void SelectPhoneCamera(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy)return;
+        EnableCamera.IsChecked=true;
+        CameraChoices.SelectedItem=null;
+        CameraDevice.Text=PhoneCameraClient.DeviceName;
+        CameraStatus.Text="Paired phone camera selected. Start relay and enable camera on Android; preview here before streaming.";
+    }
+    private async void PreviewPhoneCamera(object sender,RoutedEventArgs e)
+    {
+        if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
+        if(NetworkMode.SelectedIndex!=0||Adapter.SelectedItem is not AdapterChoice adapter||
+            !StreamSys32.Studio.PhonePairing.TryParse(PhoneAddress.Text+"\n"+Fingerprint.Text+"\n"+Token.Password,out var endpoint,out var fingerprint,out var token)||
+            !System.Net.IPEndPoint.TryParse(endpoint,out var phone))
+        {CameraStatus.Text="Select standard Phone relay, the streaming adapter and valid pairing first.";return;}
+        captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        CameraStatus.Text="Waiting for an explicitly enabled phone camera frame…";
+        try
+        {
+            var route=new RouteConfig(RouteMode.AndroidFanout,adapter,phone,fingerprint,token,true);
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var frame=await Task.Run(()=>PhoneCameraClient.PreviewAsync(route,timeout.Token));
+            var image=BitmapSource.Create(NativeCameraMailbox.Width,NativeCameraMailbox.Height,96,96,PixelFormats.Bgra32,null,frame.Pixels,NativeCameraMailbox.Width*4);
+            image.Freeze();
+            CameraStatus.Text=$"Phone camera frame received · age bound {frame.AgeMs} ms.";
+            var window=new Window{Owner=this,Title="Phone camera snapshot (local only)",Width=680,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new System.Windows.Controls.Image{Source=image,Stretch=Stretch.Uniform}};
+            ApplySecondaryTheme(window,this);window.ShowDialog();
+        }
+        catch{CameraStatus.Text="No fresh phone camera frame. Update both apps, enable camera on Android, keep it visible and retry.";}
+        finally{captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
     }
     private void CameraChoiceChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
     {
