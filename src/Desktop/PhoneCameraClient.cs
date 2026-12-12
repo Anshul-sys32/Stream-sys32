@@ -42,13 +42,13 @@ internal static class PhoneCameraClient
                 if(size is <4 or >MaxJpeg)throw new IOException("Invalid camera packet size.");
                 await tls.ReadExactlyAsync(header.AsMemory(4,8),deadline.Token);
                 int age=BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(4,4)),rotation=BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(8,4));
-                if(age is <0 or >MaxAgeMs||rotation is not (0 or 90 or 180 or 270))throw new IOException("Invalid camera packet metadata.");
+                if(age is <0 or >MaxAgeMs||rotation is not (0 or 90 or 180 or 270 or 360 or 450 or 540 or 630))throw new IOException("Invalid camera packet metadata.");
                 byte[] jpeg=new byte[size];await tls.ReadExactlyAsync(jpeg,deadline.Token);
                 // The full request/response elapsed time is a conservative transport bound.
                 long captured=started-age;
                 if(Environment.TickCount64-captured<=MaxAgeMs)
                 {
-                    byte[] pixels=Decode(jpeg,rotation);
+                    byte[] pixels=Decode(jpeg,rotation%360,rotation>=360);
                     long ageNow=Environment.TickCount64-captured;
                     if(ageNow<=MaxAgeMs)
                     {
@@ -104,7 +104,7 @@ internal static class PhoneCameraClient
         await RunConnection(route,value=>{frame=value;return false;},_=>{},ct);
         return frame??throw new IOException("No camera frame received.");
     }
-    private static byte[] Decode(byte[] jpeg,int rotation)
+    private static byte[] Decode(byte[] jpeg,int rotation,bool mirror)
     {
         if(jpeg[0]!=255||jpeg[1]!=216||jpeg[^2]!=255||jpeg[^1]!=217)throw new IOException("Invalid JPEG camera frame.");
         using var stream=new MemoryStream(jpeg,false);
@@ -119,7 +119,7 @@ internal static class PhoneCameraClient
         byte[] result=new byte[NativeCameraMailbox.Bytes];for(int i=3;i<result.Length;i+=4)result[i]=255;
         for(int y=0;y<dh;y++)for(int x=0;x<dw;x++)
         {
-            int rx=x*rw/dw,ry=y*rh/dh;
+            int rx=(mirror?dw-1-x:x)*rw/dw,ry=y*rh/dh;
             int sx=rotation switch {90=>ry,180=>sw-1-rx,270=>sw-1-ry,_=>rx};
             int sy=rotation switch {90=>sh-1-rx,180=>sh-1-ry,270=>rx,_=>ry};
             int from=(sy*sw+sx)*4,to=((top+y)*w+left+x)*4;
