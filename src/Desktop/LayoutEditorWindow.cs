@@ -20,6 +20,8 @@ internal sealed class LayoutEditorWindow : Window
     private readonly ComboBox orientation=new();
     private readonly TextBlock sizeLabel=new(),message=new(),selectionLabel=new();
     private readonly TextBox[] values=Enumerable.Range(0,8).Select(_=>new TextBox{MinWidth=68,Margin=new Thickness(0,3,8,6)}).ToArray();
+    private readonly TextBox cameraRoundness=new(){MinWidth=68,Margin=new Thickness(0,3,8,6)};
+    private readonly StackPanel cameraShapePanel=new();
     private readonly CheckBox visible=new(){Content="Show layer in composed scene"};
     private readonly Dictionary<string,BitmapSource> media=new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<BrowserSceneSource,BitmapSource> browserPreview=new();
@@ -97,7 +99,9 @@ internal sealed class LayoutEditorWindow : Window
             var p=new StackPanel();p.Children.Add(Label(labels[i],muted));values[i].Background=field;values[i].Foreground=ink;
             values[i].TextChanged+=(_,_)=>{if(!updating)dirty=true;};p.Children.Add(values[i]);Grid.SetRow(p,i/2);Grid.SetColumn(p,i%2);props.Children.Add(p);
         }
-        panel.Children.Add(props);panel.Children.Add(Button("Apply position / size / crop",()=>{if(ApplyFields())Refresh();}));
+        panel.Children.Add(props);
+        cameraShapePanel.Children.Add(Label("Camera corner rounding (0–50% of shorter side)",muted));cameraRoundness.Background=field;cameraRoundness.Foreground=ink;cameraRoundness.TextChanged+=(_,_)=>{if(!updating)dirty=true;};cameraShapePanel.Children.Add(cameraRoundness);cameraShapePanel.Children.Add(Label("0 = square corners; 50 = fully rounded. Use a square crop for a circular camera.",muted));panel.Children.Add(cameraShapePanel);
+        panel.Children.Add(Button("Apply position / size / crop / shape",()=>{if(ApplyFields())Refresh();}));
         message.Foreground=muted;message.TextWrapping=TextWrapping.Wrap;message.Margin=new Thickness(0,10,0,0);panel.Children.Add(message);
         var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);root.Children.Add(grid);Content=root;
         updating=true;orientation.SelectedIndex=0;updating=false;Refresh();
@@ -130,6 +134,8 @@ internal sealed class LayoutEditorWindow : Window
         var layer=Layers[selected];selectionLabel.Text=layer.Name;
         visible.IsEnabled=!staticScene||layer.Source is LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser;
         visible.IsChecked=layer.Visible;
+        cameraShapePanel.Visibility=layer.Source==LayoutSource.Camera&&!staticScene?Visibility.Visible:Visibility.Collapsed;
+        cameraRoundness.Text=layer.CameraRoundness.ToString(CultureInfo.InvariantCulture);
         int[] v={layer.X,layer.Y,layer.Width,layer.Height,layer.Crop.Left,layer.Crop.Top,layer.Crop.Right,layer.Crop.Bottom};
         for(int i=0;i<v.Length;i++)values[i].Text=v[i].ToString(CultureInfo.InvariantCulture);
         updating=was;dirty=false;
@@ -139,7 +145,8 @@ internal sealed class LayoutEditorWindow : Window
         if(!dirty)return true;
         var n=new int[8];
         for(int i=0;i<n.Length;i++)if(!int.TryParse(values[i].Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out n[i])){message.Text="Enter whole numbers in each transform field.";return false;}
-        var l=Layers[selected] with {X=n[0],Y=n[1],Width=n[2],Height=n[3],Crop=new(n[4],n[5],n[6],n[7])};
+        int rounding=0;if(Layers[selected].Source==LayoutSource.Camera&&!int.TryParse(cameraRoundness.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out rounding)){message.Text="Enter camera rounding from 0 to 50.";return false;}
+        var l=Layers[selected] with {CameraRoundness=rounding,X=n[0],Y=n[1],Width=n[2],Height=n[3],Crop=new(n[4],n[5],n[6],n[7])};
         try{l.Validate(W,H);Layers[selected]=l;dirty=false;message.Text="Transform applied.";return true;}
         catch(ArgumentException ex){message.Text=ex.Message;return false;}
     }
@@ -330,6 +337,7 @@ internal sealed class LayoutEditorWindow : Window
             if(staticScene&&(l.Source is LayoutSource.Screen or LayoutSource.Camera))continue;
             if(cleanPreview&&(!l.Visible||l.Source==LayoutSource.Camera&&!cameraEnabled))continue;
             var content=new Grid{ClipToBounds=true,Background=l.Source==LayoutSource.Screen?new SolidColorBrush(Color.FromRgb(31,48,65)):l.Source==LayoutSource.Camera?new SolidColorBrush(Color.FromRgb(63,52,91)):Brushes.Transparent};
+            if(l.Source==LayoutSource.Camera&&l.CameraRoundness>0){double radius=Math.Min(l.Width,l.Height)*l.CameraRoundness/100.0;content.Clip=new RectangleGeometry(new Rect(0,0,l.Width,l.Height),radius,radius);}
             var img=Thumbnail(l);
             if(img!=null&&l.Source==LayoutSource.Screen)content.Background=Brushes.Transparent;
             if(img!=null)content.Children.Add(new Image{Source=img,Stretch=Stretch.Uniform,IsHitTestVisible=false});
@@ -352,7 +360,7 @@ internal sealed class LayoutEditorWindow : Window
                 var o=original;
                 var next=resizing?o with{Width=Even(Math.Clamp(o.Width+dx,32,W-o.X)),Height=Even(Math.Clamp(o.Height+dy,32,H-o.Y))}:
                     o with{X=Math.Clamp(o.X+dx,0,W-o.Width),Y=Math.Clamp(o.Y+dy,0,H-o.Height)};
-                Layers[index]=next;box.Width=next.Width;box.Height=next.Height;Canvas.SetLeft(box,next.X);Canvas.SetTop(box,next.Y);LoadFields();
+                Layers[index]=next;if(next.Source==LayoutSource.Camera&&next.CameraRoundness>0){double radius=Math.Min(next.Width,next.Height)*next.CameraRoundness/100.0;content.Clip=new RectangleGeometry(new Rect(0,0,next.Width,next.Height),radius,radius);}box.Width=next.Width;box.Height=next.Height;Canvas.SetLeft(box,next.X);Canvas.SetTop(box,next.Y);LoadFields();
             };
             box.MouseLeftButtonUp+=(_,e)=>{if(activeBorder!=box)return;dragging=false;activeBorder=null;box.ReleaseMouseCapture();Refresh();e.Handled=true;};
             box.LostMouseCapture+=(_,_)=>{if(activeBorder==box){dragging=false;activeBorder=null;LoadFields();}};
