@@ -984,6 +984,7 @@ public partial class MainWindow : Window
                     Log("Continuing without camera by user choice.");
                 }
             }
+            Log(cameraDevice==null?"Camera input disabled for this session.":nativeFull?"Camera input enabled: Media Foundation; actual frame readiness will be reported during capture.":"Camera input enabled: DirectShow; input probe passed.");
             if(!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true||cameraDevice!=null))
             {
                 using var sceneTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
