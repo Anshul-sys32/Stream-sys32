@@ -120,7 +120,7 @@ internal sealed partial class NativeEngineModule
                         updateCamera=()=>{
                             if(!camera.Copy(cameraPixels,cameraMask,ref cameraSeen,out bool changed))
                             {
-                                if(cameraLayerFresh){if(Export<SceneCall>("ss32_gpu_texture_layer_clear")(source,slot)!=1)throw new IOException("Native camera layer clear failed.");cameraLayerFresh=false;if(!RecomposeEngine)needFresh=true;NativeDiagnosticLog.Write("native.camera.stale",index);}
+                                if(cameraLayerFresh){if(Export<SceneCall>("ss32_gpu_texture_layer_clear")(source,slot)!=1)throw new IOException("Native camera layer clear failed.");cameraLayerFresh=false;if(!RecomposeEngine)needFresh=true;NativeDiagnosticLog.Write("native.camera.stale",index);status($"Native camera frame stale; camera layer cleared on encoder group {index+1}.");}
                                 cameraSeen=0;return;
                             }
                             if(!changed&&cameraLayerFresh)return;
@@ -129,7 +129,7 @@ internal sealed partial class NativeEngineModule
                             if(fx==null)UploadPixels(slot,cameraPixels,640,360,x,y,dw,dh,sx,sy,cw,ch);
                             else if(fx(source,slot,cameraPixels,cameraPixels.Length,cameraMask,cameraMask.Length,(int)config.CameraBackground,config.BlurStrength,x,y,dw,dh,sx,sy,cw,ch)!=1){error=Error();throw new IOException("Native GPU camera effect failed.");}
                             double ms=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;cameraUploads++;cameraUploadMs+=ms;cameraUploadMax=Math.Max(cameraUploadMax,ms);
-                            if(!cameraLayerFresh)NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);
+                            if(!cameraLayerFresh){NativeDiagnosticLog.Write("native.camera.layer",index,slot,(int)config.CameraBackground,ms);status($"Native camera layer ready on encoder group {index+1}.");}
                             cameraLayerFresh=true;
                         };
                     }
@@ -394,7 +394,7 @@ internal static partial class NativeLivePipeline
         }
         try
         {
-            if(camera!=null)tasks.Add(Observe(7,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunNativeCamera(config,camera,token);})));
+            if(camera!=null)tasks.Add(Observe(7,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunNativeCamera(config,camera,status,token);})));
             var selected=SelectWindow();
             for(int i=0;i<feeds.Length;i++)
             {
