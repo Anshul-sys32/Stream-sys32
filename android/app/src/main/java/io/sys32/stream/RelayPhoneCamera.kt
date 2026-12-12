@@ -98,6 +98,7 @@ internal object RelayPhoneCamera {
                                             set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON)
                                         }.build()
                                         value.setRepeatingRequest(request,null,handler)
+                                        Unit
                                     }catch(e:Exception){fail(epoch,"Phone camera capture failed: "+e.javaClass.simpleName)}
                                 }
                                 override fun onConfigureFailed(value:CameraCaptureSession){value.close();fail(epoch,"Phone camera configuration unavailable")}
