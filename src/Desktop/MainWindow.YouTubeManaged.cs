@@ -55,6 +55,7 @@ public partial class MainWindow
         currentYouTube=selected;attemptedYouTubeLive.Clear();
         if(selected.Length==0||youtube?.IsConnected!=true)return;
         var stop=new CancellationTokenSource();autoYouTubeStop=stop;
+        if(active.IsRelayTest){stop.Cancel();return;}
         autoYouTubeTask=PublishManagedYouTube(youtube,selected,active,stop.Token);
     }
     private async Task PublishManagedYouTube(YouTubeOAuth client,ManagedYouTube[] selected,StreamingSession active,CancellationToken ct)
