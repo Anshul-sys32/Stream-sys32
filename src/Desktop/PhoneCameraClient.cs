@@ -24,6 +24,7 @@ internal static class PhoneCameraClient
         await tls.FlushAsync(handshake.Token);
         byte[] ack=new byte[3];await tls.ReadExactlyAsync(ack,handshake.Token);
         if(!ack.AsSpan().SequenceEqual("OK\n"u8))throw new IOException("Phone camera protocol unavailable.");
+        handshake.CancelAfter(Timeout.InfiniteTimeSpan);
         status("Phone camera connected; enable camera in the Android relay app.");
         byte[] header=new byte[12],request=new byte[]{1};long last=Environment.TickCount64;
         int count=0,dropped=0,maxAge=0;long totalAge=0;
@@ -60,7 +61,7 @@ internal static class PhoneCameraClient
             long now=Environment.TickCount64;
             if(now-last>=5000)
             {
-                status($"Phone camera: {count*1000.0/(now-last):F1} frames/s · age upper bound {(count==0?0:totalAge/(double)count):F0} ms avg / {maxAge} ms max · stale drops {dropped}.");
+                status($"Phone camera: {count*1000.0/(now-last):F1} frames/s · estimated age {(count==0?0:totalAge/(double)count):F0} ms avg / {maxAge} ms max · stale drops {dropped}.");
                 count=dropped=maxAge=0;totalAge=0;last=now;
             }
             await Task.Delay((int)Math.Max(5,66-(Environment.TickCount64-started)),ct);
