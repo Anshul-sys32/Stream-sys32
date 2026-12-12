@@ -14,13 +14,15 @@ internal object LiveControl {
     @Volatile var connected=false
         private set
 
-    fun send(action:String,enabled:Boolean=false,account:String?=null,text:String?=null):Boolean {
-        if(action !in setOf("preview","break","camera","chat-open","chat-close","chat-send"))return false
+    fun send(action:String,enabled:Boolean=false,account:String?=null,text:String?=null,index:Int?=null,kbps:Int?=null):Boolean {
+        if(action !in setOf("preview","break","camera","ending","custom","mic-mute","ptt-arm","native-rate","stop-test","chat-open","chat-close","chat-send"))return false
         if(account!=null&&account.length>256)return false
         if(text!=null&&(text.isBlank()||text.length>200||text.any{it.isISOControl()}))return false
         val cmd=JSONObject().put("action",action).put("enabled",enabled)
         if(account!=null)cmd.put("account",account)
         if(text!=null)cmd.put("text",text)
+        if(index!=null)cmd.put("index",index)
+        if(kbps!=null)cmd.put("kbps",kbps)
         synchronized(lock){return connected&&commands.offer(cmd)}
     }
     fun clear()=synchronized(lock){connected=false;snapshot=null;commands.clear()}
@@ -37,6 +39,8 @@ internal object LiveControl {
                 val state=JSONObject(String(bytes,Charsets.UTF_8))
                 require(state.optJSONArray("accounts")?.length()?.let{it<=17}==true)
                 require(state.optJSONArray("chats")?.length()?.let{it<=32}==true)
+                require((state.optJSONArray("scenes")?.length()?:0)<=4)
+                require((state.optJSONArray("rates")?.length()?:0)<=16)
                 val cmd=synchronized(lock) {
                     if(!connected)throw EOFException()
                     snapshot=state
