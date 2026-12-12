@@ -82,12 +82,12 @@ internal object RelayPhoneCamera {
                     }
                 },handler)
                 manager.openCamera(id,object:CameraDevice.StateCallback(){
-                    override fun onOpened(camera:CameraDevice)=synchronized(lock){
+                    override fun onOpened(camera:CameraDevice):Unit=synchronized(lock){
                         if(!enabled||generation!=epoch){camera.close();return@synchronized}
                         device=camera
                         try{
                             camera.createCaptureSession(listOf(images.surface),object:CameraCaptureSession.StateCallback(){
-                                override fun onConfigured(value:CameraCaptureSession)=synchronized(lock){
+                                override fun onConfigured(value:CameraCaptureSession):Unit=synchronized(lock){
                                     if(!enabled||generation!=epoch){value.close();return@synchronized}
                                     session=value
                                     try{
@@ -121,7 +121,7 @@ internal object RelayPhoneCamera {
             if(source.readUnsignedByte()!=1)throw IOException("Invalid camera request")
             val value=frame()
             val age=value?.let{(SystemClock.elapsedRealtimeNanos()-it.capturedNs)/1_000_000}?:Long.MAX_VALUE
-            if(value==null||value.serial==sent||age !in 0..250){sink.writeInt(0);sink.flush();continue}
+            if(value==null||value.serial==sent||age !in 0L..250L){sink.writeInt(0);sink.flush();continue}
             sink.writeInt(value.jpeg.size);sink.writeInt(age.toInt());sink.writeInt(value.rotation);sink.write(value.jpeg);sink.flush()
             sent=value.serial
         }
