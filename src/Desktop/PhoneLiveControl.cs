@@ -11,8 +11,10 @@ namespace StreamSys32.Desktop;
 
 internal sealed record PhoneChatAccount(string Id,string Label,string Platform);
 internal sealed record PhoneChatSnapshot(string Id,string Label,string Platform,string Status,bool CanSend,string[] Lines);
-internal sealed record PhoneLiveSnapshot(bool Active,bool BreakActive,bool CameraActive,bool CanBreak,bool CanCamera,bool Preview,byte[]? Image,PhoneChatAccount[] Accounts,PhoneChatSnapshot[] Chats,string Result,string RecoveryHealth);
-internal sealed record PhoneLiveCommand(string Action,bool Enabled=false,string? Account=null,string? Text=null);
+internal sealed record PhoneSceneChoice(int Index,string Name);
+internal sealed record PhoneRateChoice(int Index,string Label,int Kbps);
+internal sealed record PhoneLiveSnapshot(bool Active,bool BreakActive,bool CameraActive,bool CanBreak,bool CanCamera,bool Preview,byte[]? Image,PhoneChatAccount[] Accounts,PhoneChatSnapshot[] Chats,string Result,string RecoveryHealth,bool LocalTest=false,bool EndingActive=false,bool CanEnding=false,int CustomActive=-1,bool CanCustom=false,PhoneSceneChoice[]? Scenes=null,bool CanMic=false,bool MicMuted=true,bool Ptt=false,bool PttArmed=false,bool CanRate=false,PhoneRateChoice[]? Rates=null,bool CanStop=false);
+internal sealed record PhoneLiveCommand(string Action,bool Enabled=false,string? Account=null,string? Text=null,int? Index=null,int? Kbps=null);
 
 internal static class PhoneLiveControl
 {
@@ -45,7 +47,7 @@ internal static class PhoneLiveControl
             if(length is <1 or >MaxCommand)throw new IOException("Invalid live command.");
             var command=new byte[length];await tls.ReadExactlyAsync(command,deadline.Token);
             var request=JsonSerializer.Deserialize<PhoneLiveCommand>(command,Json);
-            if(request!=null&&request.Action is ("preview" or "break" or "camera" or "chat-open" or "chat-close" or "chat-send"))
+            if(request!=null&&request.Action is ("preview" or "break" or "camera" or "ending" or "custom" or "mic-mute" or "ptt-arm" or "native-rate" or "stop-test" or "chat-open" or "chat-close" or "chat-send"))
             {
                 if(request.Account?.Length>256||request.Text?.Length>200)throw new IOException("Invalid command.");
                 await handle(request);
