@@ -37,27 +37,30 @@ internal sealed partial class NativeEngineModule
         if(n<0||n>=names.Length){NativeDiagnosticLog.Write("native.camera.failure",1,error);throw new IOException("Native camera enumeration failed.");}
         return new string(names,0,n).Split('\n',StringSplitOptions.RemoveEmptyEntries);
     }
-    internal void RunNativeCamera(CaptureConfig config,NativeCameraMailbox mailbox,CancellationToken token)
+    internal void RunNativeCamera(CaptureConfig config,NativeCameraMailbox mailbox,Action<string> status,CancellationToken token)
     {
         var open=Export<CameraOpenCall>("ss32_camera_open");var read=Export<CameraReadCall>("ss32_camera_read");var close=Export<CloseCall>("ss32_camera_close");
         CameraEffects? model=null;
         var frame=new byte[NativeCameraMailbox.Bytes];var mask=new byte[NativeCameraMailbox.MaskBytes];var rgb=new byte[640*360*3];
-        int error=0,stage=2;IntPtr camera=IntPtr.Zero;long last=Stopwatch.GetTimestamp(),next=0;int count=0;double total=0,max=0;
+        int error=0,stage=2;IntPtr camera=IntPtr.Zero;long last=Stopwatch.GetTimestamp(),next=0;int count=0;double total=0,max=0;bool first=false;long lastFrame=0;bool waitingReported=false;
         try{
             stage=1;if(config.CameraBackground!=CameraEffect.None)model=new CameraEffects(CameraEffects.ModelPath);
+            status("Native camera: opening selected Media Foundation device.");
             stage=2;camera=open(config.CameraDevice!,out error);if(camera==IntPtr.Zero)throw new IOException("Native camera open failed.");
             NativeDiagnosticLog.Write("native.camera.ready",640,360,(int)config.CameraBackground);
+            status("Native camera opened; waiting for first frame.");lastFrame=Environment.TickCount64;
             while(!token.IsCancellationRequested){
-                stage=3;int r=read(camera,frame,frame.Length,out error);if(r<0)throw new IOException("Native camera read failed.");if(r==0){token.WaitHandle.WaitOne(5);continue;}
+                stage=3;int r=read(camera,frame,frame.Length,out error);if(r<0)throw new IOException("Native camera read failed.");if(r==0){if(!waitingReported&&Environment.TickCount64-lastFrame>=2000){status("Native camera: no new sample for 2 seconds. Check virtual camera output.");waitingReported=true;}token.WaitHandle.WaitOne(5);continue;}
                 if(Environment.TickCount64<next)continue;next=Environment.TickCount64+(config.CameraBackground==CameraEffect.None?33:67);
                 long begin=Stopwatch.GetTimestamp();stage=4;
                 if(model!=null)model.BuildNativeMask(frame,rgb,mask);else Array.Fill(mask,(byte)255);
-                token.ThrowIfCancellationRequested();mailbox.Offer(frame,mask);
+                token.ThrowIfCancellationRequested();mailbox.Offer(frame,mask);lastFrame=Environment.TickCount64;
+                if(!first||waitingReported){status(first?"Native camera: frame delivery resumed.":"Native camera: first 640×360 BGRA frame received.");first=true;waitingReported=false;}
                 double elapsed=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;count++;total+=elapsed;max=Math.Max(max,elapsed);
                 if(Stopwatch.GetElapsedTime(last).TotalSeconds>=5){NativeDiagnosticLog.Write("native.camera.timing",count/Stopwatch.GetElapsedTime(last).TotalSeconds,total/count,max,(int)config.CameraBackground);count=0;total=max=0;last=Stopwatch.GetTimestamp();}
             }
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
-        catch(Exception e){NativeDiagnosticLog.Write("native.camera.failure",stage,error,e.HResult);throw;}
+        catch(Exception e){NativeDiagnosticLog.Write("native.camera.failure",stage,error,e.HResult);status($"Native camera failure: stage {stage}, camera HRESULT 0x{error:X8}, managed HRESULT 0x{e.HResult:X8}.");throw;}
         finally{model?.Dispose();mailbox.Clear();Array.Clear(frame);Array.Clear(mask);Array.Clear(rgb);if(camera!=IntPtr.Zero)close(camera);NativeDiagnosticLog.Write("native.camera.stop");}
     }
 }
