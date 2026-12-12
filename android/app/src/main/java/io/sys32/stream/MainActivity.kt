@@ -130,6 +130,8 @@ class MainActivity : Activity() {
     private lateinit var phoneCameraToggle:Button
     private lateinit var phoneCameraLens:Button
     private lateinit var phoneCameraRotate:Button
+    private lateinit var phoneCameraRotateLeft:Button
+    private lateinit var phoneCameraMirror:Button
     private lateinit var phoneCameraStatus:TextView
     private lateinit var phoneCameraImage:ImageView
     private lateinit var overviewTab: Button
@@ -434,8 +436,10 @@ class MainActivity : Activity() {
             if(RelayPhoneCamera.enabled)startPhoneCamera()
             renderPhoneCamera()
         }
-        phoneCameraRotate=button("Rotate 90°"){RelayPhoneCamera.rotate();renderPhoneCamera()}
-        cameraCard.block(phoneCameraToggle,8);cameraCard.block(phoneCameraLens,6);cameraCard.block(phoneCameraRotate,6)
+        phoneCameraRotate=button("Rotate right"){RelayPhoneCamera.rotate(90);renderPhoneCamera()}
+        phoneCameraRotateLeft=button("Rotate left"){RelayPhoneCamera.rotate(-90);renderPhoneCamera()}
+        phoneCameraMirror=button("Mirror camera"){RelayPhoneCamera.toggleMirror();renderPhoneCamera()}
+        cameraCard.block(phoneCameraToggle,8);cameraCard.block(phoneCameraLens,6);cameraCard.block(phoneCameraRotate,6);cameraCard.block(phoneCameraRotateLeft,6);cameraCard.block(phoneCameraMirror,6)
         home.block(cameraCard,14)
         overview = scroll(home)
 
@@ -823,7 +827,8 @@ class MainActivity : Activity() {
         phoneCameraToggle.text=if(enabled)"Disable phone camera" else "Enable phone camera"
         phoneCameraToggle.isEnabled=enabled||RelayService.pairing().isNotBlank()
         phoneCameraLens.text=if(phoneCameraFront)"Lens: Front" else "Lens: Rear"
-        phoneCameraRotate.text="Rotate 90° · offset "+RelayPhoneCamera.rotationOffset()+"°"
+        phoneCameraRotate.text="Rotate right · "+RelayPhoneCamera.rotationOffset()+"°"
+        phoneCameraMirror.text=if(RelayPhoneCamera.mirrored())"Mirror: on" else "Mirror: off"
         phoneCameraStatus.text=RelayPhoneCamera.status
         val frame=if(liveForeground&&selectedPage==0)RelayPhoneCamera.frame() else null
         if(frame==null){phoneCameraImage.setImageDrawable(null);phoneCameraImage.visibility=View.GONE;phoneCameraShown=0}
@@ -831,7 +836,7 @@ class MainActivity : Activity() {
             phoneCameraImage.visibility=View.VISIBLE
             if(phoneCameraShown!=frame.serial){
                 val bitmap=android.graphics.BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.size)
-                if(bitmap!=null){val rotated=if(frame.rotation==0)bitmap else android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,android.graphics.Matrix().apply{postRotate(frame.rotation.toFloat())},true);if(rotated!==bitmap)bitmap.recycle();phoneCameraImage.setImageBitmap(rotated);phoneCameraShown=frame.serial}
+                if(bitmap!=null){val rotated=if(frame.rotation==0)bitmap else android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,android.graphics.Matrix().apply{postRotate(frame.rotation.toFloat())},true);if(rotated!==bitmap)bitmap.recycle();phoneCameraImage.setImageBitmap(rotated);phoneCameraImage.scaleX=if(frame.mirrored)-1f else 1f;phoneCameraShown=frame.serial}
             }
         }
     }
