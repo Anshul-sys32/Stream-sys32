@@ -394,7 +394,11 @@ internal static partial class NativeLivePipeline
         }
         try
         {
-            if(camera!=null)tasks.Add(Observe(7,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunNativeCamera(config,camera,status,token);})));
+            if(camera!=null)
+            {
+                if(config.PhoneCameraRoute is {} phoneRoute)tasks.Add(Observe(7,()=>Task.Run(()=>PhoneCameraClient.RunAsync(phoneRoute,camera,config.CameraBackground,status,token))));
+                else tasks.Add(Observe(7,()=>Worker(()=>{using var module=new NativeEngineModule(install);module.RunNativeCamera(config,camera,status,token);})));
+            }
             var selected=SelectWindow();
             for(int i=0;i<feeds.Length;i++)
             {
