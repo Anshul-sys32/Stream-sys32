@@ -10,20 +10,21 @@ internal sealed class NativeCameraMailbox
     internal const int Width=640,Height=360,Bytes=Width*Height*4,MaskBytes=192*192;
     private readonly object gate=new();
     private readonly byte[] pixels=new byte[Bytes],mask=new byte[MaskBytes];
-    private long at,sequence;
+    private long at,receivedAt,sequence;private bool remote;
     internal void Offer(byte[] frame,byte[] alpha,long? capturedAt=null)
     {
-        lock(gate){Buffer.BlockCopy(frame,0,pixels,0,Bytes);Buffer.BlockCopy(alpha,0,mask,0,MaskBytes);at=capturedAt??Environment.TickCount64;sequence++;}
+        lock(gate){Buffer.BlockCopy(frame,0,pixels,0,Bytes);Buffer.BlockCopy(alpha,0,mask,0,MaskBytes);receivedAt=Environment.TickCount64;remote=capturedAt.HasValue;at=capturedAt??receivedAt;sequence++;}
     }
     internal bool Copy(byte[] frame,byte[] alpha,ref long seen,out bool changed)
     {
         lock(gate){
-            changed=false;if(at==0||Environment.TickCount64-at>300)return false;
+            changed=false;long now=Environment.TickCount64;
+            if(at==0||now-at>(remote?450:300)||now-receivedAt>(remote?180:300))return false;
             if(seen==sequence)return true;
             Buffer.BlockCopy(pixels,0,frame,0,Bytes);Buffer.BlockCopy(mask,0,alpha,0,MaskBytes);seen=sequence;changed=true;return true;
         }
     }
-    internal void Clear(){lock(gate){at=0;Array.Clear(pixels);Array.Clear(mask);}}
+    internal void Clear(){lock(gate){at=receivedAt=0;Array.Clear(pixels);Array.Clear(mask);}}
 }
 internal sealed partial class NativeEngineModule
 {
