@@ -104,6 +104,15 @@ class MainActivity : Activity() {
     private lateinit var previewButton: Button
     private lateinit var breakButton: Button
     private lateinit var cameraButton: Button
+    private lateinit var endingButton: Button
+    private lateinit var customSceneButton: Button
+    private lateinit var testMicButton: Button
+    private lateinit var testRateButton: Button
+    private lateinit var stopTestButton: Button
+    private lateinit var testFeedButton: Button
+    private lateinit var testAudioButton: Button
+    private lateinit var testAudioStatus: TextView
+    private var testAudioRequested=false
     private lateinit var liveStatus: TextView
     private lateinit var recoveryHealth: TextView
     private lateinit var chatSelector: Spinner
@@ -482,7 +491,62 @@ class MainActivity : Activity() {
             val current=LiveControl.snapshot
             if(LiveControl.send("camera",!(current?.optBoolean("cameraActive")?:false)))cameraButton.isEnabled=false
         }
+        endingButton=button("Show ending screen") {
+            val current=LiveControl.snapshot
+            LiveControl.send("ending",!(current?.optBoolean("endingActive")?:false))
+        }
+        customSceneButton=button("Switch custom scene") {
+            val choices=LiveControl.snapshot?.optJSONArray("scenes")
+            val labels=mutableListOf("Return to stream layout")
+            val indices=mutableListOf(-1)
+            if(choices!=null)for(i in 0 until choices.length()){
+                val item=choices.optJSONObject(i)?:continue
+                labels.add(item.optString("name"));indices.add(item.optInt("index",-2))
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Switch scene").setItems(labels.toTypedArray()){_,which->
+                LiveControl.send("custom",index=indices[which])
+            }.show()
+        }
+        testMicButton=button("Mute microphone") {
+            val snap=LiveControl.snapshot
+            if(snap?.optBoolean("localTest")==true){
+                if(snap.optBoolean("ptt"))LiveControl.send("ptt-arm",false)
+                else LiveControl.send("mic-mute",true)
+            }
+        }
+        testRateButton=button("Test native encoder bitrate") {
+            val rates=LiveControl.snapshot?.optJSONArray("rates")
+            val labels=mutableListOf("All active groups")
+            val indices=mutableListOf(-1)
+            if(rates!=null)for(i in 0 until rates.length()){
+                val item=rates.optJSONObject(i)?:continue
+                labels.add(item.optString("label")+" · "+item.optInt("kbps")+" kbps")
+                indices.add(item.optInt("index",-2))
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Test encoder group").setItems(labels.toTypedArray()){_,which->
+                val input=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="500–25000 kbps"}
+                val dialog=android.app.AlertDialog.Builder(this).setTitle("Request bitrate (kbps)").setView(input).setNegativeButton("Cancel",null)
+                    .setPositiveButton("Apply"){_,_->val n=input.text.toString().toIntOrNull();if(n!=null&&n in 500..25000)LiveControl.send("native-rate",index=indices[which],kbps=n)}.create()
+                dialog.show()
+            }.show()
+        }
+        stopTestButton=button("Stop local stress test") {
+            android.app.AlertDialog.Builder(this).setTitle("Stop local stress test?").setNegativeButton("Cancel",null)
+                .setPositiveButton("Stop"){_,_->LiveControl.send("stop-test")}.show()
+        }
+        testFeedButton=button("Switch received feed") { RelayPreview.nextFeed();updateLivePages() }
+        testAudioButton=button("Listen to received audio") {
+            if(testAudioRequested){testAudioRequested=false;RelayTestAudio.listen(false);updateLivePages()}
+            else android.app.AlertDialog.Builder(this).setTitle("Monitor received audio?")
+                .setMessage("Use headphones to avoid microphone feedback. Audio is played only on this phone, never published.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Listen"){_,_->
+                    if(LiveControl.snapshot?.optBoolean("localTest")==true&&selectedPage==2&&liveForeground){testAudioRequested=true;updateLivePages()}
+                }.show()
+        }
+        testAudioStatus=caption("Audio monitor paused")
         live.block(previewButton,10);live.block(breakButton,8);live.block(cameraButton,8)
+        live.block(endingButton,8);live.block(customSceneButton,8);live.block(testFeedButton,8)
+        live.block(testAudioButton,8);live.block(testAudioStatus,6);live.block(testMicButton,8);live.block(testRateButton,8);live.block(stopTestButton,8)
         live.block(button("Show comments") { showPage(3) },12)
         live.block(caption("Preview is a local monitor, not confirmation that the platform is receiving the stream."),8)
         previewPage=scroll(live)
@@ -554,7 +618,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
-        if(selectedPage==2&&index!=2){previewRequested=false;RelayPreview.show(null)}
+        if(selectedPage==2&&index!=2){previewRequested=false;RelayPreview.show(null);testAudioRequested=false;RelayTestAudio.listen(false)}
         if(selectedPage==3&&index!=3){LiveControl.send("chat-close");openedChat=null}
         selectedPage=index.coerceIn(0,10)
         revealPairing = false
@@ -586,7 +650,26 @@ class MainActivity : Activity() {
         if(!active) previewRequested=false
         val brk=active&&snap?.optBoolean("breakActive")==true
         val cam=active&&snap?.optBoolean("cameraActive")==true
-        liveStatus.text=if(!active)"Waiting for paired desktop session." else if(brk)"Break screen active" else if(cam)"Full-screen camera active" else "Desktop scene active"
+        val localTest=active&&snap?.optBoolean("localTest")==true
+        val ending=active&&snap?.optBoolean("endingActive")==true
+        val custom=if(active)snap?.optInt("customActive",-1)?:-1 else -1
+        liveStatus.text=if(!active)"Waiting for paired desktop session." else (if(localTest)"LOCAL TEST · " else "")+(if(ending)"Ending screen active" else if(brk)"Break screen active" else if(custom>=0)"Custom scene active" else if(cam)"Full-screen camera active" else "Stream layout active")
+        endingButton.text=if(ending)"Resume previous scene" else "Show ending screen"
+        endingButton.isEnabled=active&&snap?.optBoolean("canEnding")==true
+        customSceneButton.isEnabled=active&&snap?.optBoolean("canCustom")==true
+        for(view in listOf(testFeedButton,testAudioButton,testAudioStatus,testMicButton,testRateButton,stopTestButton))view.visibility=if(localTest)View.VISIBLE else View.GONE
+        testFeedButton.isEnabled=localTest&&RelayPreview.feedCount()>1
+        testFeedButton.text="Switch received feed · "+RelayPreview.feedLabel()
+        if(!localTest||!liveForeground||selectedPage!=2)testAudioRequested=false
+        RelayTestAudio.listen(testAudioRequested&&localTest)
+        testAudioButton.text=if(testAudioRequested)"Pause received audio" else "Listen to received audio"
+        testAudioButton.isEnabled=localTest
+        testAudioStatus.text=RelayTestAudio.status
+        val ptt=snap?.optBoolean("ptt")==true
+        testMicButton.text=if(ptt)"Disable PTT (arm locally on PC)" else "Mute microphone (unmute on PC)"
+        testMicButton.isEnabled=localTest&&snap?.optBoolean("canMic")==true&&(if(ptt)snap.optBoolean("pttArmed") else !snap.optBoolean("micMuted",true))
+        testRateButton.isEnabled=localTest&&snap?.optBoolean("canRate")==true
+        stopTestButton.isEnabled=localTest&&snap?.optBoolean("canStop")==true
         previewButton.text=if(preview)"Hide preview" else "Show preview"
         updateButtonIcon(previewButton, previewButton.text.toString())
         previewButton.isEnabled=active
@@ -875,7 +958,7 @@ class MainActivity : Activity() {
         liveForeground=false
         runCatching { transferSocket?.close() }; transferSocket = null
         handler.removeCallbacks(refresh)
-        previewRequested=false;RelayPreview.show(null)
+        previewRequested=false;RelayPreview.show(null);testAudioRequested=false;RelayTestAudio.listen(false)
         LiveControl.send("preview",false)
         LiveControl.send("chat-close");openedChat=null
         revealPairing = false
