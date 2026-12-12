@@ -136,8 +136,8 @@ public partial class MainWindow
         var accounts=AvailableChatAccounts().Select(x=>new PhoneChatAccount(x.Id,x.Label,x.Platform)).ToArray();
         return new PhoneLiveSnapshot(active!=null,breakActive,cameraActive,active?.CanSwitchScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting,active?.CanSwitchCamera==true&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting,
             phonePreview,phonePreview?active?.Preview.Image:null,accounts,chats,remoteResult,CombinedRecoveryHealth(),
-            LocalTest:active?.IsRelayTest==true,EndingActive:endingActive,CanEnding:active?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting,
-            CustomActive:customActive,CanCustom:active?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting,
+            LocalTest:active?.IsRelayTest==true,EndingActive:endingActive,CanEnding:active?.IsRelayTest==true&&active.CanSwitchEnding&&!sceneBusy&&!bitrateRestarting,
+            CustomActive:customActive,CanCustom:active?.IsRelayTest==true&&active.CanSwitchCustomScene&&!sceneBusy&&!endingActive&&!bitrateRestarting,
             Scenes:active?.CustomScenes.Select((s,i)=>new PhoneSceneChoice(i,s.Name)).ToArray()??Array.Empty<PhoneSceneChoice>(),
             CanMic:active?.CanToggleMicrophone==true&&!microphoneBusy&&!bitrateRestarting,MicMuted:active?.MicrophoneMuted!=false,
             Ptt:active?.PushToTalkEnabled==true,PttArmed:active?.PushToTalkArmed==true,
@@ -156,8 +156,8 @@ public partial class MainWindow
             case "preview":phonePreview=cmd.Enabled;RefreshLivePreview();break;
             case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false);break;
             case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true);break;
-            case "ending":if(endingActive!=cmd.Enabled)await SwitchEndingSceneAsync();break;
-            case "custom":if(cmd.Index is int scene&&scene>=-1&&scene<active.CustomScenes.Count&&active.CanSwitchCustomScene)await SelectCustomScene(active,scene);break;
+            case "ending":if(active.IsRelayTest&&endingActive!=cmd.Enabled)await SwitchEndingSceneAsync();break;
+            case "custom":if(active.IsRelayTest&&cmd.Index is int scene&&scene>=-1&&scene<active.CustomScenes.Count&&active.CanSwitchCustomScene)await SelectCustomScene(active,scene);break;
             case "mic-mute":
                 // Never remotely unmute or transmit through an armed PTT gate. The operator speaks/arms locally.
                 if(active.IsRelayTest&&cmd.Enabled&&active.CanToggleMicrophone&&!active.PushToTalkEnabled&&!active.MicrophoneMuted&&!microphoneBusy)
