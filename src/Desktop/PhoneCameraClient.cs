@@ -12,7 +12,7 @@ internal static class PhoneCameraClient
     internal const string DeviceName="Paired phone camera (SYS32 relay)";
     internal const int MaxAgeMs=250,MaxJpeg=512*1024;
     internal sealed record Frame(byte[] Pixels,long CapturedAt,int AgeMs);
-    private static async Task RunConnection(RouteConfig route,Func<Frame,bool> consume,Action<string> status,CancellationToken ct)
+    private static async Task RunConnection(RouteConfig route,Func<Frame,bool> consume,Action<string> status,CancellationToken ct,int noFrameTimeoutMs=0)
     {
         if(route.Mode!=RouteMode.AndroidFanout||route.Adapter==null||route.Phone==null)throw new ArgumentException("Phone camera requires standard paired Phone relay.");
         using var handshake=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -26,7 +26,7 @@ internal static class PhoneCameraClient
         if(!ack.AsSpan().SequenceEqual("OK\n"u8))throw new IOException("Phone camera protocol unavailable.");
         handshake.CancelAfter(Timeout.InfiniteTimeSpan);
         status("Phone camera connected; enable camera in the Android relay app.");
-        byte[] header=new byte[12],request=new byte[]{1};long last=Environment.TickCount64;
+        byte[] header=new byte[12],request=new byte[]{1};long last=Environment.TickCount64,lastFrame=last;
         int count=0,dropped=0,maxAge=0;long totalAge=0;
         while(!ct.IsCancellationRequested)
         {
@@ -52,6 +52,7 @@ internal static class PhoneCameraClient
                     if(ageNow<=MaxAgeMs)
                     {
                         count++;totalAge+=ageNow;maxAge=Math.Max(maxAge,(int)ageNow);
+                        lastFrame=Environment.TickCount64;
                         if(!consume(new Frame(pixels,captured,(int)ageNow)))return;
                     }
                     else dropped++;
@@ -59,6 +60,7 @@ internal static class PhoneCameraClient
                 else dropped++;
             }
             long now=Environment.TickCount64;
+            if(noFrameTimeoutMs>0&&now-lastFrame>=noFrameTimeoutMs)throw new IOException("No fresh phone camera frames.");
             if(now-last>=5000)
             {
                 status($"Phone camera: {count*1000.0/(now-last):F1} frames/s · estimated age {(count==0?0:totalAge/(double)count):F0} ms avg / {maxAge} ms max · stale drops {dropped}.");
@@ -93,6 +95,8 @@ internal static class PhoneCameraClient
             try{await Task.Delay(2000,ct);}catch(OperationCanceledException){break;}
         }
     }
+    internal static Task PreviewLiveAsync(RouteConfig route,Func<Frame,bool> consume,CancellationToken ct)
+        =>RunConnection(route,consume,_=>{},ct,12000);
     internal static async Task<Frame> PreviewAsync(RouteConfig route,CancellationToken ct)
     {
         Frame? frame=null;
