@@ -219,6 +219,7 @@ public partial class MainWindow
     {
         bool available=session?.CanSwitchScene==true;
         bool cameraAvailable=session?.CanSwitchCamera==true;
+        RenderWebcamOrientation();
         SceneToggle.IsEnabled=available&&!sceneBusy&&!endingActive&&!bitrateRestarting;
         LiveDataToggle.IsEnabled=session?.LiveValues?.AllowedKeys.Length>0;
         CustomSceneToggle.IsEnabled=session?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting;
@@ -228,6 +229,24 @@ public partial class MainWindow
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
         CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";
         SceneStatus.Text=session==null?"No active scene":sceneBusy?"Switching scene…":endingActive?"Ending screen · audio stays live":breakActive?"Break screen · audio stays live":customActive>=0?"Custom scene · audio stays live":cameraActive?"Full-screen camera · audio stays live":"Stream layout · audio stays live";
+    }
+    private void RenderWebcamOrientation()
+    {
+        if(WebcamOrientationPanel==null)return;
+        var control=session?.CameraOrientation;
+        WebcamOrientationPanel.Visibility=control!=null?Visibility.Visible:Visibility.Collapsed;
+        if(control==null)return;
+        int v=control.Value;
+        WebcamOrientationStatus.Text=$"Rotation: {(v&3)*90}° · applies to next camera frames";
+        WebcamMirrorButton.Content=(v&4)!=0?"Mirror: on":"Mirror: off";
+    }
+    private void RotateLiveWebcam(object sender,RoutedEventArgs e)
+    {
+        if(session?.CameraOrientation is {} control&&sender is System.Windows.Controls.Button b&&b.Tag is string tag&&int.TryParse(tag,out int delta)&&delta is -1 or 1){control.Rotate(delta);RenderWebcamOrientation();}
+    }
+    private void MirrorLiveWebcam(object sender,RoutedEventArgs e)
+    {
+        session?.CameraOrientation?.Mirror();RenderWebcamOrientation();
     }
     private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
     private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);
