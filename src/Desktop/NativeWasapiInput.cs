@@ -10,6 +10,14 @@ namespace StreamSys32.Desktop;
 internal static class NativeWasapiInput
 {
     private const int BlockBytes=3840;
+    internal static string[] ListCaptureSelections()
+    {
+        using var enumerator=new MMDeviceEnumerator();
+        var endpoints=new List<(string Name,string Id)>();
+        foreach(var endpoint in enumerator.EnumerateAudioEndPoints(DataFlow.Capture,DeviceState.Active))
+            using(endpoint)endpoints.Add((endpoint.FriendlyName,endpoint.ID));
+        return endpoints.Select(e=>endpoints.Count(other=>string.Equals(other.Name,e.Name,StringComparison.Ordinal))==1?e.Name:e.Id).Distinct(StringComparer.Ordinal).ToArray();
+    }
     internal static string ResolveCaptureEndpoint(string exactSelection)
     {
         using var enumerator=new MMDeviceEnumerator();
@@ -26,7 +34,7 @@ internal static class NativeWasapiInput
         if(ids.Count!=1)throw new IOException("WASAPI input is missing or ambiguous. Select one uniquely named active Windows capture endpoint; no automatic input substitution.");
         return ids[0];
     }
-    internal static void Capture(string id,Action<byte[]> consume,CancellationToken ct,Func<bool>? allow=null)
+    internal static void Capture(string id,Action<byte[]> consume,CancellationToken ct,Func<bool>? allow=null,Action? opened=null)
     {
         using var enumerator=new MMDeviceEnumerator();
         using var device=enumerator.GetDevice(id);
@@ -40,7 +48,7 @@ internal static class NativeWasapiInput
         var block=new byte[BlockBytes];
         try
         {
-            audio.Start();
+            audio.Start();opened?.Invoke();
             bool previousAllowed=false;
             while(!ct.IsCancellationRequested)
             {
