@@ -6,6 +6,9 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 NativeEnginePackageTests.Run();
+Check(TrackerOverlayUrl.IsAllowed("https://tracker.gg/overlays/widget-example")&&TrackerOverlayUrl.IsAllowed("https://overlay.tracker.gg/widget-example"),"Official widget URL shapes accepted.");
+foreach(var unsafeTrackerUrl in new[]{"https://tracker.gg/valorant/profile/riot/test/overview","https://tracker.gg/overlays","https://tracker.gg/overlays/editor","https://tracker.gg.evil.example/overlays/widget","http://tracker.gg/overlays/widget","https://user@tracker.gg/overlays/widget","https://overlay.tracker.gg/login","https://tracker.gg:444/overlays/widget"})
+    Check(!TrackerOverlayUrl.IsAllowed(unsafeTrackerUrl),"Reject unrelated, profile, credential-bearing or insecure tracker URLs.");
 // Simulate a non-divisible QPC frequency and recurring late wakeups without sleeping.
 const long sampleClockFreq=10_000_003, sampleClockEpoch=123_456;
 var sampleClock=new PcmSampleClock(sampleClockFreq,sampleClockEpoch);

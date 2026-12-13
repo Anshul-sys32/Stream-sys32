@@ -75,8 +75,18 @@ public partial class MainWindow
         UninstallTrackerButton.IsEnabled=installed&&idle;
         TrackerShowLive.IsEnabled=installed&&(idle||TrackerLiveEditor);
         TrackerChooseProvider.IsEnabled=TrackerManualMode.IsEnabled=installed&&idle;
+        TrackerBrowseProfile.IsEnabled=TrackerCreateWidget.IsEnabled=installed;
         TrackerManualControls.IsEnabled=installed&&trackerState.ProviderPath==null&&(idle||TrackerLiveEditor&&session?.LiveValues!=null);
         InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||installed||BrowserSourceInstalled?Visibility.Collapsed:Visibility.Visible;
+    }
+    internal bool ValorantTrackerInstalled=>trackerState.Installed;
+    private void OpenTrackerProfileSearch(object sender,RoutedEventArgs e)=>OpenTrackerWebsite("https://tracker.gg/valorant");
+    private void OpenTrackerOverlayEditor(object sender,RoutedEventArgs e)=>OpenTrackerWebsite("https://tracker.gg/overlays");
+    private void OpenTrackerWebsite(string url)
+    {
+        if(!trackerState.Installed)return;
+        try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
+        catch{TrackerStatus.Text="Could not open Tracker.gg in your browser.";}
     }
     private void OpenValorantTracker(object sender,RoutedEventArgs e)
     {
