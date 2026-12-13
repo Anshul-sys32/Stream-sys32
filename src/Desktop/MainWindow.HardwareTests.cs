@@ -108,6 +108,7 @@ public partial class MainWindow
         if(device.Length==0){PlaybackStatus.Text="Select a microphone first.";return;}
         if(PlaybackChoices.SelectedItem is not PlaybackEndpoint endpoint){PlaybackStatus.Text="Select a playback device explicitly. No default output will be used.";return;}
         if(MessageBox.Show(this,"Use headphones and keep the output volume low to avoid acoustic feedback. Your microphone will be played locally on "+endpoint.Name+" only. Start the test?","Microphone loopback",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        bool wasapi=EnableNativeWasapi.IsChecked==true;
         var meter=new ProgressBar{Minimum=0,Maximum=100,Height=10,Margin=new Thickness(0,8,0,0)};
         ShowHardwareTest("Microphone loopback","Speak normally. Audio plays on the chosen output only, at reduced gain. The meter shows the raw microphone signal. No stream or recording.",meter,async ct=>{
             using var enumerator=new MMDeviceEnumerator();
@@ -115,33 +116,43 @@ public partial class MainWindow
             if(output.State!=DeviceState.Active||output.DataFlow!=DataFlow.Render)throw new IOException("Selected playback device unavailable.");
             using var playback=new WasapiOut(output,AudioClientShareMode.Shared,false,80);
             var buffer=new BufferedWaveProvider(new WaveFormat(48000,16,2)){BufferDuration=TimeSpan.FromMilliseconds(250),DiscardOnBufferOverflow=true,ReadFully=true};
-            using var process=OpenLocalTest(device,true);
-            using var kill=ct.Register(()=>EndLocalTest(process));
             using var failed=new CancellationTokenSource();
             using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct,failed.Token);
             playback.PlaybackStopped+=(_,_)=>{try{failed.Cancel();}catch{}};
-            byte[] pcm=new byte[3840]; // 20 ms of stereo 48 kHz PCM
+            void Consume(byte[] pcm)
+            {
+                if(linked.IsCancellationRequested)return;
+                int peak=0;
+                for(int i=0;i<pcm.Length;i+=2)
+                {
+                    short sample=(short)(pcm[i]|pcm[i+1]<<8);
+                    peak=Math.Max(peak,Math.Abs((int)sample));
+                    short quiet=(short)(sample/4);
+                    pcm[i]=(byte)quiet;pcm[i+1]=(byte)(quiet>>8);
+                }
+                buffer.AddSamples(pcm,0,pcm.Length);
+                Dispatcher.Invoke(()=>{if(!linked.IsCancellationRequested)meter.Value=100.0*peak/32768;});
+            }
             try
             {
                 playback.Init(buffer);playback.Play();
-                while(!linked.IsCancellationRequested)
+                if(wasapi)
                 {
-                    await process.StandardOutput.BaseStream.ReadExactlyAsync(pcm,linked.Token);
-                    int peak=0;
-                    for(int i=0;i<pcm.Length;i+=2)
-                    {
-                        short sample=(short)(pcm[i]|pcm[i+1]<<8);
-                        peak=Math.Max(peak,Math.Abs((int)sample));
-                        short quiet=(short)(sample/4);
-                        pcm[i]=(byte)quiet;pcm[i+1]=(byte)(quiet>>8);
-                    }
-                    meter.Value=100.0*peak/32768;
-                    buffer.AddSamples(pcm,0,pcm.Length);
+                    await Task.Run(()=>NativeWasapiInput.Capture(NativeWasapiInput.ResolveCaptureEndpoint(device),Consume,linked.Token),linked.Token);
+                }
+                else
+                {
+                    using var process=OpenLocalTest(device,true);
+                    using var kill=linked.Token.Register(()=>EndLocalTest(process));
+                    byte[] pcm=new byte[3840];
+                    try{while(!linked.IsCancellationRequested){await process.StandardOutput.BaseStream.ReadExactlyAsync(pcm,linked.Token);Consume(pcm);}}
+                    catch(IOException) when(ct.IsCancellationRequested){throw new OperationCanceledException(ct);}
+                    finally{EndLocalTest(process);try{await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}catch{}}
                 }
                 if(failed.IsCancellationRequested&&!ct.IsCancellationRequested)throw new IOException("Playback endpoint disconnected.");
             }
-            catch(IOException) when(ct.IsCancellationRequested){throw new OperationCanceledException(ct);}
-            finally{try{playback.Stop();}catch{}EndLocalTest(process);try{await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}catch{}}
-        },PlaybackStatus);
+            finally{try{playback.Stop();}catch{}}
+
+        },PlaybackStatus,wasapi?"WASAPI microphone test failed. Check the selected active Windows input, microphone permissions and playback endpoint.":null);
     }
 }
