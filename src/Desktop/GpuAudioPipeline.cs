@@ -58,15 +58,18 @@ internal static class GpuAudioPipeline
         bool selected=config.SelectedAppAudioEnabled&&config.ApprovedApps!=null;
         var approved=selected?AppWindowCapture.CreateApproval(config.ApprovedApps!):null;
         var workers=new List<Task>();
+        int micBlocks=0,micNonzero=0;
+        void OfferMic(byte[] block){Interlocked.Increment(ref micBlocks);if(Array.Exists(block,b=>b!=0))Interlocked.Increment(ref micNonzero);micBox.Offer(block);}
         if(selected)workers.Add(Task.Run(()=>SelectedAppAudio.CaptureBlocksAsync(config.ApprovedApps!,appState,token,(block,id)=>{gameBox.Offer(block,id);return Task.CompletedTask;},status)));
         else if(config.NativeGameEndpoint!=null)workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeGameEndpoint,block=>gameBox.Offer(block),token)));
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
         if(config.NativeMicEndpoint!=null)
         {
             if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
-            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,block=>micBox.Offer(block),token,ptt==null?()=>!muted():()=>ptt.Observe(Held(config.PushToTalkKey),ready()))));
+            workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,OfferMic,token,ptt==null?()=>!muted():()=>ptt.Observe(Held(config.PushToTalkKey),ready()),()=>status("WASAPI microphone endpoint opened; capture gate follows mute/PTT."))));
         }
         else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token,()=>ptt!=null||!muted())));
+        if(config.NativeMicEndpoint==null&&config.MicrophoneDevice==null)status("Microphone: no separate input selected.");
         bool GameAllowed(AppWindowIdentity? id)=>!selected||id.HasValue&&AppWindowCapture.Foreground(approved!)==id;
         async Task Output()
         {
@@ -102,7 +105,7 @@ internal static class GpuAudioPipeline
                     deadline.CancelAfter(TimeSpan.FromSeconds(Environment.TickCount64-start<15000&&Array.TrueForAll(output,b=>b==0)?15:3));
                     await stream.WriteAsync(output,deadline.Token);
                     long now=Environment.TickCount64;
-                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;var gq=gameBox.Counters;NativeDiagnosticLog.Write("audio.pcm.queue",q.Underflows,q.Overflows,q.Expired,gq.Underflows,gq.Overflows,gq.Expired);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");NativeDiagnosticLog.Write("native.audio.contention",contention,quiet,count);if(contention>0)status($"GPU audio contention: {contention} late blocks replaced by silence.");if(status!=null)status($"Audio inputs: game queue underrun/overflow/expired {gq.Underflows}/{gq.Overflows}/{gq.Expired} · microphone {(ptt!=null?(ptt.Armed?(MicAllowed()?"PTT held":"PTT armed; silent"):"PTT disabled"):(MicAllowed()?"enabled":"muted"))} · quiet blocks {quiet}/{count}.");last=now;count=0;contention=quiet=0;total=0;max=0;}
+                    if(now-last>=5000){NativeDiagnosticLog.Write("audio.timing",count*1000.0/(now-last),total/count,max);var q=micBox.Counters;var gq=gameBox.Counters;NativeDiagnosticLog.Write("audio.pcm.queue",q.Underflows,q.Overflows,q.Expired,gq.Underflows,gq.Overflows,gq.Expired);status($"GPU audio: {count*1000.0/(now-last):F1} blocks/s · dispatch + readback {total/count:F2} ms avg / {max:F2} ms max · mic queue underrun/overflow/expired {q.Underflows}/{q.Overflows}/{q.Expired}.");NativeDiagnosticLog.Write("native.audio.contention",contention,quiet,count);if(contention>0)status($"GPU audio contention: {contention} late blocks replaced by silence.");if(status!=null)status($"Audio inputs: game queue underrun/overflow/expired {gq.Underflows}/{gq.Overflows}/{gq.Expired} · microphone {(ptt!=null?(ptt.Armed?(MicAllowed()?"PTT held":"PTT armed; silent"):"PTT disabled"):(MicAllowed()?"enabled":"muted"))} · quiet blocks {quiet}/{count}.");if(config.NativeMicEndpoint!=null){int accepted=Interlocked.Exchange(ref micBlocks,0),signal=Interlocked.Exchange(ref micNonzero,0);status($"WASAPI mic: {accepted} gate-approved blocks · {signal} nonzero · {(MicAllowed()?"gate open":"gate closed")}");NativeDiagnosticLog.Write("native.mic.signal",accepted,signal,MicAllowed()?1:0);}last=now;count=0;contention=quiet=0;total=0;max=0;}
                 }while(await timer.WaitForNextTickAsync(token));
             }
             finally{Array.Clear(g);Array.Clear(m);Array.Clear(output);}
