@@ -6,22 +6,25 @@ public sealed class PushToTalkGate
 {
     private readonly object sync=new();
     private bool armed=true,needsRelease=true,open;
+    private long revision;
+    public long Revision { get { lock(sync)return revision; } }
+    private void ChangeOpen(bool value){if(open!=value){open=value;revision++;}}
     public bool Armed { get { lock(sync)return armed; } }
     public bool IsOpen { get { lock(sync)return open; } }
     public void SetArmed(bool value)
     {
         lock(sync)
         {
-            armed=value;needsRelease=true;open=false;
+            armed=value;needsRelease=true;ChangeOpen(false);revision++;
         }
     }
     public bool Observe(bool pressed,bool ready)
     {
         lock(sync)
         {
-            if(!armed||!ready){needsRelease=true;open=false;return false;}
-            if(!pressed){needsRelease=false;open=false;return false;}
-            open=!needsRelease;
+            if(!armed||!ready){needsRelease=true;ChangeOpen(false);return false;}
+            if(!pressed){needsRelease=false;ChangeOpen(false);return false;}
+            ChangeOpen(!needsRelease);
             return open;
         }
     }
