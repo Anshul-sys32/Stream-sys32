@@ -17,7 +17,7 @@ internal static class NativeEnginePackageTests
             if(parsed.Version!=versions[i]||parsed.Hash!=hash||NativeEngineExtension.VersionCode(versions[i])!=codes[i])
                 throw new Exception("Native engine package and DLL version policy mismatch.");
         }
-        foreach(var invalid in new[]{Manifest("0.2.8",hash),Manifest("0.2.3","bad"),Manifest("0.2.3",hash,2),Manifest("0.2.3",hash,1,"win-arm64")})
+        foreach(var invalid in new[]{Manifest("0.2.9",hash),Manifest("0.2.3","bad"),Manifest("0.2.3",hash,2),Manifest("0.2.3",hash,1,"win-arm64")})
         {
             try{NativeEngineExtension.Manifest(invalid);throw new Exception("Invalid native manifest accepted.");}
             catch(InvalidDataException){}
