@@ -659,8 +659,12 @@ Check(!MicrophoneMix.ValidGain(21)&&!MicrophoneMix.ValidGain(-31),"Gain range va
 var ptt=new PushToTalkGate();
 Check(!ptt.Observe(true,false)&&!ptt.Observe(true,true),"PTT held at startup must remain silent.");
 Check(!ptt.Observe(false,true)&&ptt.Observe(true,true)&&ptt.IsOpen,"PTT opens only on a new hold.");
+long bufferedPttRevision=ptt.Revision;
 Check(!ptt.Observe(false,true)&&!ptt.IsOpen,"Release closes PTT.");
+Check(ptt.Revision!=bufferedPttRevision,"PTT release invalidates buffered GPU microphone audio.");
 Check(ptt.Observe(true,true),"PTT supports repeated presses.");
+Check(ptt.Revision!=bufferedPttRevision,"A new press cannot authorize PCM from a previous hold.");
+long heldRevision=ptt.Revision;Check(ptt.Observe(true,true)&&ptt.Revision==heldRevision,"Unchanged PTT state preserves its epoch.");
 ptt.SetArmed(false);
 Check(!ptt.IsOpen&&!ptt.Observe(true,true),"Disarming silences immediately.");
 ptt.SetArmed(true);
