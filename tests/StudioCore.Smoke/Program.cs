@@ -14,8 +14,8 @@ using(var widgetDoc=System.Text.Json.JsonDocument.Parse("""{"playerSearchUrl":"h
     {
         try{invalidWidget.Validate();throw new Exception("Invalid tracker package configuration accepted.");}catch(ArgumentException){}
     }
-    var roundTrip=System.Text.Json.JsonSerializer.Deserialize<TrackerWidgetConfiguration>(System.Text.Json.JsonSerializer.Serialize(widgetConfig));
-    Check(roundTrip==widgetConfig,"Tracker widget configuration persists without changing provider URLs or viewport.");
+    var widgetRoundTrip=System.Text.Json.JsonSerializer.Deserialize<TrackerWidgetConfiguration>(System.Text.Json.JsonSerializer.Serialize(widgetConfig));
+    Check(widgetRoundTrip==widgetConfig,"Tracker widget configuration persists without changing provider URLs or viewport.");
 }
 Check(TrackerOverlayUrl.IsAllowed("https://tracker.gg/overlays/widget-example")&&TrackerOverlayUrl.IsAllowed("https://overlay.tracker.gg/widget-example"),"Official widget URL shapes accepted.");
 foreach(var unsafeTrackerUrl in new[]{"https://tracker.gg/valorant/profile/riot/test/overview","https://tracker.gg/overlays","https://tracker.gg/overlays/editor","https://tracker.gg.evil.example/overlays/widget","http://tracker.gg/overlays/widget","https://user@tracker.gg/overlays/widget","https://overlay.tracker.gg/login","https://tracker.gg:444/overlays/widget"})
