@@ -102,7 +102,7 @@ internal static class GpuAudioPipeline
             var waits=highTimer!=null?new WaitHandle[]{token.WaitHandle,highTimer}:null;
             bool NextTick()=>waits!=null?WaitHandle.WaitAny(waits)==1:timer.WaitForNextTickAsync(token).AsTask().GetAwaiter().GetResult();
             var mmcss=module.HasBufferedAudio?AvSetMmThreadCharacteristics("Audio",out _):IntPtr.Zero;
-            var pending=new PendingAudio[2];long sequence=0,gameRevision=0;int privacyDrops=0;
+            var pending=new PendingAudio[2];long sequence=0,gameRevision=0,lastMicRevision=-1;int privacyDrops=0;
             AppWindowIdentity? lastForeground=null;
             void ObserveForeground(){if(!selected)return;var current=AppWindowCapture.Foreground(approved!);if(current!=lastForeground){lastForeground=current;gameRevision++;gameBox.Clear();}}
             long MicRevision()=>ptt?.Revision??config.MicrophoneRevision?.Invoke()??0;
@@ -115,6 +115,7 @@ internal static class GpuAudioPipeline
                 {
                     if(module.HasBufferedAudio)ObserveForeground();
                     long capturedAt=Environment.TickCount64,capturedMicRevision=MicRevision();
+                    if(module.HasBufferedAudio&&capturedMicRevision!=lastMicRevision){micBox.Clear();lastMicRevision=capturedMicRevision;}
                     var id=gameBox.Take(g);micBox.Take(m);
                     bool gameAllowed=GameAllowed(id),micAllowed=MicAllowed();
                     if(!gameAllowed){Array.Clear(g);if(selected&&(id.HasValue||AppWindowCapture.Foreground(approved!)==null))gameBox.Clear();}
