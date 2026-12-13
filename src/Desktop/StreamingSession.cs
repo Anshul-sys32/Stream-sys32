@@ -9,7 +9,7 @@ using NetMQ.Sockets;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null,SceneLiveValues? LiveValues=null,LiveVideoEnhancement? LiveEnhancement=null,BrowserSceneFrames? BrowserFrames=null,RouteConfig? PhoneCameraRoute=null,LiveCameraOrientation? CameraOrientation=null);
+internal sealed record CaptureConfig(string Ffmpeg, string Encoder, int Bitrate, int Fps, string AudioDevice, string? Recording, string? BreakImage = null, string? CameraDevice = null, CameraEffect CameraBackground = CameraEffect.None, int BlurStrength = 3, RemoteCameraEffects? PhoneEffects = null, DisplayCapture? Display = null, int? QualityCeilingKbps = null, SceneLayouts? Layouts = null, IReadOnlyList<AppWindowChoice>? ApprovedApps = null, string? MicrophoneDevice = null, bool MicrophoneStartsMuted = false, bool InputQueueSupported = false, int PushToTalkKey = 0, bool SelectedAppAudioEnabled = false,string? EndingImage=null,int InitialGameGain=0,int InitialMicGain=0,bool InitialBreak=false,bool InitialCamera=false,bool InitialEnding=false,bool InitialPttArmed=true,int OutputHeight=1080,VideoPipeline VideoPipeline=VideoPipeline.Compatible,bool GpuAppCapture=false,bool ExperimentalGpu=false,int AppSourceLimit=30,bool GamePriority=false,bool BorderlessCapture=false,bool PhoneRawEncoding=false,NativeEngineInstall? NativeEngine=null,bool NativeGpuAudio=false,string? NativeGameEndpoint=null,string? NativeMicEndpoint=null,bool NativeRtmp=false,bool NativeFull=false,bool NativeAutoRate=false,bool NativeAsync=false,VideoEnhancement? Enhancement=null,IReadOnlyList<PreparedCustomScene>? CustomScenes=null,SceneTransitionCue? TransitionCue=null,SceneLiveValues? LiveValues=null,LiveVideoEnhancement? LiveEnhancement=null,BrowserSceneFrames? BrowserFrames=null,RouteConfig? PhoneCameraRoute=null,LiveCameraOrientation? CameraOrientation=null,Func<long>? MicrophoneRevision=null);
 internal sealed class StreamingSession
 {
     private readonly CaptureConfig config;
@@ -191,6 +191,7 @@ internal sealed class StreamingSession
     private volatile int microphonePort;
     private volatile bool audioControlReady;
     private int microphoneMuted,gameGainDb,micGainDb;
+    private long microphoneRevision;
     private int gameGainConfirmed=1,micGainConfirmed=1;
     private readonly SemaphoreSlim microphoneGate=new(1,1);
     private bool CanControlAudio=>audioControlReady&&(microphonePort!=0||config.NativeGpuAudio)&&!Completion.IsCompleted&&!lifetime.IsCancellationRequested;
@@ -219,7 +220,7 @@ internal sealed class StreamingSession
             if(!CanToggleMicrophone)return false;
             if(!config.NativeGpuAudio&&!await SendAudioCommand(MicrophoneMix.MuteCommand(muted)))
             {status("Microphone state could not be confirmed; stopping capture for privacy.");Stop(StopInitiator.Privacy,StopReason.MicrophoneUnconfirmed);return false;}
-            Volatile.Write(ref microphoneMuted,muted?1:0);
+            Volatile.Write(ref microphoneMuted,muted?1:0);Interlocked.Increment(ref microphoneRevision);
             status(muted?"Microphone muted.":"Microphone enabled.");
             return true;
         }
@@ -315,7 +316,7 @@ internal sealed class StreamingSession
     public StreamingSession(CaptureConfig config, RouteConfig route, IReadOnlyList<Target> targets, Action<string> status)
     {
         if(route.RelayTest&&(route.Mode!=RouteMode.AndroidFanout||targets.Count==0||targets.Any(t=>!t.IsLocalTest))||!route.RelayTest&&targets.Any(t=>t.IsLocalTest))throw new ArgumentException("Invalid relay test configuration.");
-        this.config = config; this.route = route; this.targets = targets;
+        this.config = config=config with {MicrophoneRevision=()=>Interlocked.Read(ref microphoneRevision)}; this.route = route; this.targets = targets;
         bool diagnostic=config.NativeEngine!=null||config.NativeRtmp;
         diagnostics=diagnostic;
         this.status=diagnostic?message=>{NativeDiagnosticLog.Observe(message);status(message);}:status;
