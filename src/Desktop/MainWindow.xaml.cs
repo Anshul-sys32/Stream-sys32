@@ -863,12 +863,33 @@ public partial class MainWindow : Window
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(nativeFull)
             {
-                if((approvedApps==null? !nativeV2||display==null : approvedApps.Count!=1||UseGpuAppCapture.IsChecked!=true)||EnableNativeExtension.IsChecked!=true||EnableNativeGpuAudio.IsChecked!=true||
-                    (nativeV3?rateGroups.Length is <1 or >2:rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)||
-                    fps is not (30 or 60)||EnableCamera.IsChecked==true&&!nativeV2||!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true)||MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)
-                    throw new ArgumentException("Native end-to-end: select one approved GPU-captured app (v0.2.0 also supports an explicitly selected monitor), native extension and GPU audio, 30/60 FPS. v0.1.3 supports two horizontal/vertical groups, WASAPI PTT and screen-only layouts. v0.1.4 adds static PNG/JPEG overlays and break/ending scenes. Camera requires v0.2.0 and a visible custom-layout camera layer. Native GIFs are limited to one small opaque full-frame animation per group. v0.1.2 retains one horizontal feed.");
+                // Report each unmet prerequisite separately; do not change the native capture safety policy.
+                var nativeIssues=new List<string>();
+                if(approvedApps==null)
+                {
+                    if(!nativeV2||display==null)nativeIssues.Add("Display & apps: select an explicit monitor (Native Engine v0.2.0+), or one approved application.");
+                }
+                else
+                {
+                    if(approvedApps.Count!=1)nativeIssues.Add("Display & apps: select exactly one approved application for native streaming.");
+                    if(UseGpuAppCapture.IsChecked!=true)nativeIssues.Add("Display & apps: enable GPU window capture.");
+                }
+                if(EnableNativeExtension.IsChecked!=true)nativeIssues.Add("Settings: enable the installed SYS32 Native Engine extension.");
+                if(EnableNativeGpuAudio.IsChecked!=true)nativeIssues.Add("Settings: enable native audio processing.");
+                if(nativeV3)
+                {
+                    if(rateGroups.Length is <1 or >2)nativeIssues.Add("Outputs: native streaming supports one or two encoder groups.");
+                }
+                else if(rateGroups.Length!=1||rateGroups[0].Vertical||usePtt||UseCustomLayout.IsChecked==true)
+                    nativeIssues.Add("Native Engine v0.1.2 supports only one horizontal feed without custom layouts or push-to-talk. Upgrade the engine.");
+                if(fps is not (30 or 60))nativeIssues.Add($"Video: output FPS is {fps}; native streaming currently requires 30 or 60 FPS.");
+                if(EnableCamera.IsChecked==true&&!nativeV2)nativeIssues.Add("Camera: native capture requires a compatible Native Engine v0.2.0 or newer. Installed: "+(nativeVersion??"none")+".");
+                if(!nativeV4&&(EnableBreak.IsChecked==true||EnableEnding.IsChecked==true))nativeIssues.Add("Scenes: break/ending scenes require Native Engine v0.1.4 or newer.");
+                if(MicrophoneDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)nativeIssues.Add("Audio: a microphone is selected; enable native WASAPI acquisition in Settings.");
+                if(nativeIssues.Count>0)
+                    throw new ArgumentException("Native streaming configuration:\n\n"+string.Join("\n",nativeIssues.Select(issue=>"• "+issue)));
                 if(nativeV3&&UseCustomLayout.IsChecked==true)foreach(var group in rateGroups){var scene=layouts.For(group.Vertical);scene.Validate();if(scene.Layers.Any(l=>l.Visible&&l.Source!=LayoutSource.Screen&&(!nativeV4||l.Source is not (LayoutSource.Image or LayoutSource.Gif or LayoutSource.Text or LayoutSource.DynamicImage or LayoutSource.Browser)&&!(nativeV2&&l.Source==LayoutSource.Camera)))||!scene.Layers.Any(l=>l.Visible&&l.Source==LayoutSource.Screen)||scene.Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Gif)>1)throw new ArgumentException("Native GPU layout requires a visible screen layer. Native layout supports static images and one small opaque full-frame GIF per group; camera requires v0.2.0.");}
-                if(nativeV2&&EnableCamera.IsChecked==true&&(!UseCustomLayout.IsChecked.GetValueOrDefault()||rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Camera)!=1)))throw new ArgumentException("Native camera requires exactly one visible camera layer in each active custom layout.");
+                if(nativeV2&&EnableCamera.IsChecked==true&&(!UseCustomLayout.IsChecked.GetValueOrDefault()||rateGroups.Any(g=>layouts.For(g.Vertical).Layers.Count(l=>l.Visible&&l.Source==LayoutSource.Camera)!=1)))throw new ArgumentException("Camera: enable Use custom stream layouts in Scenes and ensure exactly one visible camera layer in every active orientation (horizontal/vertical). The camera device is not opened until these checks pass.");
                 if(nativeV2&&approvedApps==null&&AudioDevice.Text.Trim().Length>0&&EnableNativeWasapi.IsChecked!=true)throw new ArgumentException("Native monitor audio requires the explicit WASAPI input option.");
                 if(enhancement!=null)consent+="\n\nVideo Enhancement enabled (GPU scaling and post-processing).";
                 if(EnableLiveData.IsChecked==true)consent+="\n\nThe selected local JSON data file may update only declared text or image bindings during this session. Verify the source; values may be visible to viewers.";
