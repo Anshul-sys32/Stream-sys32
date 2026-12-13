@@ -30,7 +30,7 @@ internal static class GpuAudioPipeline
             timer.Dispose();return null;
         }
     }
-    private readonly record struct PendingAudio(long Sequence,long At,AppWindowIdentity? Identity,bool Game,bool Mic,long MicRevision,bool Submitted,bool Quiet);
+    private readonly record struct PendingAudio(long Sequence,long At,AppWindowIdentity? Identity,bool Game,bool Mic,long GameRevision,long MicRevision,bool Submitted,bool Quiet);
     // A 60 ms startup reservoir absorbs producer bursts and scheduling jitter.
     private sealed class Mailbox
     {
@@ -102,7 +102,9 @@ internal static class GpuAudioPipeline
             var waits=highTimer!=null?new WaitHandle[]{token.WaitHandle,highTimer}:null;
             bool NextTick()=>waits!=null?WaitHandle.WaitAny(waits)==1:timer.WaitForNextTickAsync(token).AsTask().GetAwaiter().GetResult();
             var mmcss=module.HasBufferedAudio?AvSetMmThreadCharacteristics("Audio",out _):IntPtr.Zero;
-            var pending=new PendingAudio[2];long sequence=0;int privacyDrops=0;
+            var pending=new PendingAudio[2];long sequence=0,gameRevision=0;int privacyDrops=0;
+            AppWindowIdentity? lastForeground=null;
+            void ObserveForeground(){if(!selected)return;var current=AppWindowCapture.Foreground(approved!);if(current!=lastForeground){lastForeground=current;gameRevision++;gameBox.Clear();}}
             long MicRevision()=>ptt?.Revision??config.MicrophoneRevision?.Invoke()??0;
             if(module.HasBufferedAudio)status($"GPU audio: asynchronous 3-slot mixer · 40 ms pipeline · MMCSS {(mmcss!=IntPtr.Zero?"active":"unavailable")} · {(highTimer!=null?"high-resolution timer":"periodic timer") }.");
             long start=Environment.TickCount64,last=start;int count=0,contention=0,quiet=0;double total=0,max=0;
@@ -111,6 +113,8 @@ internal static class GpuAudioPipeline
             {
                 do
                 {
+                    if(module.HasBufferedAudio)ObserveForeground();
+                    long capturedAt=Environment.TickCount64,capturedMicRevision=MicRevision();
                     var id=gameBox.Take(g);micBox.Take(m);
                     bool gameAllowed=GameAllowed(id),micAllowed=MicAllowed();
                     if(!gameAllowed){Array.Clear(g);if(selected&&(id.HasValue||AppWindowCapture.Foreground(approved!)==null))gameBox.Clear();}
@@ -122,21 +126,22 @@ internal static class GpuAudioPipeline
                     {
                         // Read the exact block scheduled two ticks ago, not the newest result.
                         // A rejected/late block is silence; never replay older PCM or bypass the gate.
-                        long rev=MicRevision();var prior=pending[(int)(sequence%2)];Array.Clear(output);
+                        long rev=capturedMicRevision;var prior=pending[(int)(sequence%2)];Array.Clear(output);
                         if(sequence>=2&&prior.Sequence==sequence-2)
                         {
                             if(prior.Quiet)quiet++;
                             else if(!prior.Submitted)contention++;
                             else if(!module.ReadAudio(prior.Sequence,output))contention++;
-                            else if(Environment.TickCount64-prior.At>100||prior.Game&&!GameAllowed(prior.Identity)||prior.Mic&&(!MicAllowed()||prior.MicRevision!=MicRevision())){Array.Clear(output);privacyDrops++;}
+                            else if(Environment.TickCount64-prior.At>100||prior.Game&&(prior.GameRevision!=gameRevision||!GameAllowed(prior.Identity))||prior.Mic&&(!MicAllowed()||prior.MicRevision!=MicRevision())){Array.Clear(output);privacyDrops++;}
                         }
                         else quiet++;
                         if(!MicAllowed()||rev!=MicRevision()){Array.Clear(m);micSignal=false;micBox.Clear();}
                         if(!GameAllowed(id)){Array.Clear(g);gameSignal=false;}
                         bool silent=!gameSignal&&!micSignal;
                         bool submitted=!silent&&module.SubmitAudio(g,m,selected?882:960,gg,mg,sequence);
-                        pending[(int)(sequence%2)]=new(sequence,Environment.TickCount64,id,gameSignal,micSignal,rev,submitted,silent);
+                        pending[(int)(sequence%2)]=new(sequence,capturedAt,id,gameSignal,micSignal,gameRevision,rev,submitted,silent);
                         sequence++;
+                        ObserveForeground();
                         // Recheck the delayed block immediately before exposing it to AAC.
                         if(sequence>2&&(prior.Game&&!GameAllowed(prior.Identity)||prior.Mic&&(!MicAllowed()||prior.MicRevision!=MicRevision())))Array.Clear(output);
                     }
