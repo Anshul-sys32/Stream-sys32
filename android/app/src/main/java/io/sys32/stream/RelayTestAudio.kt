@@ -164,7 +164,7 @@ internal object RelayTestAudio {
                     val frames=decoded*1_000_000_000L/(now-last)
                     val underruns=if(playing)maxOf(0,(track?.underrunCount?:0)-underrunBase) else 0
                     report(epoch,"Received AAC · "+rate+" Hz · "+channels+" ch · "+frames+" PCM frames/s · peak "+(peak*100/32768)+"% · underruns "+underruns+" · "+(if(playing)"playing" else "buffering"))
-                    decoded=0;dropped=0;peak=0;last=now
+                    decoded=0;peak=0;last=now
                 }
                 Thread.sleep(3)
             }catch(e:Exception){
