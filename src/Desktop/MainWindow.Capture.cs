@@ -272,24 +272,30 @@ public partial class MainWindow
     {
         if(captureProbeBusy||pairingBusy||session is not null||youtubeOperation!=null) return;
         captureProbeBusy=true; Config.IsEnabled=false; StartButton.IsEnabled=false;
-        AudioDetectionStatus.Text="Searching for DirectShow audio inputs…";
+        bool wasapi=EnableNativeWasapi.IsChecked==true;
+        AudioDetectionStatus.Text=wasapi?"Searching active WASAPI capture endpoints…":"Searching for DirectShow audio inputs…";
         try
         {
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
-            var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
-            // FFmpeg device enumeration normally exits nonzero. Only read audio device lines.
-            var devices=Regex.Matches(result.Output,"\"([^\"\\r\\n]{1,256})\"\\s*\\(audio\\)",RegexOptions.CultureInvariant)
-                .Select(m=>m.Groups[1].Value).Distinct(StringComparer.Ordinal).Take(64).ToList();
-            if(devices.Count==0 && result.Output.Contains("DirectShow audio devices",StringComparison.Ordinal))
+            List<string> devices;
+            if(wasapi)devices=(await Task.Run(NativeWasapiInput.ListCaptureSelections)).ToList();
+            else
             {
-                bool audio=false;
-                foreach(var line in result.Output.Split('\n'))
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
+                // FFmpeg device enumeration normally exits nonzero. Only read audio device lines.
+                devices=Regex.Matches(result.Output,"\"([^\"\\r\\n]{1,256})\"\\s*\\(audio\\)",RegexOptions.CultureInvariant)
+                    .Select(m=>m.Groups[1].Value).Distinct(StringComparer.Ordinal).Take(64).ToList();
+                if(devices.Count==0 && result.Output.Contains("DirectShow audio devices",StringComparison.Ordinal))
                 {
-                    if(line.Contains("DirectShow audio devices")) {audio=true;continue;}
-                    if(line.Contains("DirectShow video devices")) audio=false;
-                    if(!audio||line.Contains("Alternative name")) continue;
-                    var match=Regex.Match(line,"\"([^\"\\r\\n]{1,256})\"");
-                    if(match.Success&&!devices.Contains(match.Groups[1].Value)&&devices.Count<64) devices.Add(match.Groups[1].Value);
+                    bool audio=false;
+                    foreach(var line in result.Output.Split('\n'))
+                    {
+                        if(line.Contains("DirectShow audio devices")) {audio=true;continue;}
+                        if(line.Contains("DirectShow video devices")) audio=false;
+                        if(!audio||line.Contains("Alternative name")) continue;
+                        var match=Regex.Match(line,"\"([^\"\\r\\n]{1,256})\"");
+                        if(match.Success&&!devices.Contains(match.Groups[1].Value)&&devices.Count<64) devices.Add(match.Groups[1].Value);
+                    }
                 }
             }
             var previous=AudioDevice.Text;
@@ -305,9 +311,9 @@ public partial class MainWindow
                 MicrophoneChoices.ItemsSource=micList;MicrophoneChoices.SelectedIndex=mic.Length==0?0:micList.IndexOf(mic);
             }
             finally { updatingAudioChoices=false; }
-            AudioDetectionStatus.Text=devices.Count==0?"No compatible audio devices detected. Check FFmpeg and Windows microphone permissions, or enter an exact name manually.":$"{devices.Count} audio input(s) found. Select one.";
+            AudioDetectionStatus.Text=devices.Count==0?(wasapi?"No active WASAPI capture endpoints. Check Windows Sound input and microphone access.":"No compatible DirectShow audio inputs. Check FFmpeg and Windows microphone permissions."):$"{devices.Count} {(wasapi?"WASAPI":"DirectShow")} input(s) found. Select one; duplicate WASAPI names are listed by endpoint ID.";
         }
-        catch { AudioDetectionStatus.Text="Audio detection failed. Check the capture engine and microphone permissions."; }
+        catch { AudioDetectionStatus.Text=wasapi?"WASAPI enumeration failed. Check Windows audio service and microphone access.":"Audio detection failed. Check the capture engine and microphone permissions."; }
         finally { captureProbeBusy=false; Config.IsEnabled=true; StartButton.IsEnabled=true; }
     }
 
