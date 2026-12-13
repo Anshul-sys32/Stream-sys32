@@ -22,7 +22,7 @@ public partial class MainWindow
         ProviderHealthEnabled,Record,StartMicMuted,PushToTalkEnabled,EnableCamera,AdaptiveRestartEnabled,
         ExperimentalGpuEngine,ExperimentalGamePriority,ExperimentalCameraOffload,
         EnableLiveData,EnableNativeExtension,EnableNativeGpuAudio,EnableNativeFull,EnableNativeAsync,EnableNativeRtmp,EnableNativeWasapi};
-    private ComboBox[] PreferenceChoices()=>new[]{NetworkMode,OutputResolution,Encoder,CameraBackground};
+    private ComboBox[] PreferenceChoices()=>new[]{NetworkMode,OutputResolution,Encoder,CameraBackground,NativeAudioBackend,NativeAudioAdapter};
     private TextBox[] PreferenceTexts()=>new[]{Bitrate,FpsValue,AudioDevice,MicrophoneDevice,CameraDevice,Ffmpeg,
         AppFpsValue,RecordPath};
     private Slider[] PreferenceSliders()=>new[]{CameraBlurStrength};

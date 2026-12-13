@@ -6,8 +6,8 @@ internal static class NativeEnginePackageTests
 {
     internal static void Run()
     {
-        var versions=new[]{"0.1.0","0.1.1","0.1.2","0.1.3","0.1.4","0.2.0","0.2.1","0.2.2","0.2.3","0.2.4","0.2.5","0.2.6","0.2.7"};
-        var codes=new[]{100,101,102,103,104,200,201,202,203,204,205,206,207};
+        var versions=new[]{"0.1.0","0.1.1","0.1.2","0.1.3","0.1.4","0.2.0","0.2.1","0.2.2","0.2.3","0.2.4","0.2.5","0.2.6","0.2.7","0.2.8"};
+        var codes=new[]{100,101,102,103,104,200,201,202,203,204,205,206,207,208};
         var hash=new string('a',64);
         byte[] Manifest(string version,string checksum,int abi=1,string architecture="win-x64")=>
             JsonSerializer.SerializeToUtf8Bytes(new{id="sys32.native-engine",version,abi,architecture,dll="SYS32.NativeEngine.dll",sha256=checksum});
@@ -22,9 +22,9 @@ internal static class NativeEnginePackageTests
             try{NativeEngineExtension.Manifest(invalid);throw new Exception("Invalid native manifest accepted.");}
             catch(InvalidDataException){}
         }
-        if(NativeEngineExtension.VersionCode("0.2.8")!=-1)throw new Exception("Unknown ABI version accepted.");
+        if(NativeEngineExtension.VersionCode("0.2.9")!=-1)throw new Exception("Unknown ABI version accepted.");
         CheckArchiveEntries();
-        Console.WriteLine("Native engine package compatibility tests passed (0.2.7 / ABI 1 / version 207).");
+        Console.WriteLine("Native engine package compatibility tests passed (0.2.8 / ABI 1 / version 208).");
     }
 
     private static void CheckArchiveEntries()

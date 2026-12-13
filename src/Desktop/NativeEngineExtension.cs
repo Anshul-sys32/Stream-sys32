@@ -20,7 +20,7 @@ internal static class NativeEngineExtension
     internal static int VersionCode(string? version)=>version switch
     {
         "0.1.0"=>100,"0.1.1"=>101,"0.1.2"=>102,"0.1.3"=>103,"0.1.4"=>104,
-        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,"0.2.5"=>205,"0.2.6"=>206,"0.2.7"=>207,_=>-1
+        "0.2.0"=>200,"0.2.1"=>201,"0.2.2"=>202,"0.2.3"=>203,"0.2.4"=>204,"0.2.5"=>205,"0.2.6"=>206,"0.2.7"=>207,"0.2.8"=>208,_=>-1
     };
     internal static (string Version,string Hash) Manifest(byte[] bytes)
     {
@@ -148,7 +148,8 @@ internal sealed partial class NativeEngineModule : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AmfVersionCall(out ulong version);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NvencTestCall(int width,int height,int fps,int kbps,[Out]byte[] bytes,int capacity,out int length,out int stage,out int error);
     private IntPtr module,capture,audio;
-    private readonly bool MultiVendor,ResilientEngine,RecomposeEngine,BufferedAudioEngine;
+    private readonly bool MultiVendor,ResilientEngine,RecomposeEngine,BufferedAudioEngine,SelectableAudioEngine;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr AudioBackendOpen(int backend,int adapter);
     internal bool HasBufferedAudio=>BufferedAudioEngine;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioSubmit(IntPtr mixer,[In]byte[] game,[In]byte[] mic,int frames,float gg,float mg,long sequence);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AudioRead(IntPtr mixer,long sequence,[Out]byte[] output);
@@ -163,7 +164,7 @@ internal sealed partial class NativeEngineModule : IDisposable
     private T Export<T>(string name) where T:Delegate=>Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module,name));
     internal NativeEngineModule(NativeEngineInstall install)
     {
-        MultiVendor=install.Version is "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7";ResilientEngine=install.Version is "0.2.5" or "0.2.6" or "0.2.7";RecomposeEngine=install.Version is "0.2.6" or "0.2.7";BufferedAudioEngine=install.Version=="0.2.7";
+        MultiVendor=install.Version is "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8";ResilientEngine=install.Version is "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8";RecomposeEngine=install.Version is "0.2.6" or "0.2.7" or "0.2.8";BufferedAudioEngine=install.Version is "0.2.7" or "0.2.8";SelectableAudioEngine=install.Version=="0.2.8";
         NativeEngineExtension.Validate(install);
         // Only this absolute DLL and Windows system directories may resolve imports.
         module=LoadLibraryExW(install.Dll,IntPtr.Zero,0x900);
@@ -214,9 +215,18 @@ internal sealed partial class NativeEngineModule : IDisposable
         NativeDiagnosticLog.Write("codec.aac.test",aac?1:0);
         return nvenc.Replace(" (API query only; hardware encode not tested)","")+"\n"+hardware+"\nNative AAC synthetic encode: "+(aac?"passed":"failed or unavailable");
     }
-    internal void OpenAudio()
+    internal void OpenAudio(int backend=2,int adapter=0)
     {
         if(audio!=IntPtr.Zero)throw new InvalidOperationException("GPU audio is already open.");
+        if(SelectableAudioEngine)
+        {
+            if(backend is <1 or >3 || adapter is <0 or >2 || (backend!=1&&adapter!=0))throw new ArgumentException("Invalid audio backend selection.");
+            audioSubmit=Export<AudioSubmit>("ss32_audio_backend_submit");audioRead=Export<AudioRead>("ss32_audio_backend_read");audioClose=Export<CloseCall>("ss32_audio_backend_close");
+            audio=Export<AudioBackendOpen>("ss32_audio_backend_open")(backend,adapter);
+            if(audio==IntPtr.Zero)throw new IOException("Selected audio backend is unavailable; choose another backend before starting.");
+            return;
+        }
+        if(backend!=2||adapter!=0)throw new IOException("Selectable audio requires native engine v0.2.8.");
         audioMix=Export<AudioMix>(ResilientEngine?"ss32_audio_mix_bounded":"ss32_audio_mix");audioClose=Export<CloseCall>("ss32_audio_close");
         if(BufferedAudioEngine){audioSubmit=Export<AudioSubmit>("ss32_audio_submit");audioRead=Export<AudioRead>("ss32_audio_read");}
         audio=Export<AudioOpen>("ss32_audio_open")();

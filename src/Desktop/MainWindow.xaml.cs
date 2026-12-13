@@ -757,14 +757,14 @@ public partial class MainWindow : Window
             }
             bool nativeFull=EnableNativeFull.IsChecked==true;
             var nativeVersion=nativeFull?NativeEngineExtension.Installed()?.Version:null;
-            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7",nativeV2=nativeVersion is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7");
+            bool nativeV3=nativeVersion is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8",nativeV4=nativeVersion is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8",nativeV2=nativeVersion is ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8");
             bool nativeAsync=nativeV2&&EnableNativeAsync.IsChecked==true;
             bool phoneCamera=EnableCamera.IsChecked==true&&CameraDevice.Text.Trim()==PhoneCameraClient.DeviceName;
-            if(phoneCamera&&(mode!=RouteMode.AndroidFanout||nativeVersion is not ("0.2.6" or "0.2.7")))throw new ArgumentException("Paired phone camera requires standard Phone relay and native end-to-end engine v0.2.6 or v0.2.7.");
+            if(phoneCamera&&(mode!=RouteMode.AndroidFanout||nativeVersion is not ("0.2.6" or "0.2.7" or "0.2.8")))throw new ArgumentException("Paired phone camera requires standard Phone relay and native end-to-end engine v0.2.6 or v0.2.7.");
             if(!nativeV4&&((UseCustomLayout.IsChecked==true&&new[]{layouts.Horizontal,layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser)))||(CustomScenesEnabled.IsChecked==true&&customScenes.Any(s=>new[]{s.Layouts.Horizontal,s.Layouts.Vertical}.Any(l=>l.Layers.Any(x=>x.Visible&&x.Source==LayoutSource.Browser))))))throw new ArgumentException("Visible browser overlays require a compatible native engine v0.1.4+. Hide them or disable the relevant scene layouts for FFmpeg.");
             if(EnableLiveData.IsChecked==true&&!nativeV4)throw new ArgumentException("External live data requires native engine v0.1.4 or newer compatible version.");
             var enhancement=nativeFull?VideoEnhancementStore.Active():null;
-            if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1, v0.2.2, v0.2.4 or v0.2.5. Import it or disable the extension in Settings.");
+            if(enhancement!=null&&nativeVersion is not ("0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"))throw new ArgumentException("Video Enhancement requires native engine v0.2.1, v0.2.2, v0.2.4 or v0.2.5. Import it or disable the extension in Settings.");
             if (!int.TryParse(Bitrate.Text, out int bitrate) || bitrate is < 500 or > 25000)
                 throw new ArgumentException("Choose a bitrate from 500 to 25000 kbps.");
             int fps=ReadOutputFps();
@@ -858,7 +858,7 @@ public partial class MainWindow : Window
             bool gamePriority=(experimental||nativeV3)&&ExperimentalGamePriority.IsChecked==true;
             if(EnableNativeRtmp.IsChecked==true&&mode!=RouteMode.AndroidFanout)consent+="\n\nExperimental native RTMP publisher: sends encoded media over the existing selected route, with no FFmpeg publisher fallback. Capture and encoding may still use FFmpeg.";
             if(EnableNativeWasapi.IsChecked==true)consent+="\n\nExperimental WASAPI: resolve selected capture devices by exact unique name or endpoint ID; no default device or fallback. Native v0.1.3 end-to-end supports experimental push to talk; other paths do not.";
-            if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nGPU audio experiment: CPU PCM capture, GPU mixing and limiting. Device normalization and AAC encoding remain unchanged. No fallback on GPU mixer failure.";
+            if(EnableNativeGpuAudio.IsChecked==true)consent+="\n\nNative audio experiment: CPU PCM capture; selected backend performs resampling, mixing and limiting. Device normalization and AAC encoding remain unchanged. No automatic backend fallback.";
             if(approvedApps!=null)consent+=$"\n\nSelected-app source target: {ExperimentalCapture.AppSourceFps(fps,sourceLimit,UseGpuAppCapture.IsChecked==true)} FPS; output: {fps} FPS.";
             if(experimental)consent+="\n\nExperimental GPU-first: NVENC P2, shared resize. "+(gamePriority?"Capture process below normal priority. ":"")+"Scenes still use compatible composition; lower quality or stream FPS is possible.";
             if(nativeFull)
@@ -900,6 +900,8 @@ public partial class MainWindow : Window
             bool gpuApp=approvedApps!=null&&UseGpuAppCapture.IsChecked==true;
             NativeEngineInstall? nativeEngine=null;
             bool gpuAudio=EnableNativeGpuAudio.IsChecked==true;
+            int audioBackend=NativeAudioBackend.IsEnabled?Math.Clamp(NativeAudioBackend.SelectedIndex+1,1,3):2;
+            int audioAdapter=audioBackend==1?Math.Clamp(NativeAudioAdapter.SelectedIndex,0,2):0;
             bool nativeWasapi=EnableNativeWasapi.IsChecked==true;
             string? nativeGame=null,nativeMic=null;
             if(nativeWasapi)
@@ -915,13 +917,13 @@ public partial class MainWindow : Window
             {
                 if(!gpuApp&&!(nativeFull&&nativeV2&&display!=null))throw new ArgumentException("Native engine requires GPU selected-app capture, or an explicitly selected monitor on v0.2.0.");
                 nativeEngine=NativeEngineExtension.Installed()??throw new ArgumentException("Import the native engine extension first.");
-                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7"))throw new ArgumentException("Native end-to-end session requires a supported v0.1.2–0.2.5 package (not v0.2.3).");
+                if(nativeFull&&nativeEngine.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"))throw new ArgumentException("Native end-to-end session requires a supported v0.1.2–0.2.5 package (not v0.2.3).");
                 if(!await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);return module.Probe();}))throw new ArgumentException("Native engine GPU probe failed; disable the extension to explicitly return to the built-in capture engine.");
                 if(gpuAudio)
                 {
-                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
-                    await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio();});
-                    Log("GPU audio hardware mixer probe passed. PCM captured on CPU; mixing on GPU.");
+                    if(nativeEngine.Version is not ("0.1.1" or "0.1.2" or "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"))throw new ArgumentException("GPU audio requires native engine v0.1.1 or later supported version.");
+                    await Task.Run(()=>{using var module=new NativeEngineModule(nativeEngine);module.OpenAudio(audioBackend,audioAdapter);});
+                    Log($"Native audio backend initialization passed: {(audioBackend==1?"D3D12":audioBackend==2?"D3D11":"SSE2")}.");
                 }
                 Log(nativeFull?$"SYS32 Native Engine v{nativeEngine.Version} · native zero-copy capture and encoding.":$"SYS32 Native Engine v{nativeEngine.Version} · GPU I420 capture enabled; FFmpeg downstream retained.");
             }
@@ -1052,7 +1054,7 @@ public partial class MainWindow : Window
                 var filters=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-filters"},micTimeout.Token);
                 if(filters.Code!=0||!System.Text.RegularExpressions.Regex.IsMatch(filters.Output,@"\bazmq\s+A->A"))throw new ArgumentException("Live audio gain and microphone mute require an FFmpeg build with the azmq audio filter. Choose a compatible full build.");
             }
-            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_h264":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues,BrowserFrames:browserFrames,PhoneCameraRoute:phoneCamera&&cameraDevice!=null?route:null,CameraOrientation:nativeFull&&!phoneCamera&&cameraDevice!=null?new LiveCameraOrientation():null);
+            var capture = new CaptureConfig(nativeFull?"":EnginePath(),nativeFull?"native_h264":ActualEncoder(),bitrate,fps,audio,record,pendingBreakImage,cameraDevice,background,(int)CameraBlurStrength.Value,pendingPhoneEffects,display,Layouts:preparedLayouts?.Layouts,ApprovedApps:approvedApps,MicrophoneDevice:mic.Length==0?null:mic,MicrophoneStartsMuted:usePtt||StartMicMuted.IsChecked==true,InputQueueSupported:resolvedInputQueue,PushToTalkKey:usePtt?pushToTalkKey:0,SelectedAppAudioEnabled:appAudio,EndingImage:pendingEndingImage,InitialGameGain:mixerState.Installed?mixerState.GameGainDb:0,InitialMicGain:mixerState.Installed?mixerState.MicGainDb:0,OutputHeight:outputHeight,VideoPipeline:pipeline,GpuAppCapture:gpuApp,ExperimentalGpu:experimental,AppSourceLimit:sourceLimit,GamePriority:gamePriority,BorderlessCapture:borderless,PhoneRawEncoding:false,NativeEngine:nativeEngine,NativeGpuAudio:gpuAudio,NativeAudioBackend:audioBackend,NativeAudioAdapter:audioAdapter,NativeGameEndpoint:nativeGame,NativeMicEndpoint:nativeMic,NativeRtmp:(nativeFull||EnableNativeRtmp.IsChecked==true)&&mode!=RouteMode.AndroidFanout,NativeFull:nativeFull,NativeAutoRate:nativeAutoAdapt,NativeAsync:nativeAsync,Enhancement:enhancement,CustomScenes:preparedCustom?.Scenes,TransitionCue:transitionCue,LiveValues:liveValues,BrowserFrames:browserFrames,PhoneCameraRoute:phoneCamera&&cameraDevice!=null?route:null,CameraOrientation:nativeFull&&!phoneCamera&&cameraDevice!=null?new LiveCameraOrientation():null);
             bool autoAdapt=!nativeFull&&!targets.Any(t=>t.BitrateOverride.HasValue)&&mic.Length==0&&audio.Length==0&&!appAudio&&managedSelected.Length==0&&AdaptiveRestartEnabled.IsChecked==true&&mode==RouteMode.AndroidFanout&&targets.Count>0&&record==null&&cameraDevice==null&&capture.BreakImage==null&&capture.EndingImage==null;
             if(AdaptiveRestartEnabled.IsChecked==true&&!autoAdapt&&!nativeAutoAdapt)Log("Adaptive restarts unavailable for this configuration; recovery remains active and bitrate suggestions are advisory.");
             capture=capture with {QualityCeilingKbps=bitrate};

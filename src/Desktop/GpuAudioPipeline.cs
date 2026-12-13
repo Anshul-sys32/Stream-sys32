@@ -72,7 +72,7 @@ internal static class GpuAudioPipeline
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token=stop.Token;
         using var module=new NativeEngineModule(config.NativeEngine??throw new ArgumentException("GPU audio extension missing."));
-        module.OpenAudio();
+        module.OpenAudio(config.NativeAudioBackend,config.NativeAudioAdapter);
         var gameBox=new Mailbox();var micBox=new Mailbox();
         bool MicAllowed()=>ptt!=null?ptt.IsOpen&&ptt.Armed&&Held(config.PushToTalkKey)&&ready():!muted();
         bool selected=config.SelectedAppAudioEnabled&&config.ApprovedApps!=null;
@@ -85,7 +85,7 @@ internal static class GpuAudioPipeline
         else if(!string.IsNullOrWhiteSpace(config.AudioDevice))workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.AudioDevice,gameBox,null,0,ready,token)));
         if(config.NativeMicEndpoint!=null)
         {
-            if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
+            if(ptt!=null&&!(config.NativeFull&&config.NativeEngine?.Version is "0.1.3" or "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"))throw new InvalidOperationException("WASAPI PTT requires native v0.1.3.");
             workers.Add(Task.Run(()=>NativeWasapiInput.Capture(config.NativeMicEndpoint,OfferMic,token,ptt==null?()=>!muted():()=>ptt.Observe(Held(config.PushToTalkKey),ready()),()=>status("WASAPI microphone endpoint opened; capture gate follows mute/PTT."))));
         }
         else if(config.MicrophoneDevice!=null)workers.Add(Task.Run(()=>Device(config.Ffmpeg,config.MicrophoneDevice,micBox,ptt,config.PushToTalkKey,ready,token,()=>ptt!=null||!muted())));
@@ -106,9 +106,9 @@ internal static class GpuAudioPipeline
             AppWindowIdentity? lastForeground=null;
             void ObserveForeground(){if(!selected)return;var current=AppWindowCapture.Foreground(approved!);if(current!=lastForeground){lastForeground=current;gameRevision++;gameBox.Clear();}}
             long MicRevision()=>ptt?.Revision??config.MicrophoneRevision?.Invoke()??0;
-            if(module.HasBufferedAudio)status($"GPU audio: asynchronous 3-slot mixer · 40 ms pipeline · MMCSS {(mmcss!=IntPtr.Zero?"active":"unavailable")} · {(highTimer!=null?"high-resolution timer":"periodic timer") }.");
+            if(module.HasBufferedAudio)status($"GPU audio: sequence-numbered mixer · 40 ms pipeline · MMCSS {(mmcss!=IntPtr.Zero?"active":"unavailable")} · {(highTimer!=null?"high-resolution timer":"periodic timer") }.");
             long start=Environment.TickCount64,last=start;int count=0,contention=0,quiet=0;double total=0,max=0;
-            status("Native GPU audio active: CPU PCM capture -> D3D11 compute resample/mix/gain/limit -> 48 kHz stereo PCM.");
+            status($"Native audio active: CPU PCM capture -> {(config.NativeAudioBackend==1?"D3D12 compute":config.NativeAudioBackend==3?"SSE2":"D3D11 compute")} resample/mix/gain/limit -> 48 kHz stereo PCM.");
             try
             {
                 do
