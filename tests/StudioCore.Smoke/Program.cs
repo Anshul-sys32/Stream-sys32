@@ -6,6 +6,23 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 NativeEnginePackageTests.Run();
+// Simulate a non-divisible QPC frequency and recurring late wakeups without sleeping.
+const long sampleClockFreq=10_000_003, sampleClockEpoch=123_456;
+var sampleClock=new PcmSampleClock(sampleClockFreq,sampleClockEpoch);
+long simulatedNow=sampleClockEpoch;
+for(int tick=1;tick<=180_000;tick++)
+{
+    long due=sampleClock.Next(simulatedNow,out bool reset);
+    Check(!reset&&due==sampleClockEpoch+tick/50*sampleClockFreq+tick%50*sampleClockFreq/50,"PCM sample deadlines do not accumulate timer jitter.");
+    simulatedNow=due+sampleClockFreq/1000*(tick%4);
+}
+long stalledNow=simulatedNow+sampleClockFreq;
+long recoveredDue=sampleClock.Next(stalledNow,out bool recovered);
+Check(recovered&&recoveredDue==stalledNow+sampleClockFreq/50,"PCM sample clock bounds catch-up after a long stall.");
+Check(sampleClock.Next(recoveredDue,out recovered)==stalledNow+2*sampleClockFreq/50&&!recovered,"PCM clock resumes normal cadence after re-anchoring.");
+var shortLateClock=new PcmSampleClock(10_000_000,0);
+Check(shortLateClock.Next(250_000,out bool shortReset)==200_000&&!shortReset,"Short lateness catches up to the original sample timeline.");
+Check(shortLateClock.Next(250_000,out shortReset)==400_000&&!shortReset,"A short delay does not shift subsequent deadlines.");
 var shape=CameraLayerMask.Create(new LayerCrop(),50);
 Check(shape[0]==0&&shape[96*192+96]==255,"Rounded camera clips corners, preserves center.");
 var opaqueShape=CameraLayerMask.Create(new LayerCrop(),0);

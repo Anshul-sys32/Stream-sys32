@@ -1,0 +1,7 @@
+# Audio timing reference and design
+
+OBS Studio's public architecture documentation and audio worker describe scheduling from cumulative sample counts, timestamp-aligned input buffers and bounded buffering. Reference: https://github.com/obsproject/obs-studio/blob/master/docs/sphinx/backend-design.rst and https://github.com/obsproject/obs-studio/blob/master/libobs/media-io/audio-io.c . Stream-sys32 uses its own implementation; no OBS code is incorporated or linked.
+
+v0.4.74: all native mixer modes use monotonic QPC deadlines for 960-frame, 48 kHz output. A one-shot high-resolution Windows waitable timer (or cancellable timed wait) is recalculated against each deadline, without a spin loop. A short delay does not change future deadlines. A stall more than 40 ms beyond the next deadline re-anchors the clock and discards captured and pending PCM; diagnostics report this discontinuity. The existing 40 ms GPU sequence buffer, capture authorization and PTT gates remain intact. AAC and video paths are unchanged. The audio clock log reports wake lateness, late ticks, clock resets and TCP writes separately.
+
+This is a pacing fix, not timestamp-based per-source alignment or adaptive sample-rate compensation. Those are future steps if device clock mismatch remains after pacing is corrected. Physical gaming-load tests and A/V sync checks are required; severe stalls still can cause discontinuities. Test 10+ minutes with a fixed backend and matched workload; compare blocks/s, queue overflow deltas, contention, clock resets, CPU time and A/V sync.
