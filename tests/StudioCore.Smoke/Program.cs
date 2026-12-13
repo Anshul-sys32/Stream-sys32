@@ -6,6 +6,17 @@ void Check(bool condition, string message)
 }
 DnsParserTests.Run();
 NativeEnginePackageTests.Run();
+using(var widgetDoc=System.Text.Json.JsonDocument.Parse("""{"playerSearchUrl":"https://tracker.gg/valorant","editorUrl":"https://tracker.gg/overlays","viewportWidth":800,"viewportHeight":200,"refreshFps":1}"""))
+{
+    var widgetConfig=TrackerWidgetConfiguration.Read(widgetDoc.RootElement);
+    Check(widgetConfig.ViewportWidth==800&&widgetConfig.ViewportHeight==200&&widgetConfig.RefreshFps==1,"Tracker package supplies the widget preset.");
+    foreach(var invalidWidget in new[]{widgetConfig with {EditorUrl="https://example.com/overlays"},widgetConfig with {PlayerSearchUrl="https://tracker.gg.evil.example/valorant"},widgetConfig with {RefreshFps=60},widgetConfig with {ViewportWidth=0}})
+    {
+        try{invalidWidget.Validate();throw new Exception("Invalid tracker package configuration accepted.");}catch(ArgumentException){}
+    }
+    var roundTrip=System.Text.Json.JsonSerializer.Deserialize<TrackerWidgetConfiguration>(System.Text.Json.JsonSerializer.Serialize(widgetConfig));
+    Check(roundTrip==widgetConfig,"Tracker widget configuration persists without changing provider URLs or viewport.");
+}
 Check(TrackerOverlayUrl.IsAllowed("https://tracker.gg/overlays/widget-example")&&TrackerOverlayUrl.IsAllowed("https://overlay.tracker.gg/widget-example"),"Official widget URL shapes accepted.");
 foreach(var unsafeTrackerUrl in new[]{"https://tracker.gg/valorant/profile/riot/test/overview","https://tracker.gg/overlays","https://tracker.gg/overlays/editor","https://tracker.gg.evil.example/overlays/widget","http://tracker.gg/overlays/widget","https://user@tracker.gg/overlays/widget","https://overlay.tracker.gg/login","https://tracker.gg:444/overlays/widget"})
     Check(!TrackerOverlayUrl.IsAllowed(unsafeTrackerUrl),"Reject unrelated, profile, credential-bearing or insecure tracker URLs.");

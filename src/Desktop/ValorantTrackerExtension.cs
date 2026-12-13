@@ -7,7 +7,7 @@ using StreamSys32.Studio;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record ValorantTrackerSettings(int Version=1,bool Installed=false,bool ShowInLiveControls=true,ValorantTrackerStats? Stats=null,string? ProviderPath=null)
+internal sealed record ValorantTrackerSettings(int Version=1,bool Installed=false,bool ShowInLiveControls=true,ValorantTrackerStats? Stats=null,string? ProviderPath=null,TrackerWidgetConfiguration? Widget=null)
 {
     internal ValorantTrackerStats Current=>Stats??new();
 }
@@ -18,7 +18,7 @@ internal static class ValorantTrackerStore
     private static void Validate(ValorantTrackerSettings s)
     {
         if(s.Version!=1)throw new InvalidDataException("Unsupported tracker version.");
-        s.Current.Validate();
+        s.Current.Validate();s.Widget?.Validate();
         if(s.ProviderPath!=null&&(!Path.IsPathFullyQualified(s.ProviderPath)||s.ProviderPath.StartsWith(@"\\",StringComparison.Ordinal)||Path.GetPathRoot(s.ProviderPath) is not {Length:3}||!string.Equals(Path.GetExtension(s.ProviderPath),".json",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Select a local JSON file.");
     }
     internal static ValorantTrackerSettings Load()
@@ -70,21 +70,25 @@ public partial class MainWindow
         bool installed=trackerState.Installed,idle=TrackerIdle;
         InstalledTrackerCard.Visibility=installed?Visibility.Visible:Visibility.Collapsed;
         LiveTrackerCard.Visibility=installed&&trackerState.ShowInLiveControls?Visibility.Visible:Visibility.Collapsed;
-        InstallTrackerButton.IsEnabled=!installed&&idle;
-        InstallTrackerButton.Content=installed?"Installed":"Install extension";
+        bool upgrade=installed&&trackerState.Widget==null;
+        InstallTrackerButton.IsEnabled=(!installed||upgrade)&&idle;
+        InstallTrackerButton.Content=upgrade?"Upgrade to 1.1.0":installed?"Installed":"Install extension";
+        TrackerUpgradeWidget.IsEnabled=upgrade&&idle;
+        TrackerUpgradeWidget.Visibility=upgrade?Visibility.Visible:Visibility.Collapsed;
+        TrackerPackageStatus.Text=trackerState.Widget!=null?"Package 1.1.0 · official widget configuration installed":"Package 1.0.0 · upgrade using the official 1.1.0 package (manual integration supported).";
         UninstallTrackerButton.IsEnabled=installed&&idle;
         TrackerShowLive.IsEnabled=installed&&(idle||TrackerLiveEditor);
         TrackerChooseProvider.IsEnabled=TrackerManualMode.IsEnabled=installed&&idle;
-        TrackerBrowseProfile.IsEnabled=TrackerCreateWidget.IsEnabled=installed;
+        TrackerBrowseProfile.IsEnabled=TrackerCreateWidget.IsEnabled=installed&&trackerState.Widget!=null;
         TrackerManualControls.IsEnabled=installed&&trackerState.ProviderPath==null&&(idle||TrackerLiveEditor&&session?.LiveValues!=null);
         InstalledExtensionsEmpty.Visibility=enhancementInstalled||mixerState.Installed||installed||BrowserSourceInstalled?Visibility.Collapsed:Visibility.Visible;
     }
-    internal bool ValorantTrackerInstalled=>trackerState.Installed;
-    private void OpenTrackerProfileSearch(object sender,RoutedEventArgs e)=>OpenTrackerWebsite("https://tracker.gg/valorant");
-    private void OpenTrackerOverlayEditor(object sender,RoutedEventArgs e)=>OpenTrackerWebsite("https://tracker.gg/overlays");
-    private void OpenTrackerWebsite(string url)
+    internal TrackerWidgetConfiguration? ValorantWidget=>trackerState.Installed?trackerState.Widget:null;
+    private void OpenTrackerProfileSearch(object sender,RoutedEventArgs e)=>OpenTrackerWebsite(ValorantWidget?.PlayerSearchUrl);
+    private void OpenTrackerOverlayEditor(object sender,RoutedEventArgs e)=>OpenTrackerWebsite(ValorantWidget?.EditorUrl);
+    private void OpenTrackerWebsite(string? url)
     {
-        if(!trackerState.Installed)return;
+        if(!trackerState.Installed||url==null)return;
         try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
         catch{TrackerStatus.Text="Could not open Tracker.gg in your browser.";}
     }
@@ -98,7 +102,7 @@ public partial class MainWindow
     }
     private async void InstallValorantTracker(object sender,RoutedEventArgs e)
     {
-        if(!TrackerIdle||trackerState.Installed)return;
+        if(!TrackerIdle||(trackerState.Installed&&trackerState.Widget!=null))return;
         await InstallFromRepository(RepositoryExtensionPackages.TrackerId);
     }
     private void UninstallValorantTracker(object sender,RoutedEventArgs e)

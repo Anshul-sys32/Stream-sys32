@@ -87,7 +87,7 @@ internal sealed class LayoutEditorWindow : Window
             selected=next;Refresh();
         };
         panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));if(owner is MainWindow {BrowserSourceInstalled:true}){actions.Children.Add(Button("Add browser source",AddBrowserSource));if(owner is MainWindow {ValorantTrackerInstalled:true})actions.Children.Add(Button("Add Tracker.gg overlay",AddTrackerOverlay));}actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));if(owner is MainWindow {BrowserSourceInstalled:true}){actions.Children.Add(Button("Add browser source",AddBrowserSource));if(owner is MainWindow {ValorantWidget:not null})actions.Children.Add(Button("Add Tracker.gg overlay",AddTrackerOverlay));}actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
         selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
         visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
         panel.Children.Add(Label("Position and size (canvas pixels)",muted));
@@ -185,8 +185,8 @@ internal sealed class LayoutEditorWindow : Window
     }
     private void AddTrackerOverlay()
     {
-        if(Owner is not MainWindow {BrowserSourceInstalled:true,ValorantTrackerInstalled:true}||!ApplyFields()||Layers.Count>=10)return;
-        var source=BrowserDialog(null,true);if(source==null)return;
+        if(Owner is not MainWindow {BrowserSourceInstalled:true,ValorantWidget: {} widget}||!ApplyFields()||Layers.Count>=10)return;
+        var source=BrowserDialog(null,widget);if(source==null)return;
         int width=Even(Math.Clamp(source.ViewportWidth,32,W)),height=Even(Math.Clamp((int)Math.Round(width*source.ViewportHeight/(double)source.ViewportWidth),32,H));
         Layers.Add(new(LayoutSource.Browser,"Tracker.gg overlay",0,0,width,height,new(),Browser:source));selected=Layers.Count-1;
         message.Text="Official widget added. Use Preview browser to check the layout before streaming.";Refresh();
@@ -196,8 +196,9 @@ internal sealed class LayoutEditorWindow : Window
         if(!ApplyFields()||Layers[selected].Browser is not {} existing){message.Text="Select a browser source first.";return;}
         var source=BrowserDialog(existing);if(source!=null){Layers[selected]=Layers[selected] with {Browser=source};browserPreview.Remove(existing);Refresh();}
     }
-    private BrowserSceneSource? BrowserDialog(BrowserSceneSource? initial,bool tracker=false)
+    private BrowserSceneSource? BrowserDialog(BrowserSceneSource? initial,TrackerWidgetConfiguration? widget=null)
     {
+        bool tracker=widget!=null;
         var dialog=new Window{Owner=this,Title=tracker?"Tracker.gg overlay":"Browser source",Width=530,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         MainWindow.ApplySecondaryTheme(dialog,this);
         var panel=new StackPanel{Margin=new Thickness(16)};
@@ -205,12 +206,12 @@ internal sealed class LayoutEditorWindow : Window
         if(tracker)
         {
             panel.Children.Add(Label("Create a Valorant widget for your own opted-in profile. Select the available rank, rating and match-result options, save, then paste the generated widget URL. Do not paste your account or profile page.",muted));
-            panel.Children.Add(Button("Open Tracker.gg overlay editor",()=>{try{Process.Start(new ProcessStartInfo("https://tracker.gg/overlays"){UseShellExecute=true});}catch{message.Text="Could not open overlay editor.";}}));
+            panel.Children.Add(Button("Open Tracker.gg overlay editor",()=>{try{Process.Start(new ProcessStartInfo(widget!.EditorUrl){UseShellExecute=true});}catch{message.Text="Could not open overlay editor.";}}));
         }
         var url=Field(tracker?"Official widget URL":"Overlay URL (HTTPS, or explicitly trusted localhost HTTP)",initial?.Url??"",2048);
-        var width=Field("Browser viewport width", (initial?.ViewportWidth??800).ToString(CultureInfo.InvariantCulture),4);
-        var height=Field("Browser viewport height", (initial?.ViewportHeight??(tracker?200:450)).ToString(CultureInfo.InvariantCulture),4);
-        var fps=Field("Refresh rate (1–5 FPS)",(initial?.RefreshFps??(tracker?1:5)).ToString(CultureInfo.InvariantCulture),1);
+        var width=Field("Browser viewport width", (initial?.ViewportWidth??widget?.ViewportWidth??800).ToString(CultureInfo.InvariantCulture),4);
+        var height=Field("Browser viewport height", (initial?.ViewportHeight??widget?.ViewportHeight??450).ToString(CultureInfo.InvariantCulture),4);
+        var fps=Field("Refresh rate (1–5 FPS)",(initial?.RefreshFps??widget?.RefreshFps??5).ToString(CultureInfo.InvariantCulture),1);
         var hint=Label("Use only trusted overlay URLs. The URL is saved locally, may contain a private token, and will be loaded only on explicit preview or a confirmed native stream. Browser audio and logins are not supported.",muted);
         panel.Children.Add(hint);BrowserSceneSource? result=null;
         panel.Children.Add(Button("Save browser source",()=>{try

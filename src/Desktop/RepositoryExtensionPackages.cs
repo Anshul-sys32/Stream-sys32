@@ -14,7 +14,7 @@ internal static class RepositoryExtensionPackages
     private static (string File,string Hash) Entry(string id)=>id switch
     {
         AudioId=>("audio-mixer-1.0.0.json","78d013994560d94eea8714a0ffa3554fe727fcb7eb968ab63412ef516866ce2a"),
-        TrackerId=>("valorant-tracker-1.0.0.json","e0b6596bbe017485781cd4965a0721373d5d81663a6c7a177da6da98032855d8"),
+        TrackerId=>("valorant-tracker-1.1.0.json","5549c20fcc53e5a6aba82219fa835e0d9f6c4fc282ca1dd823b897de84e20bd3"),
         BrowserId=>("browser-source-1.0.0.json","6f62f460127d308256f456794e3fc040a70065f1d504e7dc97de85bf44e09086"),
         _=>throw new InvalidDataException("Unsupported extension.")
     };
@@ -32,8 +32,10 @@ internal static class RepositoryExtensionPackages
     }
     internal static void Verify(string id,byte[] bytes)
     {
-        if(Id(bytes)!=id||!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),Entry(id).Hash,StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Unsupported package version or checksum mismatch.");
+        string hash=Convert.ToHexString(SHA256.HashData(bytes));
+        bool supported=string.Equals(hash,Entry(id).Hash,StringComparison.OrdinalIgnoreCase)
+            ||id==TrackerId&&string.Equals(hash,"e0b6596bbe017485781cd4965a0721373d5d81663a6c7a177da6da98032855d8",StringComparison.OrdinalIgnoreCase);
+        if(Id(bytes)!=id||!supported)throw new InvalidDataException("Unsupported package version or checksum mismatch.");
     }
     internal static AudioMixerExtensionState Audio(byte[] bytes)
     {
@@ -44,7 +46,9 @@ internal static class RepositoryExtensionPackages
     {
         Verify(TrackerId,bytes);using var doc=JsonDocument.Parse(bytes);var p=doc.RootElement;
         var stats=new ValorantTrackerStats(p.GetProperty("rank").GetString()!,null,p.GetProperty("wins").GetInt32(),p.GetProperty("losses").GetInt32(),p.GetProperty("kills").GetInt32(),p.GetProperty("deaths").GetInt32(),p.GetProperty("assists").GetInt32());
-        stats.Validate();return new ValorantTrackerSettings(Installed:true,ShowInLiveControls:p.GetProperty("showInLiveControls").GetBoolean(),Stats:stats);
+        stats.Validate();
+        var widget=p.TryGetProperty("widget",out var config)?TrackerWidgetConfiguration.Read(config):null;
+        return new ValorantTrackerSettings(Installed:true,ShowInLiveControls:p.GetProperty("showInLiveControls").GetBoolean(),Stats:stats,Widget:widget);
     }
     internal static async Task<byte[]> Download(string id,CancellationToken ct)
     {
@@ -72,7 +76,12 @@ public partial class MainWindow
                 break;
             case RepositoryExtensionPackages.TrackerId:
                 var tracker=RepositoryExtensionPackages.Tracker(bytes);
-                if(!trackerState.Installed){ValorantTrackerStore.Save(tracker);trackerState=tracker;LoadTrackerControls();}
+                // Upgrades change the package configuration only, never the user's stats, provider or shortcut.
+                if(!trackerState.Installed||tracker.Widget!=null)
+                {
+                    var next=trackerState.Installed?trackerState with {Widget=tracker.Widget}:tracker;
+                    ValorantTrackerStore.Save(next);trackerState=next;LoadTrackerControls();
+                }
                 break;
             case RepositoryExtensionPackages.BrowserId:
                 RepositoryExtensionPackages.Verify(RepositoryExtensionPackages.BrowserId,bytes);
