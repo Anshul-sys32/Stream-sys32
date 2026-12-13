@@ -71,23 +71,26 @@ internal object RelayTestAudio {
         var codec:MediaCodec?=null
         var track:AudioTrack?=null
         var pending:Packet?=null
+        var pendingPcm:ByteBuffer?=null
+        var primedFrames=0L
+        var playing=false
+        var underrunBase=0
         var epoch=-1L
         var failed=-1L
         var decoded=0L
-        var dropped=0L
         var peak=0
         var channels=2
         var rate=48000
         var last=System.nanoTime()
         fun release(){
             track?.let{t->runCatching{t.pause()};runCatching{t.flush()};runCatching{t.release()}}
-            track=null
+            track=null;pendingPcm=null;primedFrames=0;playing=false;underrunBase=0
             codec?.let{c->runCatching{c.stop()};runCatching{c.release()}}
             codec=null;pending=null
         }
         while(true){
             val s=state()
-            if(s.generation!=epoch){release();epoch=s.generation;decoded=0;dropped=0;peak=0;last=System.nanoTime()}
+            if(s.generation!=epoch){release();epoch=s.generation;decoded=0;peak=0;last=System.nanoTime()}
             val config=s.config
             if(!s.enabled||config==null||epoch==failed){Thread.sleep(25);continue}
             try{
@@ -113,8 +116,20 @@ internal object RelayTestAudio {
                         }
                     }
                 }
+                fun drainPcm():Boolean {
+                    val pcm=pendingPcm?:return true
+                    val t=track?:error("PCM without playback track")
+                    if(state().generation!=epoch){pendingPcm=null;return false}
+                    val written=t.write(pcm,pcm.remaining(),AudioTrack.WRITE_NON_BLOCKING)
+                    if(written<0)error("Audio playback failed")
+                    primedFrames+=written/(channels*2)
+                    if(!playing&&primedFrames>=rate*80L/1000){t.play();playing=true;underrunBase=t.underrunCount}
+                    if(!pcm.hasRemaining()){pendingPcm=null;return true}
+                    return false
+                }
                 val info=MediaCodec.BufferInfo()
-                repeat(8){
+                for(attempt in 0 until 8){
+                    if(!drainPcm())break
                     when(val index=c.dequeueOutputBuffer(info,0)){
                         MediaCodec.INFO_OUTPUT_FORMAT_CHANGED->{
                             val f=c.outputFormat
@@ -126,8 +141,8 @@ internal object RelayTestAudio {
                             val min=AudioTrack.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT);require(min>0)
                             val t=AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                                .setBufferSizeInBytes(maxOf(min,rate*channels*2/10)).setTransferMode(AudioTrack.MODE_STREAM).build()
-                            track=t;require(t.state==AudioTrack.STATE_INITIALIZED);t.play()
+                                .setBufferSizeInBytes(maxOf(min,rate*channels*2/5)).setTransferMode(AudioTrack.MODE_STREAM).build()
+                            track=t;require(t.state==AudioTrack.STATE_INITIALIZED);pendingPcm=null;primedFrames=0;playing=false;underrunBase=0
                         }
                         else->if(index>=0){
                             try{
@@ -136,9 +151,9 @@ internal object RelayTestAudio {
                                     val samples=pcm.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                                     while(samples.hasRemaining())peak=maxOf(peak,kotlin.math.abs(samples.get().toInt()))
                                     decoded+=info.size/(channels*2)
-                                    val written=track?.write(pcm,info.size,AudioTrack.WRITE_NON_BLOCKING)?:0
-                                    if(written<0)error("Audio playback failed")
-                                    dropped+=(info.size-written)/(channels*2)
+                                    require(info.size<=256*1024&&info.size%(channels*2)==0)
+                                    // Preserve an unwritten tail until AudioTrack accepts it. Do not dequeue another decoded block meanwhile.
+                                    val copy=ByteBuffer.allocateDirect(info.size);copy.put(pcm);copy.flip();pendingPcm=copy
                                 }
                             }finally{c.releaseOutputBuffer(index,false)}
                         }
@@ -147,7 +162,8 @@ internal object RelayTestAudio {
                 val now=System.nanoTime()
                 if(now-last>=1_000_000_000L){
                     val frames=decoded*1_000_000_000L/(now-last)
-                    report(epoch,"Received AAC · "+rate+" Hz · "+channels+" ch · "+frames+" PCM frames/s · peak "+(peak*100/32768)+"% · playback drops "+dropped)
+                    val underruns=if(playing)maxOf(0,(track?.underrunCount?:0)-underrunBase) else 0
+                    report(epoch,"Received AAC · "+rate+" Hz · "+channels+" ch · "+frames+" PCM frames/s · peak "+(peak*100/32768)+"% · underruns "+underruns+" · "+(if(playing)"playing" else "buffering"))
                     decoded=0;dropped=0;peak=0;last=now
                 }
                 Thread.sleep(3)
