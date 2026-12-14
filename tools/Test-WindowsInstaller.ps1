@@ -38,6 +38,8 @@ try {
         }
     }
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-package') 30000
+    # Test the actual installed runtime, not the developer build directory. No external overlay or account.
+    Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-browser') 60000
     $entry = Get-ItemProperty -LiteralPath $reg
     if ($entry.DisplayVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Installed version registration is wrong.' }
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Stream-sys32.lnk'

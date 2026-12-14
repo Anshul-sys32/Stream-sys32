@@ -228,9 +228,10 @@ internal sealed class LayoutEditorWindow : Window
         if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted Edge session for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(20));browserPreviewStop=stop;
         message.Text="Loading browser preview…";
+        string browserStatus="";
         try
         {
-            await using var frames=new BrowserSceneFrames(new[]{source},_=>{});
+            await using var frames=new BrowserSceneFrames(new[]{source},value=>Interlocked.Exchange(ref browserStatus,value));
             while(!stop.IsCancellationRequested)
             {
                 if(frames.Read(source) is {} frame){if(IsLoaded){browserPreview[source]=frame.Bitmap;message.Text="Browser snapshot captured. Preview again to refresh.";Refresh();}return;}
@@ -240,7 +241,7 @@ internal sealed class LayoutEditorWindow : Window
         catch(OperationCanceledException){}
         catch{}
         finally{browserPreviewStop=null;}
-        if(IsLoaded)message.Text="Browser preview unavailable. Check Edge, URL and connection.";
+        if(IsLoaded){string diagnostic=Volatile.Read(ref browserStatus);message.Text=string.IsNullOrEmpty(diagnostic)?"Browser preview unavailable. Check Edge, URL and connection.":diagnostic;}
     }
     private void AddBoundImage()
     {

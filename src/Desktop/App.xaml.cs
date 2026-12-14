@@ -26,6 +26,12 @@ public partial class App : Application
             catch{Shutdown(1);}
             return;
         }
+        if(e.Args.Length==1&&e.Args[0]=="--verify-browser")
+        {
+            try{Task.Run(BrowserSceneFrames.VerifyInstalledBrowserAsync).GetAwaiter().GetResult();Shutdown(0);}
+            catch{Shutdown(1);}
+            return;
+        }
         if(e.Args.Length==2&&e.Args[0]=="--apply-update")
         {
             ShutdownMode=ShutdownMode.OnExplicitShutdown;

@@ -28,24 +28,65 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
         task=Task.Run(RunAsync);
     }
     internal Frame? Read(BrowserSceneSource source)=>slots.TryGetValue(source,out var slot)?Volatile.Read(ref slot.Latest):null;
+    // Share production launch settings with the installed-package smoke test.
+    private static BrowserTypeLaunchOptions LaunchOptions()=>new()
+    {
+        Channel="msedge",Headless=true,ChromiumSandbox=true,Timeout=15000,
+        Args=new[]{"--mute-audio","--disable-background-networking"}
+    };
+    internal static void VerifyDriverFiles(string root)
+    {
+        foreach(string relative in new[]{"Microsoft.Playwright.dll",".playwright/node/win32_x64/node.exe",".playwright/package/cli.js"})
+            if(!File.Exists(Path.Combine(root,relative)))throw new IOException("Browser runtime component missing: "+relative);
+    }
+    internal static async Task VerifyInstalledBrowserAsync()
+    {
+        VerifyDriverFiles(AppContext.BaseDirectory);
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright.Chromium.LaunchAsync(LaunchOptions());
+        await using var context=await browser.NewContextAsync(new(){ViewportSize=new(){Width=320,Height=180},AcceptDownloads=false,ServiceWorkers=ServiceWorkerPolicy.Block});
+        var page=await context.NewPageAsync();
+        await page.SetContentAsync("<html><body><div style='color:red'>SYS32 browser runtime test</div></body></html>",new(){Timeout=5000});
+        var png=await page.ScreenshotAsync(new(){Type=ScreenshotType.Png,Timeout=5000});
+        if(png.Length<8||!png.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))
+            throw new IOException("Browser screenshot failed.");
+    }
+    private static string FailureReason(Exception ex)
+    {
+        // Never log exception text, URLs, arguments, profile paths or overlay credentials.
+        string message=ex.Message;
+        if(message.Contains("Executable doesn't exist",StringComparison.OrdinalIgnoreCase)||message.Contains("not found",StringComparison.OrdinalIgnoreCase))return "required executable not found";
+        if(message.Contains("access is denied",StringComparison.OrdinalIgnoreCase)||message.Contains("permission denied",StringComparison.OrdinalIgnoreCase))return "access denied";
+        if(message.Contains("sandbox",StringComparison.OrdinalIgnoreCase))return "sandbox or browser policy error";
+        if(message.Contains("timeout",StringComparison.OrdinalIgnoreCase)||ex is TimeoutException)return "operation timed out";
+        if(message.Contains("closed",StringComparison.OrdinalIgnoreCase))return "browser or driver closed";
+        return ex.GetType().Name+" (HRESULT 0x"+ex.HResult.ToString("X8")+")";
+    }
     private async Task RunAsync()
     {
-        try
+        while(!stop.IsCancellationRequested)
         {
-            using var playwright=await Playwright.CreateAsync();
-            if(stop.IsCancellationRequested)return;
-            await using var browser=await playwright.Chromium.LaunchAsync(new()
+            string stage="runtime files";
+            try
             {
-                Channel="msedge",Headless=true,ChromiumSandbox=true,Timeout=15000,
-                Args=new[]{"--mute-audio","--disable-background-networking"}
-            });
-            await Task.WhenAll(slots.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
+                VerifyDriverFiles(AppContext.BaseDirectory);
+                stage="Playwright driver";
+                using var playwright=await Playwright.CreateAsync();
+                if(stop.IsCancellationRequested)return;
+                stage="Edge launch";
+                await using var browser=await playwright.Chromium.LaunchAsync(LaunchOptions());
+                status("Browser runtime ready: isolated Microsoft Edge.");
+                stage="overlay capture";
+                await Task.WhenAll(slots.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
+                if(!stop.IsCancellationRequested)status("Browser renderer disconnected; retrying.");
+            }
+            catch(Exception ex)
+            {
+                if(!stop.IsCancellationRequested)status("Browser sources unavailable at "+stage+": "+FailureReason(ex)+". Retrying; streaming continues without them.");
+            }
+            finally{foreach(var slot in slots.Values)Volatile.Write(ref slot.Latest,null);}
+            try{await Task.Delay(5000,stop.Token);}catch(OperationCanceledException){break;}
         }
-        catch
-        {
-            if(!stop.IsCancellationRequested)status("Browser sources unavailable. Install/update Microsoft Edge and check the browser overlay settings. Streaming continues without them.");
-        }
-        finally{foreach(var slot in slots.Values)Volatile.Write(ref slot.Latest,null);}
     }
     private async Task CaptureAsync(IBrowser browser,BrowserSceneSource source,Slot slot)
     {
@@ -55,6 +96,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
         {
             int currentReload=Volatile.Read(ref reloadVersion);
             IBrowserContext? context=null;
+            string stage="context";
             try
             {
                 context=await browser.NewContextAsync(new()
@@ -72,8 +114,10 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 });
                 var page=await context.NewPageAsync();
                 page.Popup+=(_,popup)=>{_ = popup.CloseAsync();};
+                stage="navigation";
                 var response=await page.GotoAsync(source.Url,new(){WaitUntil=WaitUntilState.DOMContentLoaded,Timeout=10000});
-                if(response==null||!response.Ok)throw new IOException("Browser navigation failed.");
+                if(response==null||!response.Ok){stage=response==null?"navigation (no HTTP response)":"navigation (HTTP "+response.Status+")";throw new IOException("Browser navigation failed.");}
+                stage="screenshot";
                 byte[]? previous=null;
                 while(!stop.IsCancellationRequested&&!page.IsClosed&&browser.IsConnected&&currentReload==Volatile.Read(ref reloadVersion))
                 {
@@ -96,9 +140,9 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 }
             }
             catch(OperationCanceledException) when(stop.IsCancellationRequested){}
-            catch
+            catch(Exception ex)
             {
-                if(!stop.IsCancellationRequested&&healthy!=false){status("A browser overlay is unavailable; its layer is transparent. Retrying automatically.");healthy=false;}
+                if(!stop.IsCancellationRequested&&healthy!=false){status("Browser overlay unavailable at "+stage+": "+FailureReason(ex)+". Layer transparent; retrying.");healthy=false;}
             }
             finally
             {

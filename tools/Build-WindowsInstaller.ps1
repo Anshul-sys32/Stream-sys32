@@ -11,7 +11,7 @@ $out = (Resolve-Path -LiteralPath $Output).Path
 if ($out.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or $out -eq $root) { throw 'Output must be outside the payload.' }
 $manifest = Join-Path $root 'update-files.json'
 $ownedList = Join-Path $root 'installer-owned-files.txt'
-$required = @('Desktop.exe','Desktop.dll','Desktop.deps.json','Desktop.runtimeconfig.json','StudioCore.dll','hostfxr.dll','coreclr.dll','StreamSys32.WindowCapture.dll')
+$required = @('Desktop.exe','Desktop.dll','Desktop.deps.json','Desktop.runtimeconfig.json','StudioCore.dll','hostfxr.dll','coreclr.dll','StreamSys32.WindowCapture.dll','Microsoft.Playwright.dll','.playwright/node/win32_x64/node.exe','.playwright/package/cli.js')
 foreach ($relative in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) { throw "Missing self-contained payload file: $relative" }
 }
