@@ -31,7 +31,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     // Share production launch settings with the installed-package smoke test.
     private static BrowserTypeLaunchOptions LaunchOptions()=>new()
     {
-        Channel="msedge",Headless=true,ChromiumSandbox=true,Timeout=15000,
+        Headless=true,ChromiumSandbox=true,Timeout=15000,
         Args=new[]{"--mute-audio","--disable-background-networking"}
     };
     internal static void VerifyDriverFiles(string root)
@@ -39,9 +39,18 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
         foreach(string relative in new[]{"Microsoft.Playwright.dll",".playwright/node/win32_x64/node.exe",".playwright/package/cli.js"})
             if(!File.Exists(Path.Combine(root,relative)))throw new IOException("Browser runtime component missing: "+relative);
     }
+    private static void ConfigureBundledBrowser()
+    {
+        string root=Path.Combine(AppContext.BaseDirectory,"browser-runtime");
+        if(!Directory.Exists(root)||!Directory.EnumerateDirectories(root,"chromium_headless_shell-*").Any())
+            throw new IOException("Bundled Chromium runtime not found. Repair the application installation.");
+        // Set before starting the Playwright driver. Only this application and its child processes are affected.
+        Environment.SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH",root,EnvironmentVariableTarget.Process);
+    }
     internal static async Task VerifyInstalledBrowserAsync()
     {
         VerifyDriverFiles(AppContext.BaseDirectory);
+        ConfigureBundledBrowser();
         using var playwright=await Playwright.CreateAsync();
         await using var browser=await playwright.Chromium.LaunchAsync(LaunchOptions());
         await using var context=await browser.NewContextAsync(new(){ViewportSize=new(){Width=320,Height=180},AcceptDownloads=false,ServiceWorkers=ServiceWorkerPolicy.Block});
@@ -70,12 +79,14 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
             try
             {
                 VerifyDriverFiles(AppContext.BaseDirectory);
+                stage="bundled Chromium files";
+                ConfigureBundledBrowser();
                 stage="Playwright driver";
                 using var playwright=await Playwright.CreateAsync();
                 if(stop.IsCancellationRequested)return;
-                stage="Edge launch";
+                stage="bundled Chromium launch";
                 await using var browser=await playwright.Chromium.LaunchAsync(LaunchOptions());
-                status("Browser runtime ready: isolated Microsoft Edge.");
+                status("Browser runtime ready: bundled Chromium headless shell.");
                 stage="overlay capture";
                 await Task.WhenAll(slots.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
                 if(!stop.IsCancellationRequested)status("Browser renderer disconnected; retrying.");

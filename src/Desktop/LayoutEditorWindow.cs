@@ -241,7 +241,7 @@ internal sealed class LayoutEditorWindow : Window
         catch(OperationCanceledException){}
         catch{}
         finally{browserPreviewStop=null;}
-        if(IsLoaded){string diagnostic=Volatile.Read(ref browserStatus);message.Text=string.IsNullOrEmpty(diagnostic)?"Browser preview unavailable. Check Edge, URL and connection.":diagnostic;}
+        if(IsLoaded){string diagnostic=Volatile.Read(ref browserStatus);message.Text=string.IsNullOrEmpty(diagnostic)?"Browser preview unavailable. Check browser runtime, URL and connection.":diagnostic;}
     }
     private void AddBoundImage()
     {

@@ -16,6 +16,27 @@ foreach ($relative in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) { throw "Missing self-contained payload file: $relative" }
 }
 if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $root 'Desktop.dll')).Version.ToString(3) -ne $version) { throw 'Payload version does not match VERSION.' }
+# Install the exact headless shell revision selected by the published Playwright driver.
+# Keep it inside the owned payload so clean installs and in-app updates are self-contained.
+$browserRoot = Join-Path $root 'browser-runtime'
+if (Test-Path -LiteralPath $browserRoot) { throw 'Build from a clean payload; browser-runtime already exists.' }
+$previousBrowserPath = $env:PLAYWRIGHT_BROWSERS_PATH
+try {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $browserRoot
+    & (Join-Path $root '.playwright/node/win32_x64/node.exe') (Join-Path $root '.playwright/package/cli.js') install chromium --only-shell
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled Chromium download failed.' }
+} finally {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $previousBrowserPath
+}
+$links = Join-Path $browserRoot '.links'
+if (Test-Path -LiteralPath $links) { Remove-Item -LiteralPath $links -Recurse -Force }
+if (@(Get-ChildItem -LiteralPath $browserRoot -Directory -Filter 'chromium_headless_shell-*').Count -ne 1) { throw 'Expected one pinned Chromium headless shell.' }
+# Verify the exact packaged executable can render before compiling the installer.
+$browserTest = Start-Process -FilePath (Join-Path $root 'Desktop.exe') -ArgumentList '--verify-browser' -PassThru
+try {
+    if (!$browserTest.WaitForExit(60000)) { $browserTest.Kill(); throw 'Bundled browser smoke test timed out.' }
+    if ($browserTest.ExitCode -ne 0) { throw 'Bundled browser smoke test failed.' }
+} finally { $browserTest.Dispose() }
 $items = @(Get-ChildItem -LiteralPath $root -Recurse -Force)
 if ($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { throw 'Reparse points are not allowed in the installer payload.' }
 $files = @($items | Where-Object { !$_.PSIsContainer -and $_.FullName -ne $manifest -and $_.FullName -ne $ownedList })
