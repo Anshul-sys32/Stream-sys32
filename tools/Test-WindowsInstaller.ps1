@@ -40,6 +40,11 @@ try {
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-package') 30000
     # Test the actual installed runtime, not the developer build directory. No external overlay or account.
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-browser') 60000
+    # Browser launch must not create untracked files inside the managed installation.
+    $afterBrowser = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
+    $expectedPaths = @($expected | ForEach-Object { [IO.Path]::GetRelativePath($extracted,$_.FullName) })
+    $extra = @($afterBrowser | ForEach-Object { [IO.Path]::GetRelativePath($payload,$_.FullName) } | Where-Object { $_ -notin $expectedPaths })
+    if ($extra.Count -gt 0) { throw ("Browser created unowned payload files: " + ($extra -join ', ')) }
     $entry = Get-ItemProperty -LiteralPath $reg
     if ($entry.DisplayVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Installed version registration is wrong.' }
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Stream-sys32.lnk'
@@ -65,7 +70,7 @@ try {
     }
     if (Test-Path -LiteralPath (Join-Path $payload 'future-update-owned.dll')) { throw 'Updated application-owned file was not removed.' }
     $remaining = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
-    if ($remaining.Count -ne 1 -or $remaining[0].Name -ne 'user-recording.txt' -or (Get-Content -LiteralPath $remaining[0].FullName -Raw).Trim() -ne 'unowned data') { throw 'Uninstall removed an unowned file or left application binaries.' }
+    if ($remaining.Count -ne 1 -or $remaining[0].Name -ne 'user-recording.txt' -or (Get-Content -LiteralPath $remaining[0].FullName -Raw).Trim() -ne 'unowned data') { throw ('Uninstall removed an unowned file or left application binaries. Remaining: ' + (($remaining | ForEach-Object { [IO.Path]::GetRelativePath($payload,$_.FullName) }) -join ', ')) }
     Remove-Item -LiteralPath $remaining[0].FullName
     if ((Get-ChildItem -LiteralPath $payload -Force | Measure-Object).Count -eq 0) { Remove-Item -LiteralPath $payload }
     if (Test-Path -LiteralPath $reg) { throw 'Uninstall registration remains.' }
