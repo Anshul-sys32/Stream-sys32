@@ -81,7 +81,8 @@ public partial class MainWindow
     {
         if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
         captureProbeBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
-        CameraStatus.Text="Finding DirectShow cameras…";
+        bool native=EnableNativeFull.IsChecked==true;
+        CameraStatus.Text=native?"Finding Media Foundation cameras…":"Finding DirectShow cameras…";
         try
         {
             if(EnableNativeFull.IsChecked==true&&NativeEngineExtension.Installed() is {Version:"0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"} install)
@@ -92,6 +93,7 @@ public partial class MainWindow
                 CameraStatus.Text=names.Length==0?"No Media Foundation cameras detected.":"Select a unique Media Foundation camera name.";
                 return;
             }
+            if(native){CameraStatus.Text="Native camera detection requires a camera-compatible Native Engine v0.2.0+. No FFmpeg fallback.";return;}
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var result=await ProbeEngine(EnginePath(),new[]{"-hide_banner","-list_devices","true","-f","dshow","-i","dummy"},timeout.Token);
             var devices=System.Text.RegularExpressions.Regex.Matches(result.Output,"\\\"([^\\\"\\r\\n]{1,256})\\\"\\s*\\(video\\)")
@@ -113,7 +115,7 @@ public partial class MainWindow
             CameraChoices.SelectedItem=devices.Contains(previous)?previous:null;
             CameraStatus.Text=devices.Count==0?"No cameras detected. Enter the exact DirectShow device name or check Windows camera permissions.":"Select a camera from the list.";
         }
-        catch {CameraStatus.Text="Camera detection failed. Check FFmpeg and Windows camera permissions.";}
+        catch {CameraStatus.Text=native?"Media Foundation camera detection failed. Check Native Engine and Windows camera permissions.":"DirectShow camera detection failed. Check FFmpeg and Windows camera permissions.";}
         finally {captureProbeBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=youtubeOperation==null;}
     }
     private void SelectPhoneCamera(object sender,RoutedEventArgs e)

@@ -83,9 +83,10 @@ public partial class MainWindow
         string device=CameraDevice.Text.Trim();
         if(device==PhoneCameraClient.DeviceName){TestPhoneWebcam();return;}
         if(device.Length==0){CameraStatus.Text="Detect and select a camera first.";return;}
+        if(EnableNativeFull.IsChecked==true){TestNativeWebcam(device);return;}
         var preview=new WriteableBitmap(480,270,96,96,PixelFormats.Bgr24,null);
         var image=new Image{Source=preview,Width=480,Height=270,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center};
-        ShowHardwareTest("Webcam test","Live local preview of the raw webcam. Background effects are not applied during this hardware test. No recording or upload.",image,async ct=>{
+        ShowHardwareTest("Webcam test · FFmpeg compatibility","DirectShow local preview of the raw webcam. Background effects are not applied during this hardware test. No recording or upload.",image,async ct=>{
             using var process=OpenLocalTest(device,false);
             using var kill=ct.Register(()=>EndLocalTest(process));
             var frame=new byte[480*270*3];
@@ -100,6 +101,71 @@ public partial class MainWindow
             catch(IOException) when(ct.IsCancellationRequested){throw new OperationCanceledException(ct);}
             finally{EndLocalTest(process);try{await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}catch{}}
         },CameraStatus);
+    }
+
+    private void TestNativeWebcam(string device)
+    {
+        if(captureProbeBusy||pairingBusy||youtubeOperation!=null||session!=null)return;
+        NativeEngineInstall? install;
+        try{install=NativeEngineExtension.Installed();}
+        catch{CameraStatus.Text="Native Engine could not be verified. Reimport the engine.";return;}
+        if(install?.Version is not ("0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8"))
+        {CameraStatus.Text="Native webcam test requires a camera-compatible Native Engine v0.2.0+. No FFmpeg fallback.";return;}
+        if(device.Length>256||device.Any(char.IsControl)){CameraStatus.Text="Select a valid Media Foundation camera.";return;}
+        const int w=NativeCameraMailbox.Width,h=NativeCameraMailbox.Height;
+        var bitmap=new WriteableBitmap(w,h,96,96,PixelFormats.Bgra32,null);
+        var image=new Image{Source=bitmap,Width=480,Height=270,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center};
+        var details=new TextBlock{Text="Opening Media Foundation camera…",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)};
+        var panel=new StackPanel();panel.Children.Add(image);panel.Children.Add(details);
+        ShowHardwareTest("Webcam test · Native Media Foundation",
+            "Same camera acquisition and 640 × 360 frame path as native streaming. Raw input only; GPU effects, rounding and scene composition are not applied. No FFmpeg, recording or upload.",panel,async ct=>{
+            var mailbox=new NativeCameraMailbox();
+            var config=new CaptureConfig("", "", 4500,30,"",null,CameraDevice:device,NativeEngine:install,NativeFull:true);
+            using var cancel=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            string latestStatus="Opening Media Foundation camera…",lastStatus="";
+            // All COM camera calls and module disposal stay on the same dedicated worker.
+            var worker=Task.Factory.StartNew(()=>{
+                using var module=new NativeEngineModule(install);
+                module.RunNativeCamera(config,mailbox,message=>Interlocked.Exchange(ref latestStatus,message),cancel.Token);
+            },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+            byte[] pixels=new byte[NativeCameraMailbox.Bytes],mask=new byte[NativeCameraMailbox.MaskBytes];
+            long seen=0;bool displayed=false;bool received=false;
+            try
+            {
+                while(!ct.IsCancellationRequested&&!worker.IsCompleted)
+                {
+                    string current=Volatile.Read(ref latestStatus);
+                    if(current!=lastStatus){details.Text=current;Log("Webcam test: "+current);lastStatus=current;}
+                    if(mailbox.Copy(pixels,mask,ref seen,out bool changed))
+                    {
+                        received=true;
+                        if(changed||!displayed){bitmap.WritePixels(new Int32Rect(0,0,w,h),pixels,w*4,0);displayed=true;}
+                    }
+                    else if(displayed)
+                    {
+                        Array.Clear(pixels);bitmap.WritePixels(new Int32Rect(0,0,w,h),pixels,w*4,0);
+                        displayed=false;seen=0;details.Text="Waiting for fresh Media Foundation frames…";
+                    }
+                    await Task.Delay(33,ct);
+                }
+                await worker;
+                if(!received&&!ct.IsCancellationRequested)throw new IOException("No camera frames received.");
+            }
+            finally
+            {
+                cancel.Cancel();
+                // Never unload the native DLL or reopen the device while ReadSample is in flight.
+                // A misbehaving driver can delay cleanup, but the UI remains responsive.
+                try{await worker;}
+                finally
+                {
+                    string finalStatus=Volatile.Read(ref latestStatus);
+                    if(finalStatus!=lastStatus)Log("Webcam test: "+finalStatus);
+                    mailbox.Clear();Array.Clear(pixels);Array.Clear(mask);
+                    bitmap.WritePixels(new Int32Rect(0,0,w,h),pixels,w*4,0);
+                }
+            }
+        },CameraStatus,"Native Media Foundation webcam test failed. Check the exact camera name, camera permissions and webcam test messages in the desktop log. No FFmpeg fallback.");
     }
 
     private void TestMicrophoneLoopback(object sender,RoutedEventArgs e)

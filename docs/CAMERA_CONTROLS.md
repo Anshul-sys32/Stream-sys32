@@ -2,6 +2,10 @@
 
 Camera capture is optional and disabled by default. A desktop-only stream requires neither a webcam nor a segmentation model. Selecting a camera does not enable capture by itself.
 
+## Local webcam test (v0.4.80+)
+
+With end-to-end native streaming enabled, Detect cameras and Test webcam use the installed Native Engine's Media Foundation device enumeration and the same native camera worker and 640 × 360 BGRA mailbox as a live session. The preview is raw by design so near-black source frames can be distinguished from compositor effects. The desktop log includes source brightness, frame delivery, processing rate and HRESULT failures. GPU effects and rounded corners are not tested by this raw preview. No FFmpeg fallback, recording or publishing. The test requests stop after 30 seconds or when dismissed; a blocked driver ReadSample can delay release, and the host waits before allowing a new session. In compatibility mode the existing FFmpeg DirectShow test remains available. Paired phone camera preview remains unchanged.
+
 ## Native setup
 
 1. Open Scenes, enable the optional camera scene, detect cameras and choose a DirectShow video device.
