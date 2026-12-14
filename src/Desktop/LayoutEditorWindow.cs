@@ -231,7 +231,7 @@ internal sealed class LayoutEditorWindow : Window
         string browserStatus="";
         try
         {
-            await using var frames=new BrowserSceneFrames(new[]{source},value=>Interlocked.Exchange(ref browserStatus,value));
+            await using var frames=new BrowserSceneFrames(new[]{source},value=>Interlocked.Exchange(ref browserStatus,value),(Owner as MainWindow)?.BrowserRendererMode??"Automatic");
             while(!stop.IsCancellationRequested)
             {
                 if(frames.Read(source) is {} frame){if(IsLoaded){browserPreview[source]=frame.Bitmap;message.Text="Browser snapshot captured. Preview again to refresh.";Refresh();}return;}

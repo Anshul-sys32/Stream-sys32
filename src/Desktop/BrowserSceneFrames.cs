@@ -21,9 +21,10 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     internal int ReadyCount=>slots.Values.Count(s=>Volatile.Read(ref s.Latest)!=null);
     internal void RequestReload()=>Interlocked.Increment(ref reloadVersion);
     private readonly Action<string> status;
-    internal BrowserSceneFrames(BrowserSceneSource[] sources,Action<string> status)
+    private readonly string browserMode;
+    internal BrowserSceneFrames(BrowserSceneSource[] sources,Action<string> status,string browserMode="Automatic")
     {
-        this.status=status;
+        this.status=status;this.browserMode=browserMode;
         slots=sources.ToDictionary(s=>s,_=>new Slot());
         task=Task.Run(RunAsync);
     }
@@ -85,12 +86,12 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 stage="Playwright driver";
                 using var playwright=await Playwright.CreateAsync();
                 if(stop.IsCancellationRequested)return;
-                var selected=DefaultBrowserCompatibility.Detect();
+                var selected=DefaultBrowserCompatibility.Detect(browserMode);
                 stage="browser compatibility launch";
                 IBrowser? installed=null;
                 if(selected.Executable!=null)
                 {
-                    status("Browser compatibility: detected "+selected.Family+" as Windows default.");
+                    status("Browser compatibility: "+selected.Family+" selected ("+selected.Reason+").");
                     try{installed=await playwright.Chromium.LaunchAsync(LaunchOptions(selected.Executable));}
                     catch(Exception ex)
                     {
@@ -98,7 +99,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                         status("Browser compatibility: "+selected.Family+" launch failed ("+FailureReason(ex)+"); using bundled Chromium.");
                     }
                 }
-                else status("Browser compatibility: "+(selected.Family==BrowserFamily.Unknown?"unknown default":selected.Family.ToString())+" has no supported executable; using bundled Chromium.");
+                else status("Browser compatibility: "+selected.Reason+"; using bundled Chromium.");
                 if(installed==null)stage="bundled Chromium launch";
                 await using var browser=installed??await playwright.Chromium.LaunchAsync(LaunchOptions());
                 status(installed==null?"Browser runtime ready: bundled Chromium headless shell.":"Browser runtime ready: "+selected.Family+" compatibility mode (isolated headless session).");

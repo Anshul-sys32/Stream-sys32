@@ -61,6 +61,11 @@ foreach(var (id,family) in new (string?,BrowserFamily)[]{
     ("VivaldiHTM",BrowserFamily.Vivaldi),("OperaStable",BrowserFamily.Opera),("OperaGXStable",BrowserFamily.OperaGx),
     ("FirefoxURL-308046B0AF4A39CB",BrowserFamily.Firefox),(null,BrowserFamily.Unknown),("Unrecognized",BrowserFamily.Unknown)})
     Check(BrowserCompatibility.Classify(id)==family,"Default browser classification: "+id);
+Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge},new[]{BrowserFamily.Brave})==BrowserFamily.Brave,"Stale Edge registration resolves sole installed Brave.");
+Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge,BrowserFamily.Brave},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Brave,"HTTP association resolves stale HTTPS association.");
+Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Unknown,"Ambiguous installations require explicit preference.");
+Check(BrowserCompatibility.Select(new[]{BrowserFamily.Firefox},new[]{BrowserFamily.Brave})==BrowserFamily.Unknown,"Unsupported default remains bundled.");
+Check(BrowserCompatibility.Select(new[]{BrowserFamily.Chrome},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Chrome,"Valid registered browser takes priority.");
 var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
 browserSource.Validate();
 var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);

@@ -6,22 +6,36 @@ namespace StreamSys32.Desktop;
 
 internal static class DefaultBrowserCompatibility
 {
-    internal sealed record Selection(BrowserFamily Family,string? Executable);
-    internal static Selection Detect()
+    internal sealed record Selection(BrowserFamily Family,string? Executable,string Reason);
+    internal static readonly string[] Modes={"Automatic","Bundled Chromium","Brave","Chrome","Edge","Vivaldi","Opera","OperaGx"};
+    internal static Selection Detect(string mode="Automatic")
     {
-        string? association=null;
-        try
+        if(mode=="Bundled Chromium")return new(BrowserFamily.Unknown,null,"explicit bundled preference");
+        if(mode!="Automatic"&&Modes.Contains(mode)&&Enum.TryParse<BrowserFamily>(mode,out var preferred))
         {
-            foreach(string scheme in new[]{"https","http"})
+            string? path=Resolve(preferred);
+            return new(preferred,path,path==null?"selected browser not installed":"saved browser preference");
+        }
+        var associations=new List<BrowserFamily>();
+        foreach(string scheme in new[]{"https","http"})
+        {
+            try
             {
                 using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\"+scheme+@"\UserChoice");
-                association=key?.GetValue("ProgId") as string;
-                if(!string.IsNullOrWhiteSpace(association))break;
+                associations.Add(BrowserCompatibility.Classify(key?.GetValue("ProgId") as string));
             }
+            catch{ }
         }
-        catch{ }
-        var family=BrowserCompatibility.Classify(association);
-        return new Selection(family,Resolve(family));
+        var installed=new Dictionary<BrowserFamily,string>();
+        foreach(var family in new[]{BrowserFamily.Brave,BrowserFamily.Chrome,BrowserFamily.Edge,BrowserFamily.Vivaldi,BrowserFamily.Opera,BrowserFamily.OperaGx})
+        {
+            string? path=Resolve(family);
+            if(path!=null)installed.Add(family,path);
+        }
+        var selected=BrowserCompatibility.Select(associations,installed.Keys);
+        if(installed.TryGetValue(selected,out var executable))
+            return new(selected,executable,associations.Contains(selected)?"registered Windows default":"sole installed compatible browser; default association unresolved");
+        return new(BrowserFamily.Unknown,null,"no unambiguous supported default; select a browser in Browser Source settings");
     }
 
     private static string? Resolve(BrowserFamily family)
