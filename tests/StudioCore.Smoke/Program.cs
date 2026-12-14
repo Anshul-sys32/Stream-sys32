@@ -56,6 +56,11 @@ Check(BitrateGroups.Plan(LocalStressFeeds.Select(3,4500,()=>throw new Exception(
 Check(LocalStressFeeds.Select(0,4500,()=>new[]{new BitrateFeed(true,6000)}).Single()==new BitrateFeed(true,6000),"Match mode retains configured orientation and rate.");
 
 
+foreach(var (id,family) in new (string?,BrowserFamily)[]{
+    ("BraveHTML",BrowserFamily.Brave),("ChromeHTML.abc",BrowserFamily.Chrome),("MSEdgeHTM",BrowserFamily.Edge),
+    ("VivaldiHTM",BrowserFamily.Vivaldi),("OperaStable",BrowserFamily.Opera),("OperaGXStable",BrowserFamily.OperaGx),
+    ("FirefoxURL-308046B0AF4A39CB",BrowserFamily.Firefox),(null,BrowserFamily.Unknown),("Unrecognized",BrowserFamily.Unknown)})
+    Check(BrowserCompatibility.Classify(id)==family,"Default browser classification: "+id);
 var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
 browserSource.Validate();
 var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);

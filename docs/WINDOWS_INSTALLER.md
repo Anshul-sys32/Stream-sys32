@@ -14,7 +14,7 @@ The self-contained Windows ZIP remains available for portable users, and has exa
 
 ## Dependencies
 
-The .NET 8 Desktop Runtime is bundled with both Windows distributions. On launch from Setup, if FFmpeg is absent and the configuration uses automatic engine selection rather than a pinned custom path or native full mode, the app offers its existing checksum-verified compatibility download. This is an older pinned build and is installed only with explicit approval; current installed engines are preferred. GPU encoder probing remains in the app; there is no automatic driver installation. Native engine packages and Browser Source remain optional. Browser Source requires a compatible installed Microsoft Edge. No private engine package or optional extension is automatically installed.
+The .NET 8 Desktop Runtime is bundled with both Windows distributions. On launch from Setup, if FFmpeg is absent and the configuration uses automatic engine selection rather than a pinned custom path or native full mode, the app offers its existing checksum-verified compatibility download. This is an older pinned build and is installed only with explicit approval; current installed engines are preferred. GPU encoder probing remains in the app; there is no automatic driver installation. Native engine packages and Browser Source remain optional. Browser Source has a bundled Chromium runtime and automatic compatibility mode for supported installed default browsers; Edge is not required. No private engine package or optional extension is automatically installed.
 
 ## Updates and uninstall
 

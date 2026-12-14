@@ -29,9 +29,9 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     }
     internal Frame? Read(BrowserSceneSource source)=>slots.TryGetValue(source,out var slot)?Volatile.Read(ref slot.Latest):null;
     // Share production launch settings with the installed-package smoke test.
-    private static BrowserTypeLaunchOptions LaunchOptions()=>new()
+    private static BrowserTypeLaunchOptions LaunchOptions(string? executable=null)=>new()
     {
-        Headless=true,ChromiumSandbox=true,Timeout=15000,
+        ExecutablePath=executable,Headless=true,ChromiumSandbox=true,Timeout=15000,
         // Prefer stderr; packaging also owns Chromium\u0027s known fallback debug.log.
         Args=new[]{"--mute-audio","--disable-background-networking","--enable-logging=stderr"}
     };
@@ -85,9 +85,23 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 stage="Playwright driver";
                 using var playwright=await Playwright.CreateAsync();
                 if(stop.IsCancellationRequested)return;
-                stage="bundled Chromium launch";
-                await using var browser=await playwright.Chromium.LaunchAsync(LaunchOptions());
-                status("Browser runtime ready: bundled Chromium headless shell.");
+                var selected=DefaultBrowserCompatibility.Detect();
+                stage="browser compatibility launch";
+                IBrowser? installed=null;
+                if(selected.Executable!=null)
+                {
+                    status("Browser compatibility: detected "+selected.Family+" as Windows default.");
+                    try{installed=await playwright.Chromium.LaunchAsync(LaunchOptions(selected.Executable));}
+                    catch(Exception ex)
+                    {
+                        if(stop.IsCancellationRequested)return;
+                        status("Browser compatibility: "+selected.Family+" launch failed ("+FailureReason(ex)+"); using bundled Chromium.");
+                    }
+                }
+                else status("Browser compatibility: "+(selected.Family==BrowserFamily.Unknown?"unknown default":selected.Family.ToString())+" has no supported executable; using bundled Chromium.");
+                if(installed==null)stage="bundled Chromium launch";
+                await using var browser=installed??await playwright.Chromium.LaunchAsync(LaunchOptions());
+                status(installed==null?"Browser runtime ready: bundled Chromium headless shell.":"Browser runtime ready: "+selected.Family+" compatibility mode (isolated headless session).");
                 stage="overlay capture";
                 await Task.WhenAll(slots.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
                 if(!stop.IsCancellationRequested)status("Browser renderer disconnected; retrying.");
@@ -109,6 +123,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
             int currentReload=Volatile.Read(ref reloadVersion);
             IBrowserContext? context=null;
             string stage="context";
+            bool accessDenied=false;
             try
             {
                 context=await browser.NewContextAsync(new()
@@ -128,7 +143,12 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 page.Popup+=(_,popup)=>{_ = popup.CloseAsync();};
                 stage="navigation";
                 var response=await page.GotoAsync(source.Url,new(){WaitUntil=WaitUntilState.DOMContentLoaded,Timeout=10000});
-                if(response==null||!response.Ok){stage=response==null?"navigation (no HTTP response)":"navigation (HTTP "+response.Status+")";throw new IOException("Browser navigation failed.");}
+                if(response==null||!response.Ok)
+                {
+                    accessDenied=response?.Status is 401 or 403 or 429;
+                    stage=response==null?"navigation (no HTTP response)":"navigation (HTTP "+response.Status+")";
+                    throw new IOException("Browser navigation failed.");
+                }
                 stage="screenshot";
                 byte[]? previous=null;
                 while(!stop.IsCancellationRequested&&!page.IsClosed&&browser.IsConnected&&currentReload==Volatile.Read(ref reloadVersion))
@@ -154,7 +174,11 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
             catch(OperationCanceledException) when(stop.IsCancellationRequested){}
             catch(Exception ex)
             {
-                if(!stop.IsCancellationRequested&&healthy!=false){status("Browser overlay unavailable at "+stage+": "+FailureReason(ex)+". Layer transparent; retrying.");healthy=false;}
+                if(!stop.IsCancellationRequested&&(healthy!=false||accessDenied))
+                {
+                    status("Browser overlay unavailable at "+stage+": "+FailureReason(ex)+(accessDenied?". Provider denied or limited access; layer transparent. Check provider access in your browser and reload explicitly.":". Layer transparent; retrying."));
+                    healthy=false;
+                }
             }
             finally
             {
@@ -162,6 +186,13 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 if(context!=null)try{await context.CloseAsync();}catch{}
             }
             if(currentReload!=Volatile.Read(ref reloadVersion))continue;
+            // Do not switch browsers or repeatedly request a provider that explicitly denied access.
+            if(accessDenied)
+            {
+                try{while(!stop.IsCancellationRequested&&browser.IsConnected&&currentReload==Volatile.Read(ref reloadVersion))await Task.Delay(500,stop.Token);}
+                catch(OperationCanceledException){break;}
+                continue;
+            }
             try{await Task.Delay(5000,stop.Token);}catch(OperationCanceledException){break;}
         }
     }

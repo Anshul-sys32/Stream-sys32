@@ -1066,7 +1066,7 @@ public partial class MainWindow : Window
             if(browserSources.Length>0)
             {
                 if(!BrowserSourceInstalled)throw new ArgumentException("Install Browser Source in Settings → Extensions or hide browser layers.");
-                if(MessageBox.Show(this,$"Load {browserSources.Length} configured browser overlay(s) in an isolated, muted Edge session? These sites can receive network requests and their visible content will be broadcast. Only use trusted overlay URLs.","Browser sources",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)throw new ArgumentException("Browser source loading canceled. Hide browser layers to stream without them.");
+                if(MessageBox.Show(this,$"Load {browserSources.Length} configured browser overlay(s) in an isolated, muted browser session (automatic compatibility mode)? These sites can receive network requests and their visible content will be broadcast. Only use trusted overlay URLs.","Browser sources",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)throw new ArgumentException("Browser source loading canceled. Hide browser layers to stream without them.");
                 browserFrames=new BrowserSceneFrames(browserSources,Log);
             }
             if(!nativeFull&&(mic.Length>0||audio.Length>0||appAudio))
