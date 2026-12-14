@@ -374,8 +374,8 @@ public partial class MainWindow
             else Log(name+" unavailable ("+ShortcutText(binding)+"); Windows or another app may reserve it. Use the studio button.");
         }
         Register("emergency",StopHotkeyId,StopHotkeyEnabled.IsChecked==true?Emergency:null,"Emergency stop",()=>{SessionStatus.Text="Stopping…";RequestCaptureStop(StopInitiator.Hotkey,StopReason.EmergencyHotkey);});
-        if(active.HasBreakScene)Register("break",BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false));
-        if(active.HasCameraScene)Register("camera",CameraHotkeyId,cameraShortcut,"Full-screen camera toggle",()=>_ = SwitchSceneAsync(true));
+        if(active.HasBreakScene)Register("break",BreakHotkeyId,breakShortcut,"Break screen toggle",()=>_ = SwitchSceneAsync(false,"global shortcut "+ShortcutText(breakShortcut)));
+        if(active.HasCameraScene)Register("camera",CameraHotkeyId,cameraShortcut,"Full-screen camera toggle",()=>_ = SwitchSceneAsync(true,"global shortcut "+ShortcutText(cameraShortcut)));
         if(MicrophoneDevice.Text.Trim().Length>0)Register("mic",MicrophoneHotkeyId,microphoneShortcut,active.PushToTalkEnabled?"Push-to-talk arm / disable":"Microphone mute toggle",()=>_ = ToggleMicrophoneAsync());
         if(active.HasEndingScene)Register("ending",EndingHotkeyId,endingShortcut,"Ending screen toggle",()=>_ = SwitchEndingSceneAsync());
         if(active.CustomScenes.Count>0)

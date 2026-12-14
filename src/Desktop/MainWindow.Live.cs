@@ -154,8 +154,8 @@ public partial class MainWindow
         switch(cmd.Action)
         {
             case "preview":phonePreview=cmd.Enabled;RefreshLivePreview();break;
-            case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false);break;
-            case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true);break;
+            case "break":if(!sceneBusy&&breakActive!=cmd.Enabled)await SwitchSceneAsync(false,"paired phone control");break;
+            case "camera":if(!sceneBusy&&!breakActive&&cameraActive!=cmd.Enabled)await SwitchSceneAsync(true,"paired phone control");break;
             case "ending":if(active.IsRelayTest&&endingActive!=cmd.Enabled)await SwitchEndingSceneAsync();break;
             case "custom":if(active.IsRelayTest&&cmd.Index is int scene&&scene>=-1&&scene<active.CustomScenes.Count&&active.CanSwitchCustomScene)await SelectCustomScene(active,scene);break;
             case "mic-mute":

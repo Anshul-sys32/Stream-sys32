@@ -248,9 +248,9 @@ public partial class MainWindow
     {
         session?.CameraOrientation?.Mirror();RenderWebcamOrientation();
     }
-    private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false);
-    private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true);
-    private async Task SwitchSceneAsync(bool camera)
+    private async void ToggleBreakScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(false,"desktop button");
+    private async void ToggleCameraScene(object sender,RoutedEventArgs e)=>await SwitchSceneAsync(true,"desktop button");
+    private async Task SwitchSceneAsync(bool camera,string source)
     {
         var active=session;
         if(active==null||sceneBusy||endingActive||bitrateRestarting||!(camera?active.CanSwitchCamera:active.CanSwitchScene))return;
@@ -259,6 +259,7 @@ public partial class MainWindow
         try
         {
             bool requested=camera?!cameraActive:!breakActive;
+            Log($"Scene request: {(camera?"camera":"break")} {(requested?"ON":"OFF")} · source: {source}.");
             bool ok=camera?await active.SetCameraAsync(requested):await active.SetBreakAsync(requested);
             if(ok&&session==active){if(camera)cameraActive=requested;else breakActive=requested;}
         }

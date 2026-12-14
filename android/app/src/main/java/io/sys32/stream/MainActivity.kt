@@ -515,7 +515,21 @@ class MainActivity : Activity() {
         }
         breakButton=button("Show break screen") {
             val current=LiveControl.snapshot
-            if(LiveControl.send("break",!(current?.optBoolean("breakActive")?:false)))breakButton.isEnabled=false
+            if(current?.optBoolean("active")==true&&current.optBoolean("canBreak")) {
+                val expected=current.optBoolean("breakActive")
+                val requested=!expected
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(if(requested)"Show break screen?" else "Resume previous scene?")
+                    .setMessage("This changes the outgoing stream, not just the phone preview.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton(if(requested)"Show break" else "Resume"){_,_->
+                        val latest=LiveControl.snapshot
+                        // A changed scene or disconnected control channel invalidates the confirmation.
+                        if(latest?.optBoolean("active")==true&&latest.optBoolean("canBreak")&&latest.optBoolean("breakActive")==expected) {
+                            if(LiveControl.send("break",requested))breakButton.isEnabled=false
+                        }
+                    }.show()
+            }
         }
         cameraButton=button("Full-screen camera") {
             val current=LiveControl.snapshot
