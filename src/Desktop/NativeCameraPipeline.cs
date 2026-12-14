@@ -65,7 +65,7 @@ internal sealed partial class NativeEngineModule
         var open=Export<CameraOpenCall>("ss32_camera_open");var read=Export<CameraReadCall>("ss32_camera_read");var close=Export<CloseCall>("ss32_camera_close");
         CameraEffects? model=null;
         var frame=new byte[NativeCameraMailbox.Bytes];var transformed=new byte[NativeCameraMailbox.Bytes];var mask=new byte[NativeCameraMailbox.MaskBytes];var rgb=new byte[640*360*3];
-        int error=0,stage=2;IntPtr camera=IntPtr.Zero;long last=Stopwatch.GetTimestamp(),next=0;int count=0;double total=0,max=0;bool first=false;long lastFrame=0;bool waitingReported=false;
+        int error=0,stage=2;IntPtr camera=IntPtr.Zero;long last=Stopwatch.GetTimestamp(),next=0;int count=0;double total=0,max=0;bool first=false;long lastFrame=0;bool waitingReported=false;bool? lastDark=null;int darkFrames=0;
         try{
             stage=1;if(config.CameraBackground!=CameraEffect.None)model=new CameraEffects(CameraEffects.ModelPath);
             status("Native camera: opening selected Media Foundation device.");
@@ -78,11 +78,26 @@ internal sealed partial class NativeEngineModule
                 long begin=Stopwatch.GetTimestamp();stage=4;
                 int orientation=config.CameraOrientation?.Value??0;
                 var selected=frame;if(orientation!=0){LiveCameraOrientation.Transform(frame,transformed,orientation);selected=transformed;}
+                // Sparse RGB sample, deliberately ignore alpha. Diagnostic only: dark scenes
+                // can be legitimate, so never reject or alter a frame based on brightness.
+                int peak=0;
+                for(int y=4;y<NativeCameraMailbox.Height;y+=8)
+                    for(int x=4;x<NativeCameraMailbox.Width;x+=8)
+                    {
+                        int p=(y*NativeCameraMailbox.Width+x)*4;
+                        peak=Math.Max(peak,Math.Max(selected[p],Math.Max(selected[p+1],selected[p+2])));
+                    }
+                bool dark=peak<=8;if(dark)darkFrames++;
                 if(model!=null)model.BuildNativeMask(selected,rgb,mask);else Array.Fill(mask,(byte)255);
+                if(lastDark!=dark)
+                {
+                    status(dark?"Native camera input: sampled RGB is near-black before composition. Check the source preview and virtual camera output.":"Native camera input: sampled RGB contains visible image data.");
+                    NativeDiagnosticLog.Write("native.camera.input.dark",dark?1:0,peak);lastDark=dark;
+                }
                 token.ThrowIfCancellationRequested();mailbox.Offer(selected,mask);lastFrame=Environment.TickCount64;
                 if(!first||waitingReported){status(first?"Native camera: frame delivery resumed.":"Native camera: first 640×360 BGRA frame received.");first=true;waitingReported=false;}
                 double elapsed=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;count++;total+=elapsed;max=Math.Max(max,elapsed);
-                if(Stopwatch.GetElapsedTime(last).TotalSeconds>=5){NativeDiagnosticLog.Write("native.camera.timing",count/Stopwatch.GetElapsedTime(last).TotalSeconds,total/count,max,(int)config.CameraBackground);count=0;total=max=0;last=Stopwatch.GetTimestamp();}
+                if(Stopwatch.GetElapsedTime(last).TotalSeconds>=5){double fps=count/Stopwatch.GetElapsedTime(last).TotalSeconds;NativeDiagnosticLog.Write("native.camera.timing",fps,total/count,max,(int)config.CameraBackground);NativeDiagnosticLog.Write("native.camera.input.sample",darkFrames,count,peak);status($"Native camera: {fps:F1} frames/s · near-black input samples {darkFrames}/{count} · RGB peak {peak}/255 · processing {total/count:F2} ms avg.");count=darkFrames=0;total=max=0;last=Stopwatch.GetTimestamp();}
             }
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
         catch(Exception e){NativeDiagnosticLog.Write("native.camera.failure",stage,error,e.HResult);status($"Native camera failure: stage {stage}, camera HRESULT 0x{error:X8}, managed HRESULT 0x{e.HResult:X8}.");throw;}
