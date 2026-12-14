@@ -1,0 +1,31 @@
+# SYS32 CEF browser prototype — phase 1
+
+This experimental, separate Windows x64 application validates the sandboxed CEF off-screen rendering architecture before any integration with the stable streaming host. It does not replace Browser Source yet. The stable Playwright implementation, Native Engine, audio, camera and scene files remain unchanged.
+
+## Build and run
+
+The independent **Experimental CEF browser probe** GitHub Actions workflow downloads the exact CEF version from the official CEF distribution, checks its upstream checksum, builds the native client DLL using the CEF sandbox bootstrap, renders a built-in transparent fixture and validates raw BGRA pixel color and alpha. On success download the workflow's **SYS32-CEF-Probe-windows-x64** artifact, extract it, and run in PowerShell 7:
+
+    .\Run-CEFProbe.ps1
+
+The script prints a diagnostic folder and preview.bmp. A successful fixture must contain opaque red at (10,10), fully transparent pixels at (100,100), and a 320 × 180 premultiplied BGRA frame. The BMP preview may not display alpha; the raw bytes retain it.
+
+For a separate, explicit provider test, use:
+
+    .\Run-CEFProbe.ps1 -Tracker
+
+Enter your own official Tracker.gg streaming overlay URL, not its editor URL. The test makes one navigation, respects the server response, and does not retry HTTP 401/403/429 or bypass verification. It never sends the URL to CI, logs, or the process command line. It stores the URL briefly in a unique local temp folder and removes the URL and temporary profile on normal launcher completion. The probe only supports the exact top-level streaming widget, HTTPS resources on tracker.gg and its subdomains, and data resources; third-party CDN assets, redirects to other pages and non-GET/HEAD requests are blocked. As a result a successful response may not mean the full widget is rendered. The probe does not have interactive sign-in or verification. Do not use arbitrary or untrusted sites. The resource policy is deliberately narrow and not a complete network firewall.
+
+The prototype has no normal browser profile access, downloads, popups, media permissions, remote debugging port or disabled sandbox. It uses CEF's own Windows bootstrap and fails if sandbox info is unavailable. All BGRA frame data is copied during the paint callback. The process uses a bounded time and closes the browser before CEF shutdown on the normal path. CI uses only the local fixture, not a real account or widget URL.
+
+## Next gates
+
+1. Verify the independent artifact builds, renders transparency, and closes without lingering processes.
+2. Manually test the provider with its approved official overlay. A provider denial is not a reason to spoof user agents or defeat bot protection.
+3. Add a versioned extension transport for bounded latest-frame BGRA, persistent isolated storage and user interaction, preserving the current browser mode as a fallback for launch failures.
+4. Implement CEF accelerated paint shared-texture copy into SYS32-owned Direct3D textures, adapter selection, synchronization, alpha blending and software fallback. Verify handle lifetime and cross-adapter behavior.
+5. Validate native capture, compositor, privacy slate, release packaging, unload and NVIDIA/AMD/Intel hardware before enabling in stable builds.
+
+## References and licensing
+
+Original SYS32 integration using the CEF public API and the upstream CEF CMake SDK: https://github.com/chromiumembedded/cef and https://cef-builds.spotifycdn.com/. OBS Browser Source (https://github.com/obsproject/obs-browser) is an architectural reference only; no OBS GPL code is incorporated. The artifact includes the CEF license; bundled Chromium and third-party notices must be retained and reviewed before stable distribution.
