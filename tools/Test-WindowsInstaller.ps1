@@ -41,6 +41,8 @@ try {
     # Test the actual installed runtime, not the developer build directory. No external overlay or account.
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-browser') 60000
     # Browser launch must not create untracked files inside the managed installation.
+    $browserLog = @(Get-ChildItem -LiteralPath (Join-Path $payload 'browser-runtime') -Recurse -File -Filter 'debug.log')
+    if ($browserLog.Count -ne 1) { throw 'Expected the managed Chromium debug.log placeholder.' }
     $afterBrowser = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
     $expectedPaths = @($expected | ForEach-Object { [IO.Path]::GetRelativePath($extracted,$_.FullName) })
     $extra = @($afterBrowser | ForEach-Object { [IO.Path]::GetRelativePath($payload,$_.FullName) } | Where-Object { $_ -notin $expectedPaths })

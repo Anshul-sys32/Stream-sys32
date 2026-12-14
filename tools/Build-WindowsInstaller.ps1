@@ -37,6 +37,13 @@ try {
     if (!$browserTest.WaitForExit(60000)) { $browserTest.Kill(); throw 'Bundled browser smoke test timed out.' }
     if ($browserTest.ExitCode -ne 0) { throw 'Bundled browser smoke test failed.' }
 } finally { $browserTest.Dispose() }
+# Chromium can create debug.log beside its Windows executable despite logging flags.
+# Reserve exactly that generated file in the normal owned manifest, even if the
+# build-machine smoke run did not generate it. Never package actual browser logs.
+$shells = @(Get-ChildItem -LiteralPath $browserRoot -Recurse -File -Filter 'chrome-headless-shell.exe')
+if ($shells.Count -ne 1) { throw 'Expected one bundled Chromium executable.' }
+$debugLog = Join-Path $shells[0].DirectoryName 'debug.log'
+[IO.File]::WriteAllBytes($debugLog, [byte[]]@())
 $items = @(Get-ChildItem -LiteralPath $root -Recurse -Force)
 if ($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { throw 'Reparse points are not allowed in the installer payload.' }
 $files = @($items | Where-Object { !$_.PSIsContainer -and $_.FullName -ne $manifest -and $_.FullName -ne $ownedList })

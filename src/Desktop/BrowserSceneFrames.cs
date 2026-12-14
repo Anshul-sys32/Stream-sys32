@@ -32,9 +32,8 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     private static BrowserTypeLaunchOptions LaunchOptions()=>new()
     {
         Headless=true,ChromiumSandbox=true,Timeout=15000,
-        // Chromium on Windows can otherwise create debug.log alongside its executable.
-        // Send diagnostics to the Playwright child-process stderr, not the installed payload.
-        Args=new[]{"--mute-audio","--disable-background-networking","--enable-logging=stderr","--log-file="+Path.Combine(Path.GetTempPath(),"Stream-sys32-Chromium-"+Environment.ProcessId+".log")}
+        // Prefer stderr; packaging also owns Chromium\u0027s known fallback debug.log.
+        Args=new[]{"--mute-audio","--disable-background-networking","--enable-logging=stderr"}
     };
     internal static void VerifyDriverFiles(string root)
     {
