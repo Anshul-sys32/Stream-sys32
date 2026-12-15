@@ -26,7 +26,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
     {
         this.status=status;this.browserMode=browserMode;
         slots=sources.ToDictionary(s=>s,_=>new Slot());
-        task=Task.Run(RunAsync);
+        task=Task.Run(RunAllAsync);
     }
     internal Frame? Read(BrowserSceneSource source)=>slots.TryGetValue(source,out var slot)?Volatile.Read(ref slot.Latest):null;
     // Share production launch settings with the installed-package smoke test.
@@ -73,7 +73,25 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
         if(message.Contains("closed",StringComparison.OrdinalIgnoreCase))return "browser or driver closed";
         return ex.GetType().Name+" (HRESULT 0x"+ex.HResult.ToString("X8")+")";
     }
-    private async Task RunAsync()
+    private async Task RunAllAsync()
+    {
+        var cef=slots.Where(kv=>CefBrowserRuntime.Select(kv.Key,browserMode)).ToArray();
+        var legacy=slots.Where(kv=>!CefBrowserRuntime.Select(kv.Key,browserMode)).ToArray();
+        var tasks=cef.Select(kv=>RunCefAsync(kv.Key,kv.Value)).ToList();
+        if(legacy.Length>0)tasks.Add(RunAsync(legacy));
+        await Task.WhenAll(tasks);
+    }
+    private async Task RunCefAsync(BrowserSceneSource source,Slot slot)
+    {
+        while(!stop.IsCancellationRequested)
+        {
+            int reload=Volatile.Read(ref reloadVersion);
+            await CefBrowserRuntime.Capture(source,bitmap=>Volatile.Write(ref slot.Latest,bitmap==null?null:new Frame(bitmap,Interlocked.Increment(ref revision))),status,()=>reload!=Volatile.Read(ref reloadVersion),stop.Token);
+            try{while(!stop.IsCancellationRequested&&reload==Volatile.Read(ref reloadVersion))await Task.Delay(500,stop.Token);}
+            catch(OperationCanceledException){break;}
+        }
+    }
+    private async Task RunAsync(KeyValuePair<BrowserSceneSource,Slot>[] legacy)
     {
         while(!stop.IsCancellationRequested)
         {
@@ -86,7 +104,7 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 stage="Playwright driver";
                 using var playwright=await Playwright.CreateAsync();
                 if(stop.IsCancellationRequested)return;
-                var selected=DefaultBrowserCompatibility.Detect(browserMode);
+                var selected=DefaultBrowserCompatibility.Detect(browserMode=="CEF (Tracker.gg)"?"Automatic":browserMode);
                 stage="browser compatibility launch";
                 IBrowser? installed=null;
                 if(selected.Executable!=null)
@@ -104,14 +122,14 @@ internal sealed class BrowserSceneFrames : IAsyncDisposable
                 await using var browser=installed??await playwright.Chromium.LaunchAsync(LaunchOptions());
                 status(installed==null?"Browser runtime ready: bundled Chromium headless shell.":"Browser runtime ready: "+selected.Family+" compatibility mode (isolated headless session).");
                 stage="overlay capture";
-                await Task.WhenAll(slots.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
+                await Task.WhenAll(legacy.Select(kv=>CaptureAsync(browser,kv.Key,kv.Value)));
                 if(!stop.IsCancellationRequested)status("Browser renderer disconnected; retrying.");
             }
             catch(Exception ex)
             {
                 if(!stop.IsCancellationRequested)status("Browser sources unavailable at "+stage+": "+FailureReason(ex)+". Retrying; streaming continues without them.");
             }
-            finally{foreach(var slot in slots.Values)Volatile.Write(ref slot.Latest,null);}
+            finally{foreach(var entry in legacy)Volatile.Write(ref entry.Value.Latest,null);}
             try{await Task.Delay(5000,stop.Token);}catch(OperationCanceledException){break;}
         }
     }

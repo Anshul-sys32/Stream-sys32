@@ -7,7 +7,7 @@ namespace StreamSys32.Desktop;
 internal static class DefaultBrowserCompatibility
 {
     internal sealed record Selection(BrowserFamily Family,string? Executable,string Reason);
-    internal static readonly string[] Modes={"Automatic","Bundled Chromium","Brave","Chrome","Edge","Vivaldi","Opera","OperaGx"};
+    internal static readonly string[] Modes={"Automatic","CEF (Tracker.gg)","Bundled Chromium","Brave","Chrome","Edge","Vivaldi","Opera","OperaGx"};
     internal static Selection Detect(string mode="Automatic")
     {
         if(mode=="Bundled Chromium")return new(BrowserFamily.Unknown,null,"explicit bundled preference");

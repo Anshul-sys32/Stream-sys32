@@ -25,7 +25,7 @@
 namespace {
 using Clock = std::chrono::steady_clock;
 namespace fs = std::filesystem;
-constexpr int Width=320, Height=180, Bytes=Width*Height*4;
+int Width=320, Height=180, Bytes=Width*Height*4, RefreshFps=5;
 const char* Fixture="data:text/html,%3Chtml%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Atransparent%22%3E%3Cdiv%20style%3D%22width%3A40px%3Bheight%3A40px%3Bbackground%3Ared%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E%3C%2Fhtml%3E";
 
 bool ProviderUrl(const sys32::browser::ProviderPolicy& policy,const CefString& url,bool widgetOnly) {
@@ -176,7 +176,7 @@ public:
     void Start(){
         CefWindowInfo window;window.SetAsWindowless(nullptr);
         window.shared_texture_enabled=false;
-        CefBrowserSettings settings;settings.windowless_frame_rate=5;settings.background_color=0;
+        CefBrowserSettings settings;settings.windowless_frame_rate=RefreshFps;settings.background_color=0;
         if(!CefBrowserHost::CreateBrowserSync(window,this,url_,settings,nullptr,nullptr))failed=true;
     }
     bool FixturePixels() const{
@@ -209,6 +209,25 @@ private:
     IMPLEMENT_REFCOUNTING(App);
 };
 
+bool AtomicWrite(const fs::path& target,const char* bytes,size_t count){
+    auto temp=target;temp+=L".tmp";
+    std::ofstream out(temp,std::ios::binary|std::ios::trunc);
+    out.write(bytes,static_cast<std::streamsize>(count));out.close();
+    if(!out.good())return false;
+    return MoveFileExW(temp.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING)!=FALSE;
+}
+bool WriteState(const fs::path& dir,const std::string& state){
+    return AtomicWrite(dir/L"live-state.txt",state.data(),state.size());
+}
+int ReadIntEnv(const wchar_t* key,int fallback,int low,int high){
+    wchar_t value[32]{};
+    auto n=GetEnvironmentVariableW(key,value,static_cast<DWORD>(std::size(value)));
+    if(!n)return fallback;
+    if(n>=std::size(value))return -1;
+    wchar_t* end=nullptr;
+    long parsed=wcstol(value,&end,10);
+    return end&&!*end&&parsed>=low&&parsed<=high?static_cast<int>(parsed):-1;
+}
 bool SaveFrame(const fs::path& dir,const std::vector<unsigned char>& pixels){
     if(pixels.size()!=Bytes)return false;
     std::ofstream raw(dir/L"frame.bgra",std::ios::binary);
@@ -244,6 +263,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     if(child>=0)return child;
     if(!sandbox_info)return 10; // Browser process must have sandbox services.
     auto cmd=CefCommandLine::CreateCommandLine();cmd->InitFromString(GetCommandLineW());
+    const bool live=cmd->HasSwitch("live");
     const bool fixture=!cmd->HasSwitch("tracker-probe");
     // CEF's Windows bootstrap deliberately changes CWD to the EXE directory.
     // The launcher supplies an explicit, unique absolute workspace instead.
@@ -255,6 +275,17 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     if(!dir.is_absolute()||!fs::is_directory(dir,ec)||ec)return 11;
     if(fs::exists(dir/L"status.txt",ec)||ec||fs::exists(dir/L"frame.bgra",ec)||ec)return 11;
     {std::ofstream marker(dir/L"started.txt");marker<<"bootstrap=entered\n";if(!marker.good())return 11;}
+    HANDLE parent=nullptr;
+    if(live){
+        Width=ReadIntEnv(L"SYS32_CEF_WIDTH",320,64,1920);
+        Height=ReadIntEnv(L"SYS32_CEF_HEIGHT",180,64,1920);
+        RefreshFps=ReadIntEnv(L"SYS32_CEF_FPS",5,1,5);
+        const int pid=ReadIntEnv(L"SYS32_CEF_PARENT",0,1,2147483647);
+        if(Width<64||Height<64||Width*Height>1920*1080||RefreshFps<1||pid<=0)return 11;
+        Bytes=Width*Height*4;
+        parent=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(pid));
+        if(!parent)return 11;
+    }
     std::string url=Fixture;
     if(!fixture){
         // The launcher supplies the URL in a short-lived file, never an argument.
@@ -276,6 +307,47 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     CefRefPtr<App> app=new App(probe);
     if(!CefInitialize(args,settings,app.get(),sandbox_info)){
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
+    }
+    if(live){
+        const auto startupDeadline=Clock::now()+std::chrono::seconds(30);
+        auto nextFrame=Clock::now(),nextHeartbeat=Clock::now();
+        std::vector<unsigned char> previous;
+        bool ready=false;
+        std::string state="loading";
+        while(WaitForSingleObject(parent,0)==WAIT_TIMEOUT&&!fs::exists(dir/L"stop")&&!probe->closed){
+            CefDoMessageLoopWork();
+            const auto now=Clock::now();
+            if(probe->failed){state="http="+std::to_string(probe->http)+";load_error="+std::to_string(probe->loadError);break;}
+            if(!ready&&now>=startupDeadline){state="no-visible-content";break;}
+            if(now>=nextFrame){
+                nextFrame=now+std::chrono::milliseconds(1000/RefreshFps);
+                if(probe->loaded&&probe->browser)probe->browser->GetHost()->Invalidate(PET_VIEW);
+                const auto stats=Analyze(probe->pixels);
+                if(probe->loaded&&(fixture?probe->FixturePixels():sys32::browser::VisibleContent(stats.visible,stats.nonblack,stats.variation))){
+                    ready=true;
+                }
+                if(ready&&probe->loaded&&probe->pixels.size()==static_cast<size_t>(Bytes)){
+                    if(previous!=probe->pixels&&AtomicWrite(dir/L"live-frame.bgra",reinterpret_cast<const char*>(probe->pixels.data()),probe->pixels.size()))previous=probe->pixels;
+                    state="ready";
+                }else{
+                    state="loading";
+                    std::error_code ignore;fs::remove(dir/L"live-frame.bgra",ignore);previous.clear();
+                }
+            }
+            if(now>=nextHeartbeat){
+                if(!WriteState(dir,state))break;
+                nextHeartbeat=now+std::chrono::seconds(1);
+            }
+            Sleep(10);
+        }
+        CloseHandle(parent);
+        if(probe->browser)probe->browser->GetHost()->CloseBrowser(true);else probe->closed=true;
+        auto closeDeadline=Clock::now()+std::chrono::seconds(8);
+        while(!probe->closed&&Clock::now()<closeDeadline){CefDoMessageLoopWork();Sleep(10);}
+        if(!probe->closed)return 14;
+        probe=nullptr;app=nullptr;CefShutdown();
+        WriteState(dir,state=="ready"||state=="loading"?"stopped":state);
+        return 0;
     }
     auto deadline=Clock::now()+std::chrono::seconds(30);
     bool ok=false;
