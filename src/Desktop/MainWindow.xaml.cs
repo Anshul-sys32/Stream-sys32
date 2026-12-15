@@ -292,6 +292,7 @@ public partial class MainWindow : Window
         RefreshAboutUpdateAvailability();
         RefreshExtensionAvailability();
         RefreshSidebar(page,!Config.IsEnabled);
+        RefreshStudioWorkspace();
         string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
