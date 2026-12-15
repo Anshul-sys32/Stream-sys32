@@ -56,16 +56,6 @@ Check(BitrateGroups.Plan(LocalStressFeeds.Select(3,4500,()=>throw new Exception(
 Check(LocalStressFeeds.Select(0,4500,()=>new[]{new BitrateFeed(true,6000)}).Single()==new BitrateFeed(true,6000),"Match mode retains configured orientation and rate.");
 
 
-foreach(var (id,family) in new (string?,BrowserFamily)[]{
-    ("BraveHTML",BrowserFamily.Brave),("ChromeHTML.abc",BrowserFamily.Chrome),("MSEdgeHTM",BrowserFamily.Edge),
-    ("VivaldiHTM",BrowserFamily.Vivaldi),("OperaStable",BrowserFamily.Opera),("OperaGXStable",BrowserFamily.OperaGx),
-    ("FirefoxURL-308046B0AF4A39CB",BrowserFamily.Firefox),(null,BrowserFamily.Unknown),("Unrecognized",BrowserFamily.Unknown)})
-    Check(BrowserCompatibility.Classify(id)==family,"Default browser classification: "+id);
-Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge},new[]{BrowserFamily.Brave})==BrowserFamily.Brave,"Stale Edge registration resolves sole installed Brave.");
-Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge,BrowserFamily.Brave},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Brave,"HTTP association resolves stale HTTPS association.");
-Check(BrowserCompatibility.Select(new[]{BrowserFamily.Edge},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Unknown,"Ambiguous installations require explicit preference.");
-Check(BrowserCompatibility.Select(new[]{BrowserFamily.Firefox},new[]{BrowserFamily.Brave})==BrowserFamily.Unknown,"Unsupported default remains bundled.");
-Check(BrowserCompatibility.Select(new[]{BrowserFamily.Chrome},new[]{BrowserFamily.Brave,BrowserFamily.Chrome})==BrowserFamily.Chrome,"Valid registered browser takes priority.");
 var browserSource=new BrowserSceneSource("https://example.com/overlay?token=test",800,450,5);
 browserSource.Validate();
 var browserLayer=new LayoutLayer(LayoutSource.Browser,"Browser",0,0,800,450,new(),Browser:browserSource);
@@ -78,6 +68,8 @@ Check(browserRestored.Layers.Last().Browser==browserSource,"Browser scene URL an
 Check(BrowserSceneSource.Collect(new[]{browserLayout,browserLayout}).Length==1,"Shared browser sources deduplicate across orientations/groups.");
 Check(BrowserSceneSource.Allowed(new Uri("https://cdn.example.com/image.png"),new Uri(browserSource.Url)),"HTTPS overlay resources are supported.");
 Check(!BrowserSceneSource.Allowed(new Uri("http://127.0.0.1:9000/"),new Uri(browserSource.Url))&&!BrowserSceneSource.Allowed(new Uri("https://192.168.1.1/"),new Uri(browserSource.Url)),"Remote overlay requests cannot directly target literal private addresses.");
+Check(!BrowserSceneSource.Allowed(new Uri("https://host.local/"),new Uri(browserSource.Url))&&!BrowserSceneSource.Allowed(new Uri("https://127.0.0.1/"),new Uri(browserSource.Url)),"Remote browser sources reject direct local targets.");
+Check(BrowserSceneSource.Allowed(new Uri("https://fonts.googleapis.com/css"),new Uri(browserSource.Url)),"CEF compatibility supports third-party HTTPS resources.");
 var localBrowser=new BrowserSceneSource("http://localhost:9000/overlay");localBrowser.Validate();
 Check(BrowserSceneSource.Allowed(new Uri("http://localhost:9000/widget"),new Uri(localBrowser.Url))&&!BrowserSceneSource.Allowed(new Uri("http://localhost:9001/widget"),new Uri(localBrowser.Url)),"Explicit loopback overlay is limited to its own origin.");
 foreach(var rejected in new[]{browserSource with {Url="file:///C:/secret.html"},browserSource with {Url="http://example.com"},browserSource with {Url="https://user:password@example.com"},browserSource with {RefreshFps=60},browserSource with {ViewportWidth=1920,ViewportHeight=1920}})

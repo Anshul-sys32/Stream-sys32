@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 
 namespace StreamSys32.Studio;
 
@@ -14,21 +13,17 @@ public sealed record BrowserSceneSource(string Url,int ViewportWidth=800,int Vie
     public static bool Allowed(Uri target,Uri source)
     {
         if(!target.IsAbsoluteUri||!string.IsNullOrEmpty(target.UserInfo)||string.IsNullOrEmpty(target.Host))return false;
-        if(target.IsLoopback)return source.IsLoopback&&target.Scheme==source.Scheme&&target.Host==source.Host&&target.Port==source.Port&&target.Scheme is ("http" or "https");
-        if(target.Scheme!="https")return false;
-        // Do not allow literal private-network targets from web overlays. Browser sandbox and TLS remain enabled.
-        if(IPAddress.TryParse(target.Host.Trim('[',']'),out var ip))
+        static bool Loopback(Uri u)=>u.Host is "localhost" or "127.0.0.1" or "[::1]" or "::1";
+        static bool Web(Uri u)
         {
-            if(ip.IsIPv4MappedToIPv6)ip=ip.MapToIPv4();
-            if(IPAddress.IsLoopback(ip))return false;
-            if(ip.AddressFamily==AddressFamily.InterNetwork)
-            {
-                var b=ip.GetAddressBytes();
-                if(b[0] is 0 or 10 or 127 or >=224||b[0]==169&&b[1]==254||b[0]==172&&b[1] is >=16 and <=31||b[0]==192&&b[1]==168||b[0]==100&&b[1] is >=64 and <=127)return false;
-            }
-            else if(ip.IsIPv6LinkLocal||ip.IsIPv6SiteLocal||ip.IsIPv6Multicast||ip.Equals(IPAddress.IPv6Any)||(ip.GetAddressBytes()[0]&0xfe)==0xfc)return false;
+            if(Loopback(u))return u.Scheme is "http" or "https";
+            if(u.Scheme!="https"||u.HostNameType!=UriHostNameType.Dns)return false;
+            string h=u.IdnHost;
+            return h.Length<=253&&h.Contains('.')&&!h.StartsWith('.')&&!h.EndsWith('.')&&
+                !new[]{".local",".localhost",".internal",".lan",".home"}.Any(s=>h.EndsWith(s,StringComparison.OrdinalIgnoreCase))&&
+                h[(h.LastIndexOf('.')+1)..].Any(char.IsAsciiLetter)&&h.All(c=>char.IsAsciiLetterOrDigit(c)||c is '.' or '-');
         }
-        return !target.Host.EndsWith(".local",StringComparison.OrdinalIgnoreCase)&&target.Host.Contains('.');
+        return Web(target)&&Web(source)&&(!Loopback(target)||Loopback(source)&&target.Scheme==source.Scheme&&target.Host==source.Host&&target.Port==source.Port);
     }
     public static BrowserSceneSource[] Collect(IEnumerable<SceneLayout> layouts)
     {

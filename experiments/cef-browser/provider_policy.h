@@ -43,6 +43,41 @@ constexpr bool ApiMethodAllowed(std::string_view method,std::string_view host,bo
     const bool own=host=="tracker.gg"||host=="www.tracker.gg"||host=="api.tracker.gg";
     return MethodAllowed(method)||(own&&(method=="OPTIONS"||(xhr&&method=="POST")));
 }
+// Compatibility permits normal web resource requests, not arbitrary OS
+// protocols or access to literal LAN addresses. Chromium still enforces its
+// normal TLS, CORS, mixed-content and local-network security policies.
+constexpr bool LoopbackHost(std::string_view host){
+    return host=="localhost"||host=="127.0.0.1"||host=="[::1]"||host=="::1";
+}
+constexpr bool PublicDns(std::string_view host){
+    if(host.size()>253||host.find('.')==std::string_view::npos||host.starts_with('.')||host.ends_with('.')||
+        host.ends_with(".local")||host.ends_with(".localhost")||host.ends_with(".internal")||host.ends_with(".lan")||host.ends_with(".home"))return false;
+    const auto last=host.substr(host.rfind('.')+1);
+    bool alpha=false;
+    for(char c:last)if(c>='a'&&c<='z')alpha=true;
+    if(!alpha)return false;
+    for(char c:host)if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-'))return false;
+    return true;
+}
+struct WebOrigin {
+    std::string_view scheme,host,port;
+    bool credentials;
+};
+constexpr std::string_view EffectivePort(WebOrigin o){
+    return !o.port.empty()?o.port:o.scheme=="https"?"443":"80";
+}
+constexpr bool SameOrigin(WebOrigin a,WebOrigin b){
+    return !a.credentials&&!b.credentials&&a.scheme==b.scheme&&a.host==b.host&&EffectivePort(a)==EffectivePort(b);
+}
+constexpr bool ValidWebOrigin(WebOrigin o){
+    return !o.credentials&&((LoopbackHost(o.host)&&(o.scheme=="https"||o.scheme=="http"))||(o.scheme=="https"&&PublicDns(o.host)));
+}
+constexpr bool CompatibilityResource(WebOrigin target,WebOrigin source){
+    return ValidWebOrigin(source)&&ValidWebOrigin(target)&&(!LoopbackHost(target.host)||SameOrigin(target,source));
+}
+constexpr bool CompatibilityMethod(std::string_view method,bool navigation){
+    return MethodAllowed(method)||(!navigation&&(method=="POST"||method=="OPTIONS"||method=="PUT"||method=="PATCH"||method=="DELETE"));
+}
 constexpr char Lower(char c){return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c;}
 constexpr bool ContainsInsensitive(std::string_view text,std::string_view word){
     if(word.size()>text.size())return false;

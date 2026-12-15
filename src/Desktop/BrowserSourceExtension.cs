@@ -5,12 +5,12 @@ using System.Windows.Controls;
 
 namespace StreamSys32.Desktop;
 
-internal sealed record BrowserSourcePreferences(bool Installed=false,bool ShowInLiveControls=true,string BrowserMode="Automatic");
+internal sealed record BrowserSourcePreferences(bool Installed=false,bool ShowInLiveControls=true,string BrowserMode="Compatibility");
 public partial class MainWindow
 {
     private BrowserSourcePreferences browserExtension=new();
     internal bool BrowserSourceInstalled=>browserExtension.Installed;
-    internal string BrowserRendererMode=>DefaultBrowserCompatibility.Modes.Contains(browserExtension.BrowserMode)?browserExtension.BrowserMode:"Automatic";
+    internal string BrowserRendererMode=>CefBrowserRuntime.NormalizeMode(browserExtension.BrowserMode);
     private static string BrowserSettings=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","extensions","browser-source","settings.json");
     private bool browserExtensionReady,browserExtensionLoading;
     private bool BrowserExtensionIdle=>ExtensionIdle&&!gainBusy;
@@ -38,10 +38,11 @@ public partial class MainWindow
         InstallBrowserButton.Content=installed?"Installed":"Install from store";
         UninstallBrowserButton.IsEnabled=installed&&BrowserExtensionIdle;
         BrowserShowLive.IsEnabled=installed&&(BrowserExtensionIdle||BrowserLiveEditor);
-        browserExtensionLoading=true;try{BrowserShowLive.IsChecked=browserExtension.ShowInLiveControls;BrowserModeChoice.ItemsSource=DefaultBrowserCompatibility.Modes;BrowserModeChoice.SelectedItem=BrowserRendererMode;BrowserModeChoice.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring;}finally{browserExtensionLoading=false;}
+        browserExtensionLoading=true;try{BrowserShowLive.IsChecked=browserExtension.ShowInLiveControls;BrowserModeChoice.ItemsSource=CefBrowserRuntime.Modes;BrowserModeChoice.SelectedItem=BrowserRendererMode;BrowserModeChoice.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring;}finally{browserExtensionLoading=false;}
         InstallCefButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring&&!CefBrowserRuntime.Installed;
         InstallCefButton.Content=CefBrowserRuntime.Installed?"CEF runtime installed":CefBrowserRuntime.HasSavedRuntime?"Reuse / update saved CEF":"Install optional CEF runtime";
         RemoveCefButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring&&CefBrowserRuntime.HasSavedRuntime;
+        ClearCefCacheButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring;
         var frames=session?.BrowserFrames;
         BrowserReloadButton.IsEnabled=installed&&frames!=null&&BrowserLiveEditor;
         BrowserLiveStatus.Text=frames==null?"No active browser overlays.":$"{frames.ReadyCount} / {frames.SourceCount} browser overlays ready.";
@@ -68,8 +69,8 @@ public partial class MainWindow
     }
     private void BrowserModeChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(!browserExtensionReady||browserExtensionLoading||!BrowserSourceInstalled||!BrowserExtensionIdle||monitoring||BrowserModeChoice.SelectedItem is not string mode||!DefaultBrowserCompatibility.Modes.Contains(mode))return;
-        try{SaveBrowserExtension(browserExtension with {BrowserMode=mode});BrowserExtensionStatus.Text="Browser renderer saved. Applies to the next preview or stream.";}
+        if(!browserExtensionReady||browserExtensionLoading||!BrowserSourceInstalled||!BrowserExtensionIdle||monitoring||BrowserModeChoice.SelectedItem is not string mode||!CefBrowserRuntime.Modes.Contains(mode))return;
+        try{SaveBrowserExtension(browserExtension with {BrowserMode=mode});BrowserExtensionStatus.Text="CEF resource policy saved. Applies to the next preview or stream.";}
         catch{BrowserExtensionStatus.Text="Could not save browser renderer preference.";}
         RefreshBrowserAvailability();
     }
@@ -77,6 +78,15 @@ public partial class MainWindow
     {
         if(!BrowserSourceInstalled||!BrowserLiveEditor||session?.BrowserFrames is not {} frames)return;
         frames.RequestReload();BrowserExtensionStatus.Text="Reload requested for active browser overlays.";
+    }
+    private async void ClearCefCache(object sender,RoutedEventArgs e)
+    {
+        if(!BrowserExtensionIdle||monitoring)return;
+        if(MessageBox.Show(this,"Clear all SYS32 overlay browser storage, including cookies, website data and cache? Saved scenes and the CEF SDK are not removed.","Clear browser storage",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        enhancementStoreBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
+        try{await Task.Run(CefBrowserRuntime.ClearProfiles);BrowserExtensionStatus.Text="Overlay browser storage cleared. SDK preserved.";}
+        catch{BrowserExtensionStatus.Text="Browser storage is busy or could not be cleared. Close all overlay previews and retry.";}
+        finally{enhancementStoreBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy&&youtubeOperation==null;RefreshBrowserAvailability();RefreshWorkflow();}
     }
     private void UninstallBrowserSource(object sender,RoutedEventArgs e)
     {

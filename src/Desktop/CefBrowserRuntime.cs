@@ -13,7 +13,7 @@ internal static class CefBrowserRuntime
 {
     // The SDK and renderer versions are independent. Keep this base until an
     // actual CEF SDK upgrade; ship only a small client DLL in desktop releases.
-    internal const string Tag="cef-runtime-v0.2.2", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
+    internal const string Tag="cef-runtime-v0.3.0", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
     internal const string Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
     internal const string BaseHash="4cb629f9709856fba5e4f290f17196ea3aa57bffa751c213a51f5a4e2e08845c";
     private const string OldHash="f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac";
@@ -111,8 +111,36 @@ internal static class CefBrowserRuntime
                 if(Owned(path)){AssertNoLinks(path);Directory.Delete(path,true);}
         if(HasSavedRuntime)throw new IOException("Unverified runtime directory retained.");
     }
-    internal static bool IsTracker(BrowserSceneSource source)=>Uri.TryCreate(source.Url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.IsDefaultPort&&string.IsNullOrEmpty(uri.UserInfo)&&uri.Host is ("tracker.gg" or "www.tracker.gg")&&uri.AbsolutePath.StartsWith("/overlays/overlay/",StringComparison.Ordinal)&&uri.AbsolutePath.Length>18;
-    internal static bool Select(BrowserSceneSource source,string mode)=>IsTracker(source)&&(mode=="Automatic"||mode=="CEF (Tracker.gg)");
+    internal static readonly string[] Modes={"Compatibility","Restricted"};
+    internal static string NormalizeMode(string? mode)=>mode=="Restricted"?"Restricted":"Compatibility";
+    internal static string ProfilesRoot=>Path.Combine(Path.GetDirectoryName(Root)!,"cef-profiles");
+    private static FileStream ProfileGate(bool exclusive)
+    {
+        string root=ProfilesRoot;AssertNoLinks(root);Directory.CreateDirectory(root);
+        string gate=Path.Combine(root,"storage.lock");AssertNoLinks(gate);
+        return new FileStream(gate,FileMode.OpenOrCreate,FileAccess.ReadWrite,exclusive?FileShare.None:FileShare.ReadWrite);
+    }
+    private static string ProfileKey(BrowserSceneSource source,string mode)
+        =>Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            source.Url+"\n"+source.ViewportWidth+"\n"+source.ViewportHeight+"\n"+source.RefreshFps+"\n"+NormalizeMode(mode))));
+    private static void CheckTree(string directory)
+    {
+        AssertNoLinks(directory);
+        foreach(var entry in Directory.EnumerateFileSystemEntries(directory)){
+            if((File.GetAttributes(entry)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked browser profile.");
+            if(Directory.Exists(entry))CheckTree(entry);
+        }
+    }
+    internal static void ClearProfiles()
+    {
+        using var gate=ProfileGate(true);
+        // A crashed desktop may leave its CEF subprocess briefly alive.
+        foreach(var process in Process.GetProcessesByName("Sys32CefProbe"))
+            using(process){if(!process.HasExited)throw new IOException("Close browser sessions before clearing storage.");}
+        var profiles=Directory.EnumerateDirectories(ProfilesRoot).Where(d=>Path.GetFileName(d).Length==64&&Path.GetFileName(d).All(Uri.IsHexDigit)).ToArray();
+        foreach(var profile in profiles)CheckTree(profile);
+        foreach(var profile in profiles)Directory.Delete(profile,true);
+    }
     internal static void AssertNoLinks(string path)
     {
         for(string? p=Path.GetFullPath(path);p!=null;p=Path.GetDirectoryName(p))
@@ -151,24 +179,32 @@ internal static class CefBrowserRuntime
         File.WriteAllText(Path.Combine(stage,"verified-install"),BaseTag+"\n"+hash);
         ApplyClient(stage,Client);
     }
-    internal static async Task Capture(BrowserSceneSource source,Action<BitmapSource?> publish,Action<string> status,Func<bool> reload,CancellationToken ct)
+    internal static async Task Capture(BrowserSceneSource source,string mode,Action<BitmapSource?> publish,Action<string> status,Func<bool> reload,CancellationToken ct)
     {
-        if(!Installed&&!await Task.Run(ReuseSaved,ct)){status("CEF runtime not installed or cached SDK needs repair. Open Browser Source settings; Tracker layer is transparent.");return;}
+        if(!Installed&&!await Task.Run(ReuseSaved,ct)){status("CEF runtime not installed or cached SDK needs repair. Open Browser Source settings; Browser layer is transparent.");return;}
         string work=Path.Combine(Path.GetTempPath(),"SYS32-CEF-live-"+Guid.NewGuid().ToString("N"));
-        Process? proc=null;
+        Process? proc=null;FileStream? storageGate=null,profileLock=null;
         try
         {
+            source.Validate();mode=NormalizeMode(mode);
             AssertNoLinks(Runtime);Directory.CreateDirectory(work);
+            storageGate=ProfileGate(false);
+            string key=ProfileKey(source,mode),lockPath=Path.Combine(ProfilesRoot,key+".lock");
+            AssertNoLinks(lockPath);
+            profileLock=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+            string profile=Path.Combine(ProfilesRoot,key);AssertNoLinks(profile);Directory.CreateDirectory(profile);
             File.WriteAllText(Path.Combine(work,"url.txt"),source.Url,new System.Text.UTF8Encoding(false));
             var info=new ProcessStartInfo(Exe){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Runtime};
-            info.ArgumentList.Add("--tracker-probe");info.ArgumentList.Add("--live");
+            info.ArgumentList.Add("--overlay-probe");info.ArgumentList.Add("--live");
+            info.Environment["SYS32_CEF_MODE"]=mode=="Restricted"?"restricted":"compatibility";
+            info.Environment["SYS32_CEF_PROFILE"]=profile;
             info.Environment["SYS32_CEF_PROBE_WORKSPACE"]=work;
             info.Environment["SYS32_CEF_PARENT"]=Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             info.Environment["SYS32_CEF_WIDTH"]=source.ViewportWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
             info.Environment["SYS32_CEF_HEIGHT"]=source.ViewportHeight.ToString(System.Globalization.CultureInfo.InvariantCulture);
             info.Environment["SYS32_CEF_FPS"]=source.RefreshFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
             proc=Process.Start(info)??throw new IOException();
-            status("CEF Tracker overlay loading (isolated sandbox).");
+            status("CEF overlay loading ("+mode+" mode, isolated disk-backed storage).");
             var statePath=Path.Combine(work,"live-state.txt");var framePath=Path.Combine(work,"live-frame.bgra");
             var start=Stopwatch.StartNew();DateTime last=DateTime.MinValue;byte[]? previous=null;bool ready=false;bool diagnosticReported=false;
             void ReportDiagnostics(){
@@ -202,12 +238,12 @@ internal static class CefBrowserRuntime
                                 var bitmap=BitmapSource.Create(source.ViewportWidth,source.ViewportHeight,96,96,PixelFormats.Pbgra32,null,data,source.ViewportWidth*4);
                                 bitmap.Freeze();publish(bitmap);previous=data;
                             }
-                            last=stamp;if(!ready)status("CEF Tracker overlay ready.");ready=true;
+                            last=stamp;if(!ready)status("CEF overlay ready.");ready=true;
                         }
                     }catch(IOException){publish(null);ready=false;}
                 }
                 else{
-                    if(ready){publish(null);ready=false;status("CEF Tracker waiting for visible widget; overlay hidden.");}
+                    if(ready){publish(null);ready=false;status("CEF waiting for visible widget; overlay hidden.");}
                     if(start.Elapsed>TimeSpan.FromSeconds(20)&&!diagnosticReported){ReportDiagnostics();diagnosticReported=true;}
                     if(start.Elapsed>TimeSpan.FromSeconds(60)&&state!="loading"){status("CEF frame heartbeat unavailable; reload explicitly.");ReportDiagnostics();break;}
                 }
@@ -232,6 +268,7 @@ internal static class CefBrowserRuntime
                 proc.Dispose();
             }
             if(stopped)try{Directory.Delete(work,true);}catch{}
+            profileLock?.Dispose();storageGate?.Dispose();
         }
     }
 }

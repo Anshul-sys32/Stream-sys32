@@ -38,20 +38,30 @@ try {
         }
     }
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-package') 30000
-    # Test the actual installed runtime, not the developer build directory. No external overlay or account.
-    Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-browser') 60000
-    # Browser launch must not create untracked files inside the managed installation.
-    $browserLog = @(Get-ChildItem -LiteralPath (Join-Path $payload 'browser-runtime') -Recurse -File -Filter 'debug.log')
-    if ($browserLog.Count -ne 1) { throw 'Expected the managed Chromium debug.log placeholder.' }
-    $afterBrowser = @(Get-ChildItem -LiteralPath $payload -Recurse -File -Force)
-    $expectedPaths = @($expected | ForEach-Object { [IO.Path]::GetRelativePath($extracted,$_.FullName) })
-    $extra = @($afterBrowser | ForEach-Object { [IO.Path]::GetRelativePath($payload,$_.FullName) } | Where-Object { $_ -notin $expectedPaths })
-    if ($extra.Count -gt 0) { throw ("Browser created unowned payload files: " + ($extra -join ', ')) }
+    # The optional SDK is not bundled; the previously tested native client is.
+    foreach($name in @('browser-runtime','.playwright','Microsoft.Playwright.dll','playwright.ps1')){
+        if(Test-Path -LiteralPath (Join-Path $payload $name)){throw "Obsolete browser component installed: $name"}
+    }
+    foreach($name in @('Sys32CefProbe.dll','base-sha256.txt','client-sha256.txt','Run-CEFProbe.ps1')){
+        if(!(Test-Path -LiteralPath (Join-Path $payload ('cef-client/'+$name)))){throw "CEF client file missing: $name"}
+    }
     $entry = Get-ItemProperty -LiteralPath $reg
     if ($entry.DisplayVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Installed version registration is wrong.' }
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Stream-sys32.lnk'
     $shell = New-Object -ComObject WScript.Shell
     if (!(Test-Path -LiteralPath $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne (Join-Path $payload 'Desktop.exe')) { throw 'Start menu shortcut missing or invalid.' }
+    # Simulate legacy browser payload from a prior release and verify the
+    # installer removes only its owned files on repair/update.
+    $legacy=Join-Path $payload 'browser-runtime/old-shell'
+    New-Item -ItemType Directory -Path $legacy -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $legacy 'chrome-headless-shell.exe') -Value 'legacy fixture'
+    Add-Content -LiteralPath (Join-Path $payload 'installer-owned-files.txt') -Value 'browser-runtime/old-shell/chrome-headless-shell.exe' -Encoding ascii
+    $cached=Join-Path $data 'extensions/browser-source/cef-runtime/cef-sdk-158.0.6'
+    New-Item -ItemType Directory -Path $cached -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cached 'preserve-sdk.txt') -Value 'saved SDK'
+    Run-Checked $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
+    if(Test-Path -LiteralPath (Join-Path $legacy 'chrome-headless-shell.exe')){throw 'Legacy owned browser was not removed'}
+    if(!(Test-Path -LiteralPath (Join-Path $cached 'preserve-sdk.txt'))){throw 'Saved SDK was removed'}
     # Simulate a new file introduced by an in-app update after the setup was run.
     Set-Content -LiteralPath (Join-Path $payload 'future-update-owned.dll') -Value 'test'
     Add-Content -LiteralPath (Join-Path $payload 'installer-owned-files.txt') -Value 'future-update-owned.dll' -Encoding ascii

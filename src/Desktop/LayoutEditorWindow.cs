@@ -225,13 +225,13 @@ internal sealed class LayoutEditorWindow : Window
     {
         if(Owner is not MainWindow {BrowserSourceInstalled:true}){message.Text="Install Browser Source first.";return;}
         if(browserPreviewStop!=null||!ApplyFields()||Layers[selected].Browser is not {} source){message.Text="Select a browser source; only one preview may run at a time.";return;}
-        if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted browser session (automatic compatibility mode) for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted browser session (selected CEF resource policy) for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(65));browserPreviewStop=stop;
         message.Text="Loading browser preview…";
         string browserStatus="";
         try
         {
-            await using var frames=new BrowserSceneFrames(new[]{source},value=>Interlocked.Exchange(ref browserStatus,value),(Owner as MainWindow)?.BrowserRendererMode??"Automatic");
+            await using var frames=new BrowserSceneFrames(new[]{source},value=>Interlocked.Exchange(ref browserStatus,value),(Owner as MainWindow)?.BrowserRendererMode??"Compatibility");
             while(!stop.IsCancellationRequested)
             {
                 if(frames.Read(source) is {} frame){if(IsLoaded){browserPreview[source]=frame.Bitmap;message.Text="Browser snapshot captured. Preview again to refresh.";Refresh();}return;}

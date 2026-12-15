@@ -42,6 +42,18 @@ bool ProviderUrl(const sys32::browser::ProviderPolicy& policy,const CefString& u
         sys32::browser::ResourceAllowed(policy,scheme,host,port,credentials);
 }
 
+struct ParsedOrigin{
+    std::string scheme,host,port;
+    bool credentials=false;
+    sys32::browser::WebOrigin View()const{return {scheme,host,port,credentials};}
+};
+bool ParseOrigin(const CefString& url,ParsedOrigin& result){
+    CefURLParts p;
+    if(!CefParseURL(url,p))return false;
+    result={CefString(&p.scheme).ToString(),CefString(&p.host).ToString(),CefString(&p.port).ToString(),
+        !CefString(&p.username).empty()||!CefString(&p.password).empty()};
+    return sys32::browser::ValidWebOrigin(result.View());
+}
 struct PixelStats {
     int visible=0,transparent=0,nonblack=0,variation=0;
 };
@@ -93,7 +105,9 @@ class Probe final : public CefClient,public CefRenderHandler,public CefLifeSpanH
                     public CefLoadHandler,public CefRequestHandler,public CefResourceRequestHandler,
                     public CefPermissionHandler,public CefDownloadHandler,public CefDisplayHandler {
 public:
-    Probe(bool fixture,std::string url,const sys32::browser::ProviderPolicy& policy):fixture_(fixture),url_(std::move(url)),policy_(policy){}
+    Probe(bool fixture,std::string url,const sys32::browser::ProviderPolicy& policy,bool compatibility):
+        fixture_(fixture),url_(std::move(url)),policy_(policy),compatibility_(compatibility),
+        tracker_(!fixture&&ProviderUrl(policy_,url_,true)){ParseOrigin(url_,origin_);}
     CefRefPtr<CefRenderHandler> GetRenderHandler() override{return this;}
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override{return this;}
     CefRefPtr<CefLoadHandler> GetLoadHandler() override{return this;}
@@ -138,17 +152,18 @@ public:
         if(frame->IsMain()){loadError=static_cast<int>(code);failed=true;pixels.clear();}
     }
     void CheckText(){
-        if(fixture_||!loaded||!browser||Clock::now()<nextText)return;
+        if(!tracker_||!loaded||!browser||Clock::now()<nextText)return;
         nextText=Clock::now()+std::chrono::seconds(1);
         auto frame=browser->GetMainFrame();
         if(frame)frame->GetText(new WidgetTextVisitor(textState,textState->generation.load()));
     }
     bool TextReady()const{
-        return fixture_||(textState->consecutive.load()>=2&&textState->lastMs.load()>0&&TextClockMs()-textState->lastMs.load()<5000);
+        return !tracker_||(textState->consecutive.load()>=2&&textState->lastMs.load()>0&&TextClockMs()-textState->lastMs.load()<5000);
     }
     bool OnBeforeBrowse(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> req,bool,bool) override{
-        return !Allowed(req->GetURL(),frame->IsMain());
+        return !Allowed(req->GetURL(),frame->IsMain())||(frame->IsMain()&&!sys32::browser::MethodAllowed(req->GetMethod().ToString()));
     }
+    bool OnCertificateError(CefRefPtr<CefBrowser>,cef_errorcode_t,const CefString&,CefRefPtr<CefSSLInfo>,CefRefPtr<CefCallback>) override{return false;}
     bool OnOpenURLFromTab(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString&,cef_window_open_disposition_t,bool) override{return true;}
     CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,
         CefRefPtr<CefRequest>,bool,bool,const CefString&,bool&) override{return this;}
@@ -156,7 +171,12 @@ public:
         const auto method=req->GetMethod().ToString();
         CefURLParts methodParts;
         const std::string methodHost=CefParseURL(req->GetURL(),methodParts)?CefString(&methodParts.host).ToString():"";
-        if(!sys32::browser::ApiMethodAllowed(method,methodHost,!fixture_&&req->GetResourceType()==RT_XHR)){
+        const bool navigation=req->GetResourceType()==RT_MAIN_FRAME;
+        const bool methodOk=fixture_?sys32::browser::MethodAllowed(method):
+            compatibility_?sys32::browser::CompatibilityMethod(method,navigation):
+            tracker_?sys32::browser::ApiMethodAllowed(method,methodHost,!navigation&&req->GetResourceType()==RT_XHR):
+            sys32::browser::MethodAllowed(method);
+        if(!methodOk){
             ++blockedMethods;
             std::lock_guard<std::mutex> lock(resourceMutex);
             // Only fixed method labels and reviewed domain names, never request bodies or paths.
@@ -164,7 +184,7 @@ public:
             if(blockedMethodHosts.size()<32||blockedMethodHosts.contains(key))++blockedMethodHosts[key];
             return RV_CANCEL;
         }
-        if(Allowed(req->GetURL(),false)){
+        if(Allowed(req->GetURL(),navigation)){
             CefURLParts parts;
             if(CefParseURL(req->GetURL(),parts)){
                 auto host=CefString(&parts.host).ToString();
@@ -186,6 +206,13 @@ public:
             }
         }
         return RV_CANCEL;
+    }
+    void OnResourceRedirect(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,
+        CefRefPtr<CefResponse>,CefString& newUrl) override{
+        if(!Allowed(newUrl,req->GetResourceType()==RT_MAIN_FRAME)){
+            ++blockedResources;
+            newUrl="about:blank"; // Never follow a blocked target onto the network.
+        }
     }
     static std::string SafeHost(const std::string& host){
         return !host.empty()&&host.size()<=253&&std::all_of(host.begin(),host.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-';})?host:"other";
@@ -222,13 +249,27 @@ public:
         CefRefPtr<CefBeforeDownloadCallback>) override{return true;}
 
     bool Allowed(const CefString& url,bool main) const{
-        // The fixture uses only the built-in data document. The optional network
-        // experiment uses the exact official widget URL and reviewed HTTPS
-        // provider dependencies, without unrelated hosts. Do not defeat verification or load private profiles.
         const auto value=url.ToString();
         if(fixture_)return value==url_||value=="about:blank";
-        if(main)return value==url_&&ProviderUrl(policy_,url,true);
-        return ProviderUrl(policy_,url,false)||value.starts_with("data:");
+        if(!main&&(value=="about:blank"||value.starts_with("data:")))return true;
+        ParsedOrigin target;
+        if(!ParseOrigin(url,target))return false;
+        if(main){
+            if(!sys32::browser::SameOrigin(target.View(),origin_.View()))return false;
+            // Official Tracker widgets cannot navigate into login/editor pages.
+            return !tracker_||value==url_;
+        }
+        if(compatibility_)return sys32::browser::CompatibilityResource(target.View(),origin_.View());
+        if(tracker_)return ProviderUrl(policy_,url,false);
+        return sys32::browser::SameOrigin(target.View(),origin_.View());
+    }
+    bool Ready()const{
+        if(!loaded||failed||pixels.size()!=static_cast<size_t>(Bytes))return false;
+        if(fixture_)return FixturePixels();
+        if(!tracker_)return true; // Valid transparent or canvas-only overlays are supported.
+        const auto stats=Analyze(pixels);
+        return TextReady()&&Clock::now()-loadedAt>=std::chrono::seconds(3)&&
+            sys32::browser::VisibleContent(stats.visible,stats.nonblack,stats.variation);
     }
     void Start(){
         CefWindowInfo window;window.SetAsWindowless(nullptr);
@@ -255,6 +296,8 @@ private:
     const bool fixture_;
     const std::string url_;
     const sys32::browser::ProviderPolicy policy_;
+    const bool compatibility_,tracker_;
+    ParsedOrigin origin_;
     IMPLEMENT_REFCOUNTING(Probe);
 };
 
@@ -323,7 +366,11 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     if(!sandbox_info)return 10; // Browser process must have sandbox services.
     auto cmd=CefCommandLine::CreateCommandLine();cmd->InitFromString(GetCommandLineW());
     const bool live=cmd->HasSwitch("live");
-    const bool fixture=!cmd->HasSwitch("tracker-probe");
+    const bool fixture=!cmd->HasSwitch("tracker-probe")&&!cmd->HasSwitch("overlay-probe");
+    wchar_t mode[32]{};
+    const auto modeLength=GetEnvironmentVariableW(L"SYS32_CEF_MODE",mode,static_cast<DWORD>(std::size(mode)));
+    if(modeLength>=std::size(mode))return 11;
+    const bool compatibility=std::wstring_view(mode)!=L"restricted";
     // CEF's Windows bootstrap deliberately changes CWD to the EXE directory.
     // The launcher supplies an explicit, unique absolute workspace instead.
     wchar_t work[32768]{};
@@ -335,15 +382,18 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     if(fs::exists(dir/L"status.txt",ec)||ec||fs::exists(dir/L"frame.bgra",ec)||ec)return 11;
     {std::ofstream marker(dir/L"started.txt");marker<<"bootstrap=entered\n";if(!marker.good())return 11;}
     HANDLE parent=nullptr;
-    if(live){
+    if(live||!fixture){
         Width=ReadIntEnv(L"SYS32_CEF_WIDTH",320,64,1920);
         Height=ReadIntEnv(L"SYS32_CEF_HEIGHT",180,64,1920);
         RefreshFps=ReadIntEnv(L"SYS32_CEF_FPS",5,1,5);
-        const int pid=ReadIntEnv(L"SYS32_CEF_PARENT",0,1,2147483647);
-        if(Width<64||Height<64||Width*Height>1920*1080||RefreshFps<1||pid<=0)return 11;
+        if(Width<64||Height<64||Width*Height>1920*1080||RefreshFps<1)return 11;
         Bytes=Width*Height*4;
-        parent=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(pid));
-        if(!parent)return 11;
+        if(live){
+            const int pid=ReadIntEnv(L"SYS32_CEF_PARENT",0,1,2147483647);
+            if(pid<=0)return 11;
+            parent=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(pid));
+            if(!parent)return 11;
+        }
     }
     std::string url=Fixture;
     if(!fixture){
@@ -356,13 +406,24 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         url.assign(data,static_cast<size_t>(input.gcount()));
         while(!url.empty()&&(url.back()=='\r'||url.back()=='\n'))url.pop_back();
         if(std::any_of(url.begin(),url.end(),[](unsigned char c){return c<=32||c==127;}))return 12;
-        if(!ProviderUrl(sys32::browser::Tracker,url,true))return 12;
+        ParsedOrigin source;
+        if(!ParseOrigin(url,source)||(cmd->HasSwitch("tracker-probe")&&!ProviderUrl(sys32::browser::Tracker,url,true)))return 12;
     }
     CefSettings settings;settings.no_sandbox=false;settings.windowless_rendering_enabled=true;
     settings.command_line_args_disabled=true;settings.log_severity=LOGSEVERITY_DISABLE;
-    CefString(&settings.root_cache_path)=(dir/L"profile").wstring();
+    // Equal cache/root paths create an isolated disk-backed browser context.
+    // The host supplies a separate directory per overlay and policy.
+    wchar_t profileEnv[32768]{};
+    const auto profileLength=GetEnvironmentVariableW(L"SYS32_CEF_PROFILE",profileEnv,static_cast<DWORD>(std::size(profileEnv)));
+    if(profileLength>=std::size(profileEnv))return 11;
+    const fs::path profile=profileLength?fs::path(profileEnv):dir/L"profile";
+    if(!profile.is_absolute())return 11;
+    fs::create_directories(profile,ec);
+    if(ec||!fs::is_directory(profile,ec)||ec)return 11;
+    CefString(&settings.root_cache_path)=profile.wstring();
+    CefString(&settings.cache_path)=profile.wstring();
     CefString(&settings.log_file)=(dir/L"cef.log").wstring();
-    CefRefPtr<Probe> probe=new Probe(fixture,url,sys32::browser::Tracker);
+    CefRefPtr<Probe> probe=new Probe(fixture,url,sys32::browser::Tracker,compatibility);
     CefRefPtr<App> app=new App(probe);
     if(!CefInitialize(args,settings,app.get(),sandbox_info)){
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
@@ -382,9 +443,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
             if(now>=nextFrame){
                 nextFrame=now+std::chrono::milliseconds(1000/RefreshFps);
                 if(probe->loaded&&probe->browser)probe->browser->GetHost()->Invalidate(PET_VIEW);
-                const auto stats=Analyze(probe->pixels);
-                const bool ready=probe->loaded&&(fixture?probe->FixturePixels():
-                    (probe->TextReady()&&Clock::now()-probe->loadedAt>=std::chrono::seconds(3)&&sys32::browser::VisibleContent(stats.visible,stats.nonblack,stats.variation)));
+                const bool ready=probe->Ready();
                 if(ready&&probe->pixels.size()==static_cast<size_t>(Bytes)){
                     if(previous!=probe->pixels&&AtomicWrite(dir/L"live-frame.bgra",reinterpret_cast<const char*>(probe->pixels.data()),probe->pixels.size()))previous=probe->pixels;
                     if(!previous.empty()){everReady=true;state="ready";}else state="loading";
@@ -412,14 +471,13 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         WriteState(dir,state=="ready"||state=="loading"?"stopped":state);
         return 0;
     }
-    auto deadline=Clock::now()+std::chrono::seconds(30);
+    auto deadline=Clock::now()+std::chrono::seconds(45);
     bool ok=false;
     auto nextPaint=Clock::now();
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
         CefDoMessageLoopWork();
         probe->CheckText();
-        const auto frameStats=Analyze(probe->pixels);
-        if(fixture?probe->FixturePixels():(probe->loaded&&probe->TextReady()&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&sys32::browser::VisibleContent(frameStats.visible,frameStats.nonblack,frameStats.variation))){
+        if(probe->Ready()){
             ok=true;break;
         }
         if(!fixture&&probe->loaded&&probe->browser&&Clock::now()>=nextPaint){
@@ -448,7 +506,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     // Save diagnostic frames even when blank, but never report them as success.
     const bool saved=SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
-    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v4")<<"\nhttp="<<http<<"\nload_error="<<loadError
+    status<<"sandbox=required\nmode="<<(fixture?"fixture":"overlay")<<"\nprovider_policy="<<(fixture?"fixture-only":compatibility?"compatibility":"restricted")<<"\nhttp="<<http<<"\nload_error="<<loadError
           <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height
           <<"\nvisible_pixels="<<stats.visible<<"\ntransparent_pixels="<<stats.transparent
           <<"\nnonblack_pixels="<<stats.nonblack<<"\ncolor_range="<<stats.variation

@@ -46,8 +46,7 @@ public partial class MainWindow
             await Task.Run(()=>CefBrowserRuntime.Extract(archive,stage,lines[0][..64],ct.Token),ct.Token);
             if(Directory.Exists(CefBrowserRuntime.Runtime))throw new IOException("Remove incomplete runtime first.");
             Directory.Move(stage,CefBrowserRuntime.Runtime);
-            SaveBrowserExtension(browserExtension with {BrowserMode="Automatic"});
-            BrowserExtensionStatus.Text="CEF installed. Tracker.gg uses CEF in Automatic mode.";
+            BrowserExtensionStatus.Text="CEF installed. All browser sources use CEF.";
         }
         catch{BrowserExtensionStatus.Text="CEF download or verification failed. No unverified runtime was installed.";}
         finally{try{Directory.Delete(work,true);}catch{} enhancementStoreBusy=false;Config.IsEnabled=true;StartButton.IsEnabled=session==null&&!pairingBusy&&!captureProbeBusy&&youtubeOperation==null;RefreshBrowserAvailability();RefreshWorkflow();}
