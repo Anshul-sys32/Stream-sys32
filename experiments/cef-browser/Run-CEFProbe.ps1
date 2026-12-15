@@ -46,6 +46,7 @@ try {
     }
     $p=Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory $runtime -Environment @{
         SYS32_CEF_PROBE_WORKSPACE=$work;SYS32_CEF_MODE=$Mode.ToLowerInvariant();SYS32_CEF_PROFILE=$profile;
+        SYS32_CEF_COOLDOWNS=(Join-Path $root 'cef-cooldowns');
         SYS32_CEF_WIDTH=[string]$Width;SYS32_CEF_HEIGHT=[string]$Height;SYS32_CEF_FPS=[string]$Fps
     } -PassThru
     try {

@@ -13,7 +13,7 @@ internal static class CefBrowserRuntime
 {
     // The SDK and renderer versions are independent. Keep this base until an
     // actual CEF SDK upgrade; ship only a small client DLL in desktop releases.
-    internal const string Tag="cef-runtime-v0.3.0", BaseTag="cef-sdk-158.0.6-windows-x64", SdkFolder="cef-sdk-158.0.6";
+    internal const string Tag="cef-runtime-v0.3.1", BaseTag="cef-sdk-158.0.6-windows-x64", SdkFolder="cef-sdk-158.0.6";
     internal const string Archive="SYS32-CEF-SDK-windows-x64.zip", Checksums="CEF-SDK-SHA256SUMS.txt";
     internal const string BaseHash="4cb629f9709856fba5e4f290f17196ea3aa57bffa751c213a51f5a4e2e08845c";
     private const string SdkHash="1DA0B9FE0E915BD41448939F944003D848F8D9E4D15C7D85D7A17CCE656B1A9A";
@@ -114,6 +114,7 @@ internal static class CefBrowserRuntime
     }
     internal static readonly string[] Modes={"Compatibility","Restricted"};
     internal static string NormalizeMode(string? mode)=>mode=="Restricted"?"Restricted":"Compatibility";
+    internal static string CooldownsRoot=>Path.Combine(Path.GetDirectoryName(Root)!,"cef-cooldowns");
     internal static string ProfilesRoot=>Path.Combine(Path.GetDirectoryName(Root)!,"cef-profiles");
     private static FileStream ProfileGate(bool exclusive)
     {
@@ -202,6 +203,8 @@ internal static class CefBrowserRuntime
             info.ArgumentList.Add("--overlay-probe");info.ArgumentList.Add("--live");
             info.Environment["SYS32_CEF_MODE"]=mode=="Restricted"?"restricted":"compatibility";
             info.Environment["SYS32_CEF_PROFILE"]=profile;
+            AssertNoLinks(CooldownsRoot);Directory.CreateDirectory(CooldownsRoot);
+            info.Environment["SYS32_CEF_COOLDOWNS"]=CooldownsRoot;
             info.Environment["SYS32_CEF_PROBE_WORKSPACE"]=work;
             info.Environment["SYS32_CEF_PARENT"]=Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             info.Environment["SYS32_CEF_WIDTH"]=source.ViewportWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -210,7 +213,16 @@ internal static class CefBrowserRuntime
             proc=Process.Start(info)??throw new IOException();
             status("CEF overlay loading ("+mode+" mode, isolated disk-backed storage).");
             var statePath=Path.Combine(work,"live-state.txt");var framePath=Path.Combine(work,"live-frame.bgra");
-            var start=Stopwatch.StartNew();DateTime last=DateTime.MinValue;byte[]? previous=null;bool ready=false;bool diagnosticReported=false;
+            var start=Stopwatch.StartNew();DateTime last=DateTime.MinValue;byte[]? previous=null;bool ready=false;bool diagnosticReported=false;bool terminalReported=false;
+            bool ReportCooldown(string state){
+                const string prefix="rate-limited;until=";
+                if(state.StartsWith(prefix,StringComparison.Ordinal)&&long.TryParse(state[prefix.Length..],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out long until)&&until is >0 and <=253402300799L){
+                    string when=DateTimeOffset.FromUnixTimeSeconds(until).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz");
+                    status("CEF provider HTTP 429. Overlay paused until "+when+". Reload manually after cooldown; saved browser storage retained.");return true;
+                }
+                if(state=="cooldown-storage-error"){status("CEF cooldown storage unavailable; overlay blocked to avoid repeated provider requests.");return true;}
+                return false;
+            }
             void ReportDiagnostics(){
                 try{
                     using var f=new FileStream(Path.Combine(work,"live-diagnostics.txt"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
@@ -225,6 +237,7 @@ internal static class CefBrowserRuntime
             {
                 string state="";
                 try{using var f=new FileStream(statePath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);if(f.Length<=256){using var reader=new StreamReader(f);state=reader.ReadToEnd();}}catch(IOException){}
+                if(ReportCooldown(state)){terminalReported=true;ReportDiagnostics();break;}
                 if(state.StartsWith("http=",StringComparison.Ordinal)||state=="no-visible-content"){status("CEF overlay unavailable ("+state+"); reload explicitly.");ReportDiagnostics();break;}
                 if(state=="ready"&&DateTime.UtcNow-File.GetLastWriteTimeUtc(statePath)<TimeSpan.FromSeconds(8))
                 {
@@ -253,10 +266,10 @@ internal static class CefBrowserRuntime
                 }
                 await Task.Delay(1000/source.RefreshFps,ct);
             }
-            if(!ct.IsCancellationRequested&&!reload()&&proc.HasExited)
+            if(!terminalReported&&!ct.IsCancellationRequested&&!reload()&&proc.HasExited)
             {
                 string end="";try{end=File.ReadAllText(statePath);}catch(IOException){}
-                status(end.StartsWith("http=",StringComparison.Ordinal)?"CEF provider navigation failed; layer transparent. Reload explicitly.":"CEF renderer stopped; layer transparent. Reload explicitly.");ReportDiagnostics();
+                if(!ReportCooldown(end))status(end.StartsWith("http=",StringComparison.Ordinal)?"CEF provider navigation failed; layer transparent. Reload explicitly.":"CEF renderer stopped; layer transparent. Reload explicitly.");ReportDiagnostics();
             }
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}

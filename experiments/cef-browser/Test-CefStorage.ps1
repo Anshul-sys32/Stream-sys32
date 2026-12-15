@@ -14,6 +14,7 @@ function Check-Session([string]$mode,[string]$profile,[int]$color,[bool]$expectB
     [IO.File]::WriteAllText((Join-Path $dir 'url.txt'),"http://127.0.0.1:$port/",[Text.UTF8Encoding]::new($false))
     $p=Start-Process -FilePath (Join-Path $Runtime 'Sys32CefProbe.exe') -ArgumentList @('--overlay-probe','--live') -WorkingDirectory $Runtime -Environment @{
         SYS32_CEF_PROBE_WORKSPACE=$dir;SYS32_CEF_PROFILE=$profile;SYS32_CEF_MODE=$mode;
+        SYS32_CEF_COOLDOWNS=(Join-Path $work 'cooldowns');
         SYS32_CEF_PARENT=[string]$PID;SYS32_CEF_WIDTH='320';SYS32_CEF_HEIGHT='180';SYS32_CEF_FPS='5'
     } -PassThru
     try{

@@ -1,6 +1,7 @@
 // SYS32 experimental renderer. Original integration using the CEF public API.
 #include <windows.h>
 #include "provider_policy.h"
+#include "provider_cooldown.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -105,9 +106,9 @@ class Probe final : public CefClient,public CefRenderHandler,public CefLifeSpanH
                     public CefLoadHandler,public CefRequestHandler,public CefResourceRequestHandler,
                     public CefPermissionHandler,public CefDownloadHandler,public CefDisplayHandler {
 public:
-    Probe(bool fixture,std::string url,const sys32::browser::ProviderPolicy& policy,bool compatibility):
+    Probe(bool fixture,std::string url,const sys32::browser::ProviderPolicy& policy,bool compatibility,std::shared_ptr<sys32::browser::ProviderCooldown> cooldown):
         fixture_(fixture),url_(std::move(url)),policy_(policy),compatibility_(compatibility),
-        tracker_(!fixture&&ProviderUrl(policy_,url_,true)){ParseOrigin(url_,origin_);}
+        tracker_(!fixture&&ProviderUrl(policy_,url_,true)),cooldown_(std::move(cooldown)){ParseOrigin(url_,origin_);}
     CefRefPtr<CefRenderHandler> GetRenderHandler() override{return this;}
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override{return this;}
     CefRefPtr<CefLoadHandler> GetLoadHandler() override{return this;}
@@ -143,6 +144,7 @@ public:
     void OnLoadEnd(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> frame,int status) override{
         if(!frame->IsMain())return;
         http=status;
+        if(status==429&&cooldown_&&Cooldown()==0)cooldown_->Record("");
         if((fixture_&&(status==0||status==200))||(!fixture_&&status>=200&&status<300)){
             loaded=true;loadedAt=Clock::now();b->GetHost()->Invalidate(PET_VIEW);
         }else{failed=true;pixels.clear();}
@@ -160,14 +162,16 @@ public:
     bool TextReady()const{
         return !tracker_||(textState->consecutive.load()>=2&&textState->lastMs.load()>0&&TextClockMs()-textState->lastMs.load()<5000);
     }
+    int64_t Cooldown()const{return cooldown_?cooldown_->Active():0;}
     bool OnBeforeBrowse(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> req,bool,bool) override{
-        return !Allowed(req->GetURL(),frame->IsMain())||(frame->IsMain()&&!sys32::browser::MethodAllowed(req->GetMethod().ToString()));
+        return Cooldown()!=0||!Allowed(req->GetURL(),frame->IsMain())||(frame->IsMain()&&!sys32::browser::MethodAllowed(req->GetMethod().ToString()));
     }
     bool OnCertificateError(CefRefPtr<CefBrowser>,cef_errorcode_t,const CefString&,CefRefPtr<CefSSLInfo>,CefRefPtr<CefCallback>) override{return false;}
     bool OnOpenURLFromTab(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString&,cef_window_open_disposition_t,bool) override{return true;}
     CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,
         CefRefPtr<CefRequest>,bool,bool,const CefString&,bool&) override{return this;}
     ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,CefRefPtr<CefCallback>) override{
+        if(Cooldown()!=0)return RV_CANCEL;
         const auto method=req->GetMethod().ToString();
         CefURLParts methodParts;
         const std::string methodHost=CefParseURL(req->GetURL(),methodParts)?CefString(&methodParts.host).ToString():"";
@@ -217,9 +221,21 @@ public:
     static std::string SafeHost(const std::string& host){
         return !host.empty()&&host.size()<=253&&std::all_of(host.begin(),host.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-';})?host:"other";
     }
+    void Observe429(CefRefPtr<CefRequest> req,CefRefPtr<CefResponse> response){
+        if(!cooldown_||!req||!response||response->GetStatus()!=429)return;
+        ParsedOrigin target;if(!ParseOrigin(req->GetURL(),target))return;
+        const bool sameProvider=sys32::browser::TrackerHost(origin_.host)?
+            sys32::browser::TrackerHost(target.host):sys32::browser::SameOrigin(target.View(),origin_.View());
+        if(sameProvider)cooldown_->Record(response->GetHeaderByName("Retry-After").ToString());
+    }
+    bool OnResourceResponse(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,
+        CefRefPtr<CefResponse> response) override{
+        Observe429(req,response);return false;
+    }
     void OnResourceLoadComplete(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,
         CefRefPtr<CefResponse> response,URLRequestStatus status,int64_t) override{
         if(status!=UR_SUCCESS)++resourceFailures;
+        if(response&&response->GetStatus()==429&&Cooldown()==0)Observe429(req,response);
         if(response&&response->GetStatus()>=400){
             ++resourceHttpErrors;
             CefURLParts parts;
@@ -301,6 +317,7 @@ private:
     const std::string url_;
     const sys32::browser::ProviderPolicy policy_;
     const bool compatibility_,tracker_;
+    const std::shared_ptr<sys32::browser::ProviderCooldown> cooldown_;
     ParsedOrigin origin_;
     IMPLEMENT_REFCOUNTING(Probe);
 };
@@ -406,6 +423,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         }
     }
     std::string url=Fixture;
+    std::shared_ptr<sys32::browser::ProviderCooldown> cooldown;
     if(!fixture){
         // The launcher supplies the URL in a short-lived file, never an argument.
         std::ifstream input(dir/L"url.txt",std::ios::binary);
@@ -418,6 +436,17 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         if(std::any_of(url.begin(),url.end(),[](unsigned char c){return c<=32||c==127;}))return 12;
         ParsedOrigin source;
         if(!ParseOrigin(url,source)||(cmd->HasSwitch("tracker-probe")&&!ProviderUrl(sys32::browser::Tracker,url,true)))return 12;
+        wchar_t cooldownEnv[32768]{};
+        const auto n=GetEnvironmentVariableW(L"SYS32_CEF_COOLDOWNS",cooldownEnv,static_cast<DWORD>(std::size(cooldownEnv)));
+        if(!n||n>=std::size(cooldownEnv))return 11;
+        const fs::path root(cooldownEnv);if(!root.is_absolute())return 11;
+        fs::create_directories(root,ec);if(ec||!fs::is_directory(root,ec)||ec)return 11;
+        cooldown=std::make_shared<sys32::browser::ProviderCooldown>(root,sys32::browser::CooldownKey(source.View()));
+        const auto until=cooldown->Active();
+        if(until!=0){
+            const auto state=sys32::browser::CooldownState(until);WriteState(dir,state);
+            std::ofstream status(dir/L"status.txt");status<<"result="<<state<<"\n";return 18;
+        }
     }
     CefSettings settings;settings.no_sandbox=false;settings.windowless_rendering_enabled=true;
     settings.command_line_args_disabled=true;settings.log_severity=LOGSEVERITY_DISABLE;
@@ -433,20 +462,24 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     CefString(&settings.root_cache_path)=profile.wstring();
     CefString(&settings.cache_path)=profile.wstring();
     CefString(&settings.log_file)=(dir/L"cef.log").wstring();
-    CefRefPtr<Probe> probe=new Probe(fixture,url,sys32::browser::Tracker,compatibility);
+    CefRefPtr<Probe> probe=new Probe(fixture,url,sys32::browser::Tracker,compatibility,cooldown);
     CefRefPtr<App> app=new App(probe);
     if(!CefInitialize(args,settings,app.get(),sandbox_info)){
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
     }
     if(live){
         const auto startupDeadline=Clock::now()+std::chrono::seconds(45);
-        auto nextFrame=Clock::now(),nextHeartbeat=Clock::now();
+        auto nextFrame=Clock::now(),nextHeartbeat=Clock::now(),nextCooldown=Clock::now();
         std::vector<unsigned char> previous;
         bool everReady=false;
         std::string state="loading";
         while(WaitForSingleObject(parent,0)==WAIT_TIMEOUT&&!fs::exists(dir/L"stop")&&!probe->closed){
             CefDoMessageLoopWork();
             const auto now=Clock::now();
+            if(now>=nextCooldown||probe->failed){
+                const auto until=probe->Cooldown();if(until!=0){state=sys32::browser::CooldownState(until);break;}
+                nextCooldown=now+std::chrono::milliseconds(200);
+            }
             if(probe->failed){state="http="+std::to_string(probe->http)+";load_error="+std::to_string(probe->loadError);break;}
             probe->CheckText();
             if(!everReady&&now>=startupDeadline){state="no-visible-content";break;}
@@ -470,6 +503,9 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
             }
             Sleep(10);
         }
+        if(state.starts_with("rate-limited;")||state=="cooldown-storage-error"){
+            WriteState(dir,state);std::error_code ignore;fs::remove(dir/L"live-frame.bgra",ignore);
+        }
         CloseHandle(parent);
         if(probe->browser)probe->browser->GetHost()->CloseBrowser(true);else probe->closed=true;
         auto closeDeadline=Clock::now()+std::chrono::seconds(8);
@@ -477,15 +513,18 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         if(!probe->closed)return 14;
         const auto diagnostic=probe->Diagnostics();
         AtomicWrite(dir/L"live-diagnostics.txt",diagnostic.data(),diagnostic.size());
+        const auto until=probe->Cooldown();if(until!=0)state=sys32::browser::CooldownState(until);
         probe=nullptr;app=nullptr;CefShutdown();
         WriteState(dir,state=="ready"||state=="loading"?"stopped":state);
         return 0;
     }
     auto deadline=Clock::now()+std::chrono::seconds(45);
     bool ok=false;
+    int64_t rateLimit=0;
     auto nextPaint=Clock::now();
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
         CefDoMessageLoopWork();
+        rateLimit=probe->Cooldown();if(rateLimit!=0)break;
         probe->CheckText();
         if(probe->Ready()){
             ok=true;break;
@@ -511,6 +550,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     const auto blocked=probe->blockedResources.load(),methods=probe->blockedMethods.load(),
         failures=probe->resourceFailures.load(),httpErrors=probe->resourceHttpErrors.load(),console=probe->consoleErrors.load();
     const auto diagnostics=probe->Diagnostics();
+    rateLimit=probe->Cooldown();if(rateLimit!=0)ok=false;
     probe=nullptr;app=nullptr;
     CefShutdown();
     // Save diagnostic frames even when blank, but never report them as success.
@@ -523,8 +563,9 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
           <<"\nblocked_resources="<<blocked<<"\nblocked_methods="<<methods
           <<"\nresource_failures="<<failures<<"\nresource_http_errors="<<httpErrors
           <<"\nconsole_errors="<<console<<"\n"<<diagnostics
-          <<"result="<<(ok?(saved?"rendered":"write-failed"):(http>=200&&http<300?"no-visible-content":"unavailable"))<<"\n";
+          <<"result="<<(rateLimit!=0?sys32::browser::CooldownState(rateLimit):ok?(saved?"rendered":"write-failed"):(http>=200&&http<300?"no-visible-content":"unavailable"))<<"\n";
     status.close();
+    if(rateLimit!=0)return 18;
     if(!ok)return (http==401||http==403||http==429)?15:16;
     return saved&&status.good()?0:17;
 }
