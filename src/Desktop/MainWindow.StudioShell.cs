@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 
 public partial class MainWindow
 {
-    private bool studioSettingsOpen,studioRightHidden,studioSafe,studioShorts,studioChatEnabled;
+    private bool studioRightHidden,studioSafe,studioShorts,studioChatEnabled;
     private readonly HashSet<string> studioLocked=new(StringComparer.Ordinal);
     private readonly SceneLayouts studioDefaultLayouts=SceneLayouts.Default();
     private string? studioAddKind;
@@ -27,10 +27,12 @@ public partial class MainWindow
     }
     private void RefreshStudioShell(bool home,bool workspace)
     {
-        if(StudioSettingsTabs==null)return;
-        if(workspace)studioSettingsOpen=false;
-        StudioSettingsTabs.Visibility=studioSettingsOpen?Visibility.Visible:Visibility.Collapsed;
-        if(studioSettingsOpen){StudioLegacySidebar.Visibility=Visibility.Collapsed;StudioSidebarWidth.Width=new GridLength(0);StudioSidebarGap.Width=new GridLength(0);}
+        if(StudioPageHeader==null)return;
+        StudioPageHeader.Visibility=workspace?Visibility.Collapsed:Visibility.Visible;
+        StudioPageTitle.Text=((monitoring?WorkflowMonitor.SelectedItem:Config.SelectedItem) as TabItem)?.Header?.ToString()?.ToUpperInvariant()??"STUDIO";
+        StudioSettingsSections.Visibility=monitoring?Visibility.Collapsed:Visibility.Visible;
+        StudioSettingsSections.IsEnabled=Config.IsEnabled&&session==null;
+        StudioAllSettings.IsEnabled=monitoring||Config.IsEnabled&&session==null;
         int page=Config.SelectedIndex;
         int step=monitoring?4:home?2:page is 1 or 13 or 30 or 32 or 0?1:page is 8 or 14 or 22 or 33 or 34?3:page is 2 or 4 or 6 or 7 or 9 or 17 or 41 or 42?4:2;
         var steps=new[]{StudioStepCapture,StudioStepScenes,StudioStepAudio,StudioStepBroadcast};
@@ -50,16 +52,13 @@ public partial class MainWindow
     private void OpenStudioSettings()
     {
         if(!monitoring&&(!Config.IsEnabled||session!=null))return;
-        if(studioSettingsOpen){RefreshWorkflow();return;}
-        studioSettingsOpen=true;
         OpenSettings(this,new RoutedEventArgs());
         RefreshWorkflow();
     }
     private void ReturnStudio()
     {
-        studioSettingsOpen=false;
         if(monitoring&&session!=null){WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();return;}
-        SidebarNavigate(NavHome,new RoutedEventArgs());
+        NavigateStudio("home",this,new RoutedEventArgs());
     }
     private void StudioShellCommand(object sender,RoutedEventArgs e)
     {
@@ -69,12 +68,12 @@ public partial class MainWindow
             case "exit":Close();return;
             case "settings":OpenStudioSettings();return;
             case "settingsroot":
-                if(monitoring){studioSettingsOpen=true;WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();}
-                else if(idle){studioSettingsOpen=true;workflowParents.Clear();Config.SelectedIndex=5;RefreshWorkflow();}return;
+                if(monitoring){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();}
+                else if(idle){workflowParents.Clear();Config.SelectedIndex=5;RefreshWorkflow();}return;
             case "close":case "home":ReturnStudio();return;
-            case "logs":SidebarNavigate(NavLogs,e);return;
-            case "help":SidebarNavigate(NavHelp,e);return;
-            case "profiles":if(idle)SidebarNavigate(NavProfiles,e);return;
+            case "logs":NavigateStudio("logs",sender,e);return;
+            case "help":NavigateStudio("help",sender,e);return;
+            case "profiles":if(idle)NavigateStudio("profiles",sender,e);return;
             case "dock":
                 studioRightHidden=!studioRightHidden;
                 StudioInspectorDock.Visibility=StudioLiveRightDock.Visibility=studioRightHidden?Visibility.Collapsed:Visibility.Visible;
@@ -97,23 +96,29 @@ public partial class MainWindow
             case "chatconnect":ConnectStudioChat();return;
             case "mixer":if(monitoring)StudioOpenMixer(sender,e);else if(idle&&mixerState.Installed)OpenAudioMixerExtension(sender,e);return;
             case "updates":
-                if(monitoring){studioSettingsOpen=true;NavigateLiveDetail(AboutSettingsPage);}
-                else if(idle){studioSettingsOpen=true;NavigateCard(Config.Items.IndexOf(AboutSettingsPage));}
+                if(monitoring){NavigateLiveDetail(AboutSettingsPage);}
+                else if(idle){NavigateCard(Config.Items.IndexOf(AboutSettingsPage));}
                 RefreshWorkflow();if(AboutCheckUpdates.IsEnabled)CheckForUpdates(AboutCheckUpdates,e);return;
         }
         if(monitoring&&session!=null){
-            if(command=="hotkeys"||command=="appearance"){studioSettingsOpen=true;NavigateLiveDetail(command=="hotkeys"?ShortcutSettingsPage:AppearanceSettingsPage);}
+            if(command=="hotkeys"||command=="appearance"){NavigateLiveDetail(command=="hotkeys"?ShortcutSettingsPage:AppearanceSettingsPage);}
+            else if(command=="destinations"){
+                WorkflowMonitor.SelectedIndex=0;
+                if(studioRightHidden)StudioShellCommand(new Button{Tag="dock"},e);
+                StudioShellCommand(new Button{Tag="destdock"},e);
+                FocusLiveDestinations(sender,e);RefreshWorkflow();
+            }
             else if(command=="audio")StudioOpenMixer(sender,e);
             else if(command=="review"){WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();}
             return;
         }
         if(!idle)return;
-        int page=command switch{"capture"=>13,"destinations"=>2,"video"=>8,"audio"=>33,"hotkeys"=>22,"appearance"=>40,"record"=>9,"review"=>4,_=>-1};
+        int page=command switch{"setup"=>0,"scenes"=>3,"capture"=>13,"destinations"=>2,"video"=>8,"audio"=>33,"hotkeys"=>22,"appearance"=>40,"record"=>9,"review"=>4,_=>-1};
         if(page<0)return;
         if(monitoring)ReturnStudio();
-        studioSettingsOpen=command!="review";
         workflowParents.Clear();routeBack=NetworkMode.SelectedIndex==2?0:13;
         if(page==33)LoadPlaybackOutputs();
+        if(page==3)RefreshThumbnailTargets();
         Config.SelectedIndex=page;RefreshWorkflow();
     }
     private void RefreshStudioTelemetry(StreamingSession? active)
