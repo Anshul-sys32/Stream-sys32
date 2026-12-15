@@ -27,14 +27,16 @@ try {
     } | Sort-Object)
     if($manifest.Count -lt 5){throw 'CEF base manifest incomplete'}
     $manifest | Set-Content -LiteralPath (Join-Path $client 'base-sha256.txt') -Encoding ascii
-    # Exercise offline migration from the older directory and marker using
-    # the same SDK, with a deliberately different renderer DLL.
+    # Exercise offline migration using the actual previous release, not merely
+    # a synthetic marker. Both SDKs must match the same base manifest.
     $testRoot=Join-Path $work 'test-runtime'
     New-Item -ItemType Directory -Path $testRoot | Out-Null
     $old=Join-Path $testRoot 'cef-runtime-v0.2.0'
-    Move-Item -LiteralPath $base -Destination $old
+    $oldArchive=Join-Path $work 'old.zip'
+    Invoke-WebRequest -Uri 'https://github.com/Anshul-sys32/Stream-sys32/releases/download/cef-runtime-v0.2.0/SYS32-CEF-Runtime-windows-x64.zip' -OutFile $oldArchive
+    if((Get-FileHash -LiteralPath $oldArchive -Algorithm SHA256).Hash -ne 'f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac'){throw 'Old CEF archive checksum mismatch'}
+    [IO.Compression.ZipFile]::ExtractToDirectory($oldArchive,$old)
     @('cef-runtime-v0.2.0','f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac') | Set-Content -LiteralPath (Join-Path $old 'verified-install') -Encoding ascii
-    [IO.File]::WriteAllText((Join-Path $old 'Sys32CefProbe.dll'),'old renderer fixture')
     $p=Start-Process -FilePath (Join-Path $root 'Desktop.exe') -ArgumentList @('--verify-cef-reuse',('"'+$testRoot+'"')) -PassThru
     try{if(!$p.WaitForExit(60000)){$p.Kill();throw 'Offline reuse test timeout'};if($p.ExitCode -ne 0){throw 'Offline reuse test failed'}}finally{$p.Dispose()}
     $saved=Join-Path $testRoot 'cef-sdk-158.0.6'

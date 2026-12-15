@@ -29,7 +29,7 @@ internal static class CefBrowserRuntime
         try{
             AssertNoLinks(path);
             return File.Exists(Path.Combine(path,"Sys32CefProbe.exe"))&&File.Exists(Path.Combine(path,"Sys32CefProbe.dll"))&&File.Exists(Path.Combine(path,"libcef.dll"))&&
-                File.ReadAllLines(Path.Combine(path,"verified-install")).FirstOrDefault()==Tag;
+                Owned(path)&&File.ReadAllLines(Path.Combine(path,"verified-install")).FirstOrDefault()==Tag;
         }catch{return false;}
     }
     private static IEnumerable<string> Candidates(string root)=>new[]{SdkFolder,BaseTag,"cef-runtime-v0.2.0"}.Distinct(StringComparer.OrdinalIgnoreCase).Select(name=>Path.Combine(root,name));
@@ -39,7 +39,7 @@ internal static class CefBrowserRuntime
         try{
             AssertNoLinks(path);
             var marker=File.ReadAllLines(Path.Combine(path,"verified-install"));
-            return marker.Length==2&&((marker[0]==BaseTag||marker[0]==Tag)&&marker[1].Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||
+            return marker.Length==2&&(marker[0].StartsWith("cef-runtime-v",StringComparison.Ordinal)&&ReleaseVersion.TryParse(marker[0]["cef-runtime-v".Length..],out _)&&marker[1].Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||
                 marker[0]=="cef-runtime-v0.2.0"&&marker[1].Equals(OldHash,StringComparison.OrdinalIgnoreCase));
         }catch{return false;}
     }
@@ -76,7 +76,7 @@ internal static class CefBrowserRuntime
         if(!File.Exists(target)||!HashFile(target).Equals(expected,StringComparison.OrdinalIgnoreCase))AtomicCopy(dll,target);
         var marker=Path.Combine(runtime,"verified-install");
         var temp=marker+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{File.WriteAllText(temp,Tag+"\\n"+BaseHash);File.Move(temp,marker,true);}finally{try{File.Delete(temp);}catch{}}
+        try{File.WriteAllText(temp,Tag+"\n"+BaseHash);File.Move(temp,marker,true);}finally{try{File.Delete(temp);}catch{}}
     }
     // Offline migration/update. No downloads, no second SDK copy. A failed
     // validation leaves the cached files in place for explicit repair.
@@ -109,6 +109,7 @@ internal static class CefBrowserRuntime
         lock(ReuseGate)
             foreach(var path in Candidates(Root))
                 if(Owned(path)){AssertNoLinks(path);Directory.Delete(path,true);}
+        if(HasSavedRuntime)throw new IOException("Unverified runtime directory retained.");
     }
     internal static bool IsTracker(BrowserSceneSource source)=>Uri.TryCreate(source.Url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.IsDefaultPort&&string.IsNullOrEmpty(uri.UserInfo)&&uri.Host is ("tracker.gg" or "www.tracker.gg")&&uri.AbsolutePath.StartsWith("/overlays/overlay/",StringComparison.Ordinal)&&uri.AbsolutePath.Length>18;
     internal static bool Select(BrowserSceneSource source,string mode)=>IsTracker(source)&&(mode=="Automatic"||mode=="CEF (Tracker.gg)");
