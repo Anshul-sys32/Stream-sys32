@@ -38,6 +38,8 @@ try {
         }
     }
     Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-package') 30000
+    try{Run-Checked (Join-Path $payload 'Desktop.exe') @('--verify-studio-layout') 45000}
+    catch{ $layoutError=Join-Path ([IO.Path]::GetTempPath()) 'ss32-studio-layout-error.txt';if(Test-Path $layoutError){Get-Content -LiteralPath $layoutError;Remove-Item -LiteralPath $layoutError -Force};throw }
     # The optional SDK is not bundled; the previously tested native client is.
     foreach($name in @('browser-runtime','.playwright','Microsoft.Playwright.dll','playwright.ps1')){
         if(Test-Path -LiteralPath (Join-Path $payload $name)){throw "Obsolete browser component installed: $name"}

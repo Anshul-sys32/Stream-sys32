@@ -20,6 +20,12 @@ public partial class App : Application
             catch{Shutdown(1);}
             return;
         }
+        if(e.Args.Length==1&&e.Args[0]=="--verify-studio-layout")
+        {
+            try{var test=new MainWindow();test.VerifyStudioWorkspace();test.Close();Shutdown(0);}
+            catch(Exception error){try{System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ss32-studio-layout-error.txt"),error.ToString());}catch{}Shutdown(1);}
+            return;
+        }
         if(e.Args.Length==1&&e.Args[0]=="--verify-package")
         {
             try

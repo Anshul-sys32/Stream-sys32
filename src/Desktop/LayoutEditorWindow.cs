@@ -16,7 +16,7 @@ internal sealed class LayoutEditorWindow : Window
 {
     private readonly List<LayoutLayer>[] scenes;
     private readonly Canvas canvas=new(){ClipToBounds=true,Background=Brushes.Black};
-    private readonly ListBox sources=new(){MinHeight=130,MaxHeight=220};
+    private readonly ListBox sources=new(){MinHeight=0};
     private readonly ComboBox orientation=new();
     private readonly TextBlock sizeLabel=new(),message=new(),selectionLabel=new();
     private readonly TextBox[] values=Enumerable.Range(0,8).Select(_=>new TextBox{MinWidth=68,Margin=new Thickness(0,3,8,6)}).ToArray();
@@ -53,14 +53,14 @@ internal sealed class LayoutEditorWindow : Window
         this.ffmpeg=ffmpeg;this.display=display;this.cameraEnabled=cameraEnabled;this.appPrivacy=appPrivacy;this.staticScene=staticScene;
         scenes=new[]{layouts.Horizontal.Layers.ToList(),layouts.Vertical.Layers.ToList()};
         if(staticScene)for(int i=0;i<2;i++)scenes[i]=scenes[i].Select(l=>l.Source is LayoutSource.Screen or LayoutSource.Camera?l with {Visible=false}:l).ToList();
-        var root=new DockPanel{Margin=new Thickness(16)};
+        var root=new DockPanel{Margin=new Thickness(8)};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
         footer.Children.Add(Button("Cancel",()=>Close()));
         var saveButton=Button("Save both layouts",Save);
         saveButton.SetResourceReference(Control.BackgroundProperty,"PrimaryBrush");saveButton.SetResourceReference(Control.ForegroundProperty,"OnPrimaryBrush");
         saveButton.SetResourceReference(Control.BorderBrushProperty,"PrimaryBrush");footer.Children.Add(saveButton);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,12)};
+        var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,4)};
         orientation.Items.Add("Horizontal · 16:9");orientation.Items.Add("Vertical · 9:16");orientation.Width=190;
         orientation.SelectionChanged+=(_,_)=>{if(updating)return;if(dirty&&!ApplyFields()){updating=true;orientation.SelectedIndex=sceneIndex;updating=false;return;}sceneIndex=Math.Max(0,orientation.SelectedIndex);selected=0;Refresh();};
         toolbar.Children.Add(orientation);
@@ -70,40 +70,83 @@ internal sealed class LayoutEditorWindow : Window
         toolbar.Children.Add(Button("Reset this layout",()=>{if(MessageBox.Show(this,"Restore the default layers for this orientation?","Reset layout",MessageBoxButton.YesNo)==MessageBoxResult.Yes){scenes[sceneIndex]=SceneLayout.Default(sceneIndex==1).Layers.Select(l=>staticScene?l with {Visible=false}:l).ToList();selected=0;Refresh();}}));
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
         var grid=new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300)});
-        var left=new DockPanel{Margin=new Thickness(0,0,16,0)};
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(190),MinWidth=145});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=220});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(270),MinWidth=215});
+        var left=new DockPanel{Margin=new Thickness(4,0,4,0)};Grid.SetColumn(left,2);
         sizeLabel.Foreground=muted;sizeLabel.Margin=new Thickness(0,0,0,8);DockPanel.SetDock(sizeLabel,Dock.Top);left.Children.Add(sizeLabel);
         var note=Label("Drag a layer to move it. Drag its bottom-right handle to resize. Black canvas stays fixed below every layer. "+(staticScene?"Custom scene: images, GIFs, text and browser overlays; live capture sources are excluded.":appPrivacy?"Selected-app mode uses a safe source placeholder; desktop samples are disabled.":"Screen sample and GIF first-frame preview are local; camera is a placeholder."),muted);
-        note.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
+        note.Margin=new Thickness(0,4,0,0);note.FontSize=11;DockPanel.SetDock(note,Dock.Bottom);left.Children.Add(note);
         var view=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,Child=canvas,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         left.Children.Add(view);grid.Children.Add(left);
-        var panel=new StackPanel();
-        panel.Children.Add(Label("Layers · bottom to top",ink,18));
-        sources.Background=field;sources.Foreground=ink;sources.SelectionChanged+=(_,_)=>{
+        // Fixed source dock: only the source list is allowed to scroll.
+        var sourceDock=new DockPanel{Margin=new Thickness(3)};
+        var sourceHeading=Label("Sources · bottom to top",ink,14);DockPanel.SetDock(sourceHeading,Dock.Top);sourceDock.Children.Add(sourceHeading);
+        sources.Background=field;sources.Foreground=ink;
+        ScrollViewer.SetVerticalScrollBarVisibility(sources,ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(sources,ScrollBarVisibility.Disabled);
+        sources.SelectionChanged+=(_,_)=>{
             if(updating||sources.SelectedIndex<0)return;
             int next=sources.SelectedIndex;
             if(dirty&&!ApplyFields()){updating=true;sources.SelectedIndex=selected;updating=false;return;}
             selected=next;Refresh();
         };
-        panel.Children.Add(sources);
-        var actions=new WrapPanel();actions.Children.Add(Button("Add image / GIF",AddMedia));actions.Children.Add(Button("Add text",AddText));actions.Children.Add(Button("Add Valorant stats",AddValorantStats));if(owner is MainWindow {BrowserSourceInstalled:true}){actions.Children.Add(Button("Add browser source",AddBrowserSource));if(owner is MainWindow {ValorantWidget:not null})actions.Children.Add(Button("Add Tracker.gg overlay",AddTrackerOverlay));}actions.Children.Add(Button("Edit browser source",EditBrowserSource));actions.Children.Add(Button("Preview browser",()=>_ = PreviewBrowser()));actions.Children.Add(Button("Edit text",EditText));actions.Children.Add(Button("Add dynamic image",AddBoundImage));actions.Children.Add(Button("Edit image binding",EditBoundImage));actions.Children.Add(Button("Remove",Remove));actions.Children.Add(Button("Move up",()=>Reorder(1)));actions.Children.Add(Button("Move down",()=>Reorder(-1)));panel.Children.Add(actions);
-        selectionLabel.FontSize=17;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,14,0,8);panel.Children.Add(selectionLabel);
-        visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();panel.Children.Add(visible);
-        panel.Children.Add(Label("Position and size (canvas pixels)",muted));
-        var props=new Grid();
-        props.ColumnDefinitions.Add(new ColumnDefinition());props.ColumnDefinitions.Add(new ColumnDefinition());
-        for(int i=0;i<4;i++)props.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        Button MenuButton(string title,IEnumerable<(string Text,Action Run)> items)
+        {
+            var menu=new ContextMenu();
+            foreach(var item in items){var command=new MenuItem{Header=item.Text};command.Click+=(_,_)=>item.Run();menu.Items.Add(command);}
+            var button=new Button{Content=title,ContextMenu=menu,MinHeight=30,Margin=new Thickness(1,2,1,2),Padding=new Thickness(5,3,5,3)};
+            button.Click+=(_,_)=>{menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;};
+            return button;
+        }
+        var addItems=new List<(string Text,Action Run)>{("Image / GIF",AddMedia),("Text",AddText),("Valorant stats",AddValorantStats),("Dynamic image",AddBoundImage)};
+        if(owner is MainWindow {BrowserSourceInstalled:true}){addItems.Add(("CEF browser source",AddBrowserSource));if(owner is MainWindow {ValorantWidget:not null})addItems.Add(("Tracker.gg overlay",AddTrackerOverlay));}
+        var dockActions=new StackPanel();
+        dockActions.Children.Add(MenuButton("+ Add source",addItems));
+        dockActions.Children.Add(MenuButton("Source actions",new (string,Action)[]{("Edit browser source",EditBrowserSource),("Preview browser",()=>_ = PreviewBrowser()),("Edit text",EditText),("Edit image binding",EditBoundImage),("Remove source",Remove)}));
+        var order=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+        var up=Button("Move up",()=>Reorder(1));var down=Button("Move down",()=>Reorder(-1));
+        up.ClearValue(StudioIcon.DataProperty);down.ClearValue(StudioIcon.DataProperty);up.Padding=down.Padding=new Thickness(2,4,2,4);up.FontSize=down.FontSize=11;
+        order.Children.Add(up);order.Children.Add(down);dockActions.Children.Add(order);
+        DockPanel.SetDock(dockActions,Dock.Bottom);sourceDock.Children.Add(dockActions);sourceDock.Children.Add(sources);grid.Children.Add(sourceDock);
+        foreach(int column in new[]{1,3}){
+            var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,Background=field,ResizeBehavior=GridResizeBehavior.PreviousAndNext};
+            Grid.SetColumn(splitter,column);grid.Children.Add(splitter);
+        }
+        var inspector=new DockPanel{Margin=new Thickness(4)};Grid.SetColumn(inspector,4);
+        var top=new StackPanel();
+        top.Children.Add(Label("Source properties",ink,14));
+        selectionLabel.FontSize=14;selectionLabel.FontWeight=FontWeights.SemiBold;selectionLabel.Margin=new Thickness(0,4,0,4);selectionLabel.MaxHeight=38;selectionLabel.TextTrimming=TextTrimming.CharacterEllipsis;top.Children.Add(selectionLabel);
+        visible.Foreground=ink;visible.Checked+=(_,_)=>VisibilityChanged();visible.Unchecked+=(_,_)=>VisibilityChanged();top.Children.Add(visible);
+        var section=new ComboBox{Margin=new Thickness(0,4,0,4)};section.Items.Add("Position and size");section.Items.Add("Crop");section.Items.Add("Camera shape");top.Children.Add(section);
+        DockPanel.SetDock(top,Dock.Top);inspector.Children.Add(top);
+        var footerFields=new StackPanel();
+        footerFields.Children.Add(Button("Apply transform",()=>{if(ApplyFields())Refresh();}));
+        message.Foreground=muted;message.TextWrapping=TextWrapping.Wrap;message.Margin=new Thickness(0,4,0,0);message.MaxHeight=46;message.TextTrimming=TextTrimming.CharacterEllipsis;message.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=message});
+        footerFields.Children.Add(message);DockPanel.SetDock(footerFields,Dock.Bottom);inspector.Children.Add(footerFields);
+        var propHost=new Grid();
+        Grid NewProps(){
+            var p=new Grid();
+            p.ColumnDefinitions.Add(new ColumnDefinition());p.ColumnDefinitions.Add(new ColumnDefinition());
+            p.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});p.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});return p;
+        }
+        var transform=NewProps();var crop=NewProps();
         string[] labels={"X","Y","Width","Height","Crop left (%)","Crop top (%)","Crop right (%)","Crop bottom (%)"};
         for(int i=0;i<values.Length;i++){
             var p=new StackPanel();p.Children.Add(Label(labels[i],muted));values[i].Background=field;values[i].Foreground=ink;
-            values[i].TextChanged+=(_,_)=>{if(!updating)dirty=true;};p.Children.Add(values[i]);Grid.SetRow(p,i/2);Grid.SetColumn(p,i%2);props.Children.Add(p);
+            values[i].MinWidth=0;values[i].MinHeight=30;values[i].Padding=new Thickness(5,3,5,3);values[i].Margin=new Thickness(0,2,4,4);
+            values[i].TextChanged+=(_,_)=>{if(!updating)dirty=true;};p.Children.Add(values[i]);Grid.SetRow(p,(i%4)/2);Grid.SetColumn(p,i%2);(i<4?transform:crop).Children.Add(p);
         }
-        panel.Children.Add(props);
-        cameraShapePanel.Children.Add(Label("Camera corner rounding (0–50% of shorter side)",muted));cameraRoundness.Background=field;cameraRoundness.Foreground=ink;cameraRoundness.TextChanged+=(_,_)=>{if(!updating)dirty=true;};cameraShapePanel.Children.Add(cameraRoundness);cameraShapePanel.Children.Add(Label("0 = square corners; 50 = fully rounded. Use a square crop for a circular camera.",muted));panel.Children.Add(cameraShapePanel);
-        panel.Children.Add(Button("Apply position / size / crop / shape",()=>{if(ApplyFields())Refresh();}));
-        message.Foreground=muted;message.TextWrapping=TextWrapping.Wrap;message.Margin=new Thickness(0,10,0,0);panel.Children.Add(message);
-        var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);root.Children.Add(grid);Content=root;
+        cameraShapePanel.Children.Add(Label("Camera corner rounding (0–50% of shorter side)",muted));cameraRoundness.Background=field;cameraRoundness.Foreground=ink;cameraRoundness.TextChanged+=(_,_)=>{if(!updating)dirty=true;};cameraShapePanel.Children.Add(cameraRoundness);cameraShapePanel.Children.Add(Label("0 = square corners; 50 = fully rounded. Use a square crop for a circular camera.",muted));
+        // Keep the native camera-only visibility gate intact; the section
+        // wrapper determines which inspector group is displayed.
+        var shape=new StackPanel();shape.Children.Add(Label("Available for camera layers only.",muted));shape.Children.Add(cameraShapePanel);
+        propHost.Children.Add(transform);propHost.Children.Add(crop);propHost.Children.Add(shape);
+        section.SelectionChanged+=(_,_)=>{transform.Visibility=section.SelectedIndex==0?Visibility.Visible:Visibility.Collapsed;crop.Visibility=section.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;shape.Visibility=section.SelectedIndex==2?Visibility.Visible:Visibility.Collapsed;};
+        section.SelectedIndex=0;inspector.Children.Add(propHost);grid.Children.Add(inspector);
+        root.Children.Add(grid);Content=root;
         updating=true;orientation.SelectedIndex=0;updating=false;Refresh();
         Closed+=(_,_)=>{previewStop?.Cancel();browserPreviewStop?.Cancel();};
     }

@@ -96,6 +96,39 @@ public partial class MainWindow
         if(page==33)LoadPlaybackOutputs();
         Config.SelectedIndex=page;RefreshWorkflow();
     }
+    // Measure/arrange the real native workspace without starting capture or
+    // publishing. Used by the disposable Windows installer validation.
+    internal void VerifyStudioWorkspace()
+    {
+        void Check(Grid workspace,double width,double height)
+        {
+            StudioRoot.Measure(new Size(width,height));
+            StudioRoot.Arrange(new Rect(0,0,width,height));StudioRoot.UpdateLayout();
+            if(workspace.ActualWidth<=0||workspace.ActualHeight<=0)throw new InvalidOperationException("Studio workspace not arranged.");
+            void Walk(DependencyObject item)
+            {
+                if(item is UIElement element&&element.Visibility!=Visibility.Visible)return;
+                // Scrolling component lists are explicitly permitted.
+                if(item is ScrollViewer||item is ListBox||item is TreeView)return;
+                if(item is Button button){
+                    var bounds=button.TransformToAncestor(workspace).TransformBounds(new Rect(new Point(),button.RenderSize));
+                    if(bounds.Width<10||bounds.Height<20||bounds.Left<-.5||bounds.Top<-.5||bounds.Right>workspace.ActualWidth+.5||bounds.Bottom>workspace.ActualHeight+.5)
+                        throw new InvalidOperationException("Studio control does not fit: "+button.Content+" at "+width+" × "+height+"; "+bounds);
+                }
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(item);i++)Walk(VisualTreeHelper.GetChild(item,i));
+            }
+            Walk(workspace);
+        }
+        foreach(var size in new[]{new Size(1320,800),new Size(1000,580)}){
+            monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
+            Check(StudioHomeWorkspace,size.Width,size.Height);
+            monitoring=true;Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();
+            Check(StudioLiveWorkspace,size.Width,size.Height);
+            WebcamOrientationPanel.Visibility=Visibility.Visible;AppPrivacyPanel.Visibility=Visibility.Visible;
+            Check(StudioLiveWorkspace,size.Width,size.Height);
+            WebcamOrientationPanel.Visibility=Visibility.Collapsed;AppPrivacyPanel.Visibility=Visibility.Collapsed;
+        }
+    }
     private void StudioOpenMixer(object sender,RoutedEventArgs e)
     {
         if(!monitoring||!mixerState.Installed||!mixerState.ShowInLiveControls)return;
