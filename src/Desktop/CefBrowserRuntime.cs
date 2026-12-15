@@ -13,9 +13,10 @@ internal static class CefBrowserRuntime
 {
     // The SDK and renderer versions are independent. Keep this base until an
     // actual CEF SDK upgrade; ship only a small client DLL in desktop releases.
-    internal const string Tag="cef-runtime-v0.3.0", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
-    internal const string Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
+    internal const string Tag="cef-runtime-v0.3.0", BaseTag="cef-sdk-158.0.6-windows-x64", SdkFolder="cef-sdk-158.0.6";
+    internal const string Archive="SYS32-CEF-SDK-windows-x64.zip", Checksums="CEF-SDK-SHA256SUMS.txt";
     internal const string BaseHash="4cb629f9709856fba5e4f290f17196ea3aa57bffa751c213a51f5a4e2e08845c";
+    private const string SdkHash="1DA0B9FE0E915BD41448939F944003D848F8D9E4D15C7D85D7A17CCE656B1A9A";
     private const string OldHash="f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac";
     internal const string BaseUrl="https://github.com/Anshul-sys32/Stream-sys32/releases/download/"+BaseTag+"/";
     private static readonly object ReuseGate=new();
@@ -32,14 +33,14 @@ internal static class CefBrowserRuntime
                 Owned(path)&&File.ReadAllLines(Path.Combine(path,"verified-install")).FirstOrDefault()==Tag;
         }catch{return false;}
     }
-    private static IEnumerable<string> Candidates(string root)=>new[]{SdkFolder,BaseTag,"cef-runtime-v0.2.0"}.Distinct(StringComparer.OrdinalIgnoreCase).Select(name=>Path.Combine(root,name));
+    private static IEnumerable<string> Candidates(string root)=>new[]{SdkFolder,"cef-runtime-v0.2.1","cef-runtime-v0.2.0"}.Distinct(StringComparer.OrdinalIgnoreCase).Select(name=>Path.Combine(root,name));
     internal static bool HasSavedRuntime=>Candidates(Root).Any(Directory.Exists);
     private static bool Owned(string path)
     {
         try{
             AssertNoLinks(path);
             var marker=File.ReadAllLines(Path.Combine(path,"verified-install"));
-            return marker.Length==2&&(marker[0].StartsWith("cef-runtime-v",StringComparison.Ordinal)&&ReleaseVersion.TryParse(marker[0]["cef-runtime-v".Length..],out _)&&marker[1].Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||
+            return marker.Length==2&&(marker[0].StartsWith("cef-runtime-v",StringComparison.Ordinal)&&ReleaseVersion.TryParse(marker[0]["cef-runtime-v".Length..],out _)&&(marker[1].Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||marker[1].Equals(SdkHash,StringComparison.OrdinalIgnoreCase))||
                 marker[0]=="cef-runtime-v0.2.0"&&marker[1].Equals(OldHash,StringComparison.OrdinalIgnoreCase));
         }catch{return false;}
     }
@@ -76,7 +77,7 @@ internal static class CefBrowserRuntime
         if(!File.Exists(target)||!HashFile(target).Equals(expected,StringComparison.OrdinalIgnoreCase))AtomicCopy(dll,target);
         var marker=Path.Combine(runtime,"verified-install");
         var temp=marker+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{File.WriteAllText(temp,Tag+"\n"+BaseHash);File.Move(temp,marker,true);}finally{try{File.Delete(temp);}catch{}}
+        try{File.WriteAllText(temp,Tag+"\n"+SdkHash);File.Move(temp,marker,true);}finally{try{File.Delete(temp);}catch{}}
     }
     // Offline migration/update. No downloads, no second SDK copy. A failed
     // validation leaves the cached files in place for explicit repair.
@@ -149,17 +150,18 @@ internal static class CefBrowserRuntime
     internal static void Extract(string archive,string stage,string hash,CancellationToken ct)
     {
         using(var input=File.OpenRead(archive))
-            if(!hash.Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||!Convert.ToHexString(SHA256.HashData(input)).Equals(BaseHash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("CEF checksum mismatch.");
+            if(hash.Length!=64||!hash.All(Uri.IsHexDigit)||!Convert.ToHexString(SHA256.HashData(input)).Equals(hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("CEF checksum mismatch.");
         Directory.CreateDirectory(stage);AssertNoLinks(stage);
         using var zip=ZipFile.OpenRead(archive);
         if(zip.Entries.Count is <5 or >4096)throw new InvalidDataException("CEF archive file count.");
         long total=0;var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var expectedNames=File.ReadAllLines(Path.Combine(Client,"base-sha256.txt")).Select(line=>line[66..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var entry in zip.Entries)
         {
             ct.ThrowIfCancellationRequested();
             var name=entry.FullName;
             if(name.EndsWith('/'))continue;
-            if(name.Length>220||name.Split('/').Any(p=>p.Length==0||p is "." or ".."||p.EndsWith('.')||!p.All(c=>char.IsAsciiLetterOrDigit(c)||c is '_' or '-' or '.')||p.Split('.')[0].ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL"||System.Text.RegularExpressions.Regex.IsMatch(p,@"^(COM|LPT)[0-9](\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))||!seen.Add(name))throw new InvalidDataException("Invalid runtime entry.");
+            if(name.Length>220||name.Split('/').Any(p=>p.Length==0||p is "." or ".."||p.EndsWith('.')||!p.All(c=>char.IsAsciiLetterOrDigit(c)||c is '_' or '-' or '.')||p.Split('.')[0].ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL"||System.Text.RegularExpressions.Regex.IsMatch(p,@"^(COM|LPT)[0-9](\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))||!seen.Add(name)||!expectedNames.Contains(name))throw new InvalidDataException("Invalid runtime entry.");
             if((entry.ExternalAttributes>>16&0xF000)==0xA000||entry.Length<0||entry.Length>1024L*1024*1024-total)throw new InvalidDataException("Runtime archive exceeds budget.");
             total+=entry.Length;
             var dest=Path.GetFullPath(Path.Combine(stage,name.Replace('/',Path.DirectorySeparatorChar)));
@@ -170,14 +172,16 @@ internal static class CefBrowserRuntime
             while((n=src.Read(buffer,0,buffer.Length))>0){ct.ThrowIfCancellationRequested();count+=n;if(count>entry.Length)throw new InvalidDataException();output.Write(buffer,0,n);}
             if(count!=entry.Length)throw new InvalidDataException();
         }
-        foreach(var required in new[]{"Sys32CefProbe.exe","Sys32CefProbe.dll","libcef.dll","chrome_elf.dll","CEF-LICENSE.txt","FIXTURE-RESULT.txt"})
+        if(!seen.SetEquals(expectedNames))throw new InvalidDataException("Incomplete SDK archive.");
+        foreach(var required in new[]{"Sys32CefProbe.exe","libcef.dll","chrome_elf.dll","CEF-LICENSE.txt"})
             if(!File.Exists(Path.Combine(stage,required)))throw new InvalidDataException("Incomplete CEF runtime.");
-        if(!File.ReadAllLines(Path.Combine(stage,"FIXTURE-RESULT.txt")).Contains("result=rendered"))throw new InvalidDataException("CEF fixture not verified.");
+        // Validate every base file and install the desktop-owned renderer before
+        // setting the sandbox's inherited read/execute ACL on the complete tree.
+        ApplyClient(stage,Client);
         using var acl=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"icacls.exe")){UseShellExecute=false,CreateNoWindow=true,ArgumentList={stage,"/grant","*S-1-15-2-2:(OI)(CI)(RX)"}})??throw new IOException();
         if(!acl.WaitForExit(30000)){acl.Kill();throw new IOException("CEF sandbox ACL timed out.");}
         if(acl.ExitCode!=0)throw new IOException("CEF sandbox ACL failed.");
-        File.WriteAllText(Path.Combine(stage,"verified-install"),BaseTag+"\n"+hash);
-        ApplyClient(stage,Client);
+
     }
     internal static async Task Capture(BrowserSceneSource source,string mode,Action<BitmapSource?> publish,Action<string> status,Func<bool> reload,CancellationToken ct)
     {

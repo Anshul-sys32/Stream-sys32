@@ -73,6 +73,10 @@ jobs:
         with:
           name: SYS32-CEF-client
           path: build/verified-cef-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-sdk-validation
+          path: build/verified-cef-sdk
       - name: Prepare Windows installer compiler
         shell: pwsh
         run: ./tools/Install-CiInnoSetup.ps1

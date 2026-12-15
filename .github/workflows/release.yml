@@ -157,6 +157,10 @@ jobs:
         with:
           name: SYS32-CEF-client
           path: build/verified-cef-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-sdk-validation
+          path: build/verified-cef-sdk
       - name: Prepare Windows installer compiler
         shell: pwsh
         run: ./tools/Install-CiInnoSetup.ps1
@@ -274,6 +278,31 @@ jobs:
           pattern: '*-release'
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-sdk-validation
+          path: cef-sdk
+      - name: Publish reusable SDK once, independently of renderer updates
+        working-directory: cef-sdk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=cef-sdk-158.0.6-windows-x64
+          sha256sum -c CEF-SDK-SHA256SUMS.txt
+          if gh release view "$tag" --json isDraft > sdk-release.json 2>/dev/null; then
+            test "$(jq -r .isDraft sdk-release.json)" = false
+            mkdir -p existing
+            gh release download "$tag" --pattern base-sha256.txt --dir existing
+            cmp base-sha256.txt existing/base-sha256.txt
+            gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx SYS32-CEF-SDK-windows-x64.zip
+            gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx CEF-SDK-SHA256SUMS.txt
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "CEF SDK 158.0.6 for SYS32 (Windows x64)" --notes "Permanent optional dependency for Browser Source. Keep this release during cleanup. Pinned upstream SDK; renderer DLL distributed independently in the desktop installer." SYS32-CEF-SDK-windows-x64.zip CEF-SDK-SHA256SUMS.txt base-sha256.txt
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          fi
       - name: Verify artifacts and publish
         working-directory: release
         env:

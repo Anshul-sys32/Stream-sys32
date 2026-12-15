@@ -20,3 +20,7 @@ The scene editor's Preview browser button and live stream share the same CEF cli
 Tracker loading-text suppression is a heuristic, not proof that the actual statistics are correct. Generic sources may intentionally render transparent or canvas-only frames. Verify actual widget content in the editor/phone preview. Failed providers are transparent and can be reloaded explicitly.
 
 CI verifies native BGRA color/alpha, live delivery and shutdown, a localhost POST compatibility fixture and localStorage across restarts, offline migration using the actual previous SDK, and installer removal of obsolete browser files with AppData preservation. CPU BGRA transport remains in use; GPU shared-texture rendering is future work.
+
+## SDK distribution repair
+
+The permanent optional dependency release is now cef-sdk-158.0.6-windows-x64. The SDK ZIP contains no renderer DLL. Every SDK file must match the manifest shipped with the desktop client. CI builds against the pinned upstream archive and passes tested client and SDK artifacts directly to packaging; old experimental releases are no longer build inputs. A new SDK release is created only if missing, otherwise the SDK manifest must match. Existing v0.2.x/v0.3.0 caches retain offline migration support. Do not delete the permanent SDK release during release cleanup.

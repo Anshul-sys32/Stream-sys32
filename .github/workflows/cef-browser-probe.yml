@@ -124,6 +124,35 @@ jobs:
       - name: Validate web request compatibility and disk-backed storage
         shell: pwsh
         run: ./experiments/cef-browser/Test-CefStorage.ps1 -Runtime (Resolve-Path 'build/cef-probe/Release').Path
+      - name: Prepare SDK-only archive and verified base manifest
+        shell: pwsh
+        run: |
+          $runtime=(Resolve-Path 'build/cef-probe/Release').Path
+          $base=Join-Path $env:RUNNER_TEMP 'cef-sdk-base'
+          New-Item -ItemType Directory -Path $base | Out-Null
+          $ignore=@('Sys32CefProbe.dll','BUILD-INFO.txt','FIXTURE-RESULT.txt','LIVE-RESULT.txt','README.md','Run-CEFProbe.ps1','debug.log')
+          $manifest=@(Get-ChildItem -LiteralPath $runtime -Recurse -File | Where-Object {$_.Name -notin $ignore} | ForEach-Object {
+              $relative=[IO.Path]::GetRelativePath($runtime,$_.FullName).Replace('\','/')
+              $destination=Join-Path $base $relative
+              New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $destination
+              (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$relative
+          } | Sort-Object)
+          if($manifest.Count -lt 5){throw 'CEF base manifest incomplete'}
+          $manifest | Set-Content -LiteralPath (Join-Path $runtime 'base-sha256.txt') -Encoding ascii
+          New-Item -ItemType Directory -Path 'build/cef-sdk-dist' -Force | Out-Null
+          $dist=(Resolve-Path 'build/cef-sdk-dist').Path
+          $archive=Join-Path $dist 'SYS32-CEF-SDK-windows-x64.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory($base,$archive,[IO.Compression.CompressionLevel]::Optimal,$false)
+          ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash+'  SYS32-CEF-SDK-windows-x64.zip') | Set-Content -LiteralPath (Join-Path $dist 'CEF-SDK-SHA256SUMS.txt') -Encoding ascii
+          Copy-Item -LiteralPath (Join-Path $runtime 'base-sha256.txt') -Destination $dist
+          Remove-Item -LiteralPath $base -Recurse -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SYS32-CEF-sdk-validation
+          path: build/cef-sdk-dist/
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: SYS32-CEF-client
@@ -131,5 +160,6 @@ jobs:
             build/cef-probe/Release/Sys32CefProbe.dll
             build/cef-probe/Release/FIXTURE-RESULT.txt
             build/cef-probe/Release/LIVE-RESULT.txt
+            build/cef-probe/Release/base-sha256.txt
           if-no-files-found: error
           retention-days: 1
