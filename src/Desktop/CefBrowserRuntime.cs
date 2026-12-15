@@ -11,7 +11,7 @@ namespace StreamSys32.Desktop;
 // Optional, versioned runtime. No CEF binaries are duplicated in the core installer.
 internal static class CefBrowserRuntime
 {
-    internal const string Tag="cef-runtime-v0.2.0", Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
+    internal const string Tag="cef-runtime-v0.2.1", Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
     internal const string BaseUrl="https://github.com/Anshul-sys32/Stream-sys32/releases/download/"+Tag+"/";
     internal static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","extensions","browser-source","cef-runtime");
     internal static string Runtime=>Path.Combine(Root,Tag);
@@ -75,12 +75,22 @@ internal static class CefBrowserRuntime
             proc=Process.Start(info)??throw new IOException();
             status("CEF Tracker overlay loading (isolated sandbox).");
             var statePath=Path.Combine(work,"live-state.txt");var framePath=Path.Combine(work,"live-frame.bgra");
-            var start=Stopwatch.StartNew();DateTime last=DateTime.MinValue;byte[]? previous=null;bool ready=false;
+            var start=Stopwatch.StartNew();DateTime last=DateTime.MinValue;byte[]? previous=null;bool ready=false;bool diagnosticReported=false;
+            void ReportDiagnostics(){
+                try{
+                    using var f=new FileStream(Path.Combine(work,"live-diagnostics.txt"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                    if(f.Length>16384)return;
+                    using var reader=new StreamReader(f);
+                    foreach(var line in reader.ReadToEnd().Split('\n').Select(x=>x.TrimEnd('\r')).Where(x=>x.Length is >0 and <300).Take(60))
+                        if(System.Text.RegularExpressions.Regex.IsMatch(line,@"^(allowed_host|blocked_host)=[a-z0-9.-]+ count=[0-9]+$|^blocked_method=(POST|OPTIONS|OTHER) [a-z0-9.-]+ count=[0-9]+$|^(resource_failures|resource_http_errors|console_errors)=[0-9]+$"))
+                            status("CEF diagnostic: "+line);
+                }catch(IOException){}
+            }
             while(!ct.IsCancellationRequested&&!reload()&&!proc.HasExited)
             {
                 string state="";
                 try{using var f=new FileStream(statePath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);if(f.Length<=256){using var reader=new StreamReader(f);state=reader.ReadToEnd();}}catch(IOException){}
-                if(state.StartsWith("http=",StringComparison.Ordinal)||state=="no-visible-content"){status("CEF overlay unavailable ("+state+"); reload explicitly.");break;}
+                if(state.StartsWith("http=",StringComparison.Ordinal)||state=="no-visible-content"){status("CEF overlay unavailable ("+state+"); reload explicitly.");ReportDiagnostics();break;}
                 if(state=="ready"&&DateTime.UtcNow-File.GetLastWriteTimeUtc(statePath)<TimeSpan.FromSeconds(8))
                 {
                     try
@@ -101,13 +111,17 @@ internal static class CefBrowserRuntime
                         }
                     }catch(IOException){publish(null);ready=false;}
                 }
-                else{if(ready){publish(null);ready=false;}if(start.Elapsed>TimeSpan.FromSeconds(40)){status("CEF frame heartbeat unavailable; reload explicitly.");break;}}
+                else{
+                    if(ready){publish(null);ready=false;status("CEF Tracker waiting for visible widget; overlay hidden.");}
+                    if(start.Elapsed>TimeSpan.FromSeconds(20)&&!diagnosticReported){ReportDiagnostics();diagnosticReported=true;}
+                    if(start.Elapsed>TimeSpan.FromSeconds(60)&&state!="loading"){status("CEF frame heartbeat unavailable; reload explicitly.");ReportDiagnostics();break;}
+                }
                 await Task.Delay(1000/source.RefreshFps,ct);
             }
             if(!ct.IsCancellationRequested&&!reload()&&proc.HasExited)
             {
                 string end="";try{end=File.ReadAllText(statePath);}catch(IOException){}
-                status(end.StartsWith("http=",StringComparison.Ordinal)?"CEF provider navigation failed; layer transparent. Reload explicitly.":"CEF renderer stopped; layer transparent. Reload explicitly.");
+                status(end.StartsWith("http=",StringComparison.Ordinal)?"CEF provider navigation failed; layer transparent. Reload explicitly.":"CEF renderer stopped; layer transparent. Reload explicitly.");ReportDiagnostics();
             }
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){}

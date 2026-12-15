@@ -10,6 +10,8 @@
 #include <atomic>
 #include <mutex>
 #include <map>
+#include <memory>
+#include "include/cef_string_visitor.h"
 #include "include/cef_display_handler.h"
 #include "include/cef_app.h"
 #include "include/cef_client.h"
@@ -64,6 +66,29 @@ PixelStats Analyze(const std::vector<unsigned char>& pixels){
     stats.variation=hi-lo;
     return stats;
 }
+struct TextState{
+    std::atomic<unsigned> generation{0};
+    std::atomic<int> consecutive{0};
+    std::atomic<long long> lastMs{0};
+};
+long long TextClockMs(){
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+}
+class WidgetTextVisitor final:public CefStringVisitor{
+public:
+    WidgetTextVisitor(std::shared_ptr<TextState> state,unsigned generation):state_(std::move(state)),generation_(generation){}
+    void Visit(const CefString& value) override{
+        if(state_->generation.load()!=generation_)return;
+        const bool ready=sys32::browser::WidgetTextReady(value.ToString());
+        if(ready){if(state_->consecutive.load()<2)state_->consecutive.fetch_add(1);}
+        else state_->consecutive.store(0);
+        state_->lastMs.store(TextClockMs());
+    }
+private:
+    std::shared_ptr<TextState> state_;
+    unsigned generation_;
+    IMPLEMENT_REFCOUNTING(WidgetTextVisitor);
+};
 class Probe final : public CefClient,public CefRenderHandler,public CefLifeSpanHandler,
                     public CefLoadHandler,public CefRequestHandler,public CefResourceRequestHandler,
                     public CefPermissionHandler,public CefDownloadHandler,public CefDisplayHandler {
@@ -99,7 +124,7 @@ public:
         cef_window_open_disposition_t,bool,const CefPopupFeatures&,CefWindowInfo&,CefRefPtr<CefClient>&,
         CefBrowserSettings&,CefRefPtr<CefDictionaryValue>&,bool*) override{return true;}
     void OnLoadStart(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,TransitionType) override{
-        if(frame->IsMain()){loaded=false;pixels.clear();}
+        if(frame->IsMain()){loaded=false;pixels.clear();textState->generation.fetch_add(1);textState->consecutive.store(0);textState->lastMs.store(0);}
     }
     void OnLoadEnd(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> frame,int status) override{
         if(!frame->IsMain())return;
@@ -112,6 +137,15 @@ public:
         const CefString&,const CefString&) override{
         if(frame->IsMain()){loadError=static_cast<int>(code);failed=true;pixels.clear();}
     }
+    void CheckText(){
+        if(fixture_||!loaded||!browser||Clock::now()<nextText)return;
+        nextText=Clock::now()+std::chrono::seconds(1);
+        auto frame=browser->GetMainFrame();
+        if(frame)frame->GetText(new WidgetTextVisitor(textState,textState->generation.load()));
+    }
+    bool TextReady()const{
+        return fixture_||(textState->consecutive.load()>=2&&textState->lastMs.load()>0&&TextClockMs()-textState->lastMs.load()<5000);
+    }
     bool OnBeforeBrowse(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,CefRefPtr<CefRequest> req,bool,bool) override{
         return !Allowed(req->GetURL(),frame->IsMain());
     }
@@ -120,7 +154,17 @@ public:
         CefRefPtr<CefRequest>,bool,bool,const CefString&,bool&) override{return this;}
     ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,CefRefPtr<CefCallback>) override{
         const auto method=req->GetMethod().ToString();
-        if(!sys32::browser::MethodAllowed(method)){++blockedMethods;return RV_CANCEL;}
+        CefURLParts methodParts;
+        const std::string methodHost=CefParseURL(req->GetURL(),methodParts)?CefString(&methodParts.host).ToString():"";
+        if(!sys32::browser::ApiMethodAllowed(method,methodHost,!fixture_&&req->GetResourceType()==RT_XHR)){
+            ++blockedMethods;
+            std::lock_guard<std::mutex> lock(resourceMutex);
+            // Only fixed method labels and reviewed domain names, never request bodies or paths.
+            const auto key=(method=="POST"?"POST":method=="OPTIONS"?"OPTIONS":"OTHER")+std::string(" ")+
+                (methodHost=="api.tracker.gg"||methodHost=="tracker.gg"||methodHost=="firebase.googleapis.com"||methodHost=="static.cloudflareinsights.com"||methodHost=="www.googletagmanager.com"?methodHost:"other");
+            ++blockedMethodHosts[key];
+            return RV_CANCEL;
+        }
         if(Allowed(req->GetURL(),false)){
             CefURLParts parts;
             if(CefParseURL(req->GetURL(),parts)){
@@ -154,6 +198,8 @@ public:
         std::string result;
         for(const auto& [host,count]:allowedHosts)result+="allowed_host="+host+" count="+std::to_string(count)+"\n";
         for(const auto& [host,count]:blockedHosts)result+="blocked_host="+host+" count="+std::to_string(count)+"\n";
+        for(const auto& [key,count]:blockedMethodHosts)result+="blocked_method="+key+" count="+std::to_string(count)+"\n";
+        result+="resource_failures="+std::to_string(resourceFailures.load())+"\nresource_http_errors="+std::to_string(resourceHttpErrors.load())+"\nconsole_errors="+std::to_string(consoleErrors.load())+"\n";
         return result;
     }
     bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString&,uint32_t,
@@ -190,7 +236,9 @@ public:
     int http=0,loadError=0,frames=0;
     std::atomic<int> blockedResources{0},blockedMethods{0},resourceFailures{0},resourceHttpErrors{0},consoleErrors{0};
     std::mutex resourceMutex;
-    std::map<std::string,int> blockedHosts,allowedHosts;
+    std::map<std::string,int> blockedHosts,allowedHosts,blockedMethodHosts;
+    std::shared_ptr<TextState> textState=std::make_shared<TextState>();
+    Clock::time_point nextText{};
     Clock::time_point loadedAt{};
 private:
     const bool fixture_;
@@ -309,26 +357,26 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
     }
     if(live){
-        const auto startupDeadline=Clock::now()+std::chrono::seconds(30);
+        const auto startupDeadline=Clock::now()+std::chrono::seconds(45);
         auto nextFrame=Clock::now(),nextHeartbeat=Clock::now();
         std::vector<unsigned char> previous;
-        bool ready=false;
+        bool everReady=false;
         std::string state="loading";
         while(WaitForSingleObject(parent,0)==WAIT_TIMEOUT&&!fs::exists(dir/L"stop")&&!probe->closed){
             CefDoMessageLoopWork();
             const auto now=Clock::now();
             if(probe->failed){state="http="+std::to_string(probe->http)+";load_error="+std::to_string(probe->loadError);break;}
-            if(!ready&&now>=startupDeadline){state="no-visible-content";break;}
+            probe->CheckText();
+            if(!everReady&&now>=startupDeadline){state="no-visible-content";break;}
             if(now>=nextFrame){
                 nextFrame=now+std::chrono::milliseconds(1000/RefreshFps);
                 if(probe->loaded&&probe->browser)probe->browser->GetHost()->Invalidate(PET_VIEW);
                 const auto stats=Analyze(probe->pixels);
-                if(probe->loaded&&(fixture?probe->FixturePixels():sys32::browser::VisibleContent(stats.visible,stats.nonblack,stats.variation))){
-                    ready=true;
-                }
-                if(ready&&probe->loaded&&probe->pixels.size()==static_cast<size_t>(Bytes)){
+                const bool ready=probe->loaded&&(fixture?probe->FixturePixels():
+                    (probe->TextReady()&&Clock::now()-probe->loadedAt>=std::chrono::seconds(3)&&sys32::browser::VisibleContent(stats.visible,stats.nonblack,stats.variation)));
+                if(ready&&probe->pixels.size()==static_cast<size_t>(Bytes)){
                     if(previous!=probe->pixels&&AtomicWrite(dir/L"live-frame.bgra",reinterpret_cast<const char*>(probe->pixels.data()),probe->pixels.size()))previous=probe->pixels;
-                    state="ready";
+                    if(!previous.empty()){everReady=true;state="ready";}else state="loading";
                 }else{
                     state="loading";
                     std::error_code ignore;fs::remove(dir/L"live-frame.bgra",ignore);previous.clear();
@@ -336,6 +384,8 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
             }
             if(now>=nextHeartbeat){
                 if(!WriteState(dir,state))break;
+                const auto diagnostic=probe->Diagnostics();
+                AtomicWrite(dir/L"live-diagnostics.txt",diagnostic.data(),diagnostic.size());
                 nextHeartbeat=now+std::chrono::seconds(1);
             }
             Sleep(10);
@@ -345,6 +395,8 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         auto closeDeadline=Clock::now()+std::chrono::seconds(8);
         while(!probe->closed&&Clock::now()<closeDeadline){CefDoMessageLoopWork();Sleep(10);}
         if(!probe->closed)return 14;
+        const auto diagnostic=probe->Diagnostics();
+        AtomicWrite(dir/L"live-diagnostics.txt",diagnostic.data(),diagnostic.size());
         probe=nullptr;app=nullptr;CefShutdown();
         WriteState(dir,state=="ready"||state=="loading"?"stopped":state);
         return 0;
@@ -354,8 +406,9 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     auto nextPaint=Clock::now();
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
         CefDoMessageLoopWork();
+        probe->CheckText();
         const auto frameStats=Analyze(probe->pixels);
-        if(fixture?probe->FixturePixels():(probe->loaded&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&sys32::browser::VisibleContent(frameStats.visible,frameStats.nonblack,frameStats.variation))){
+        if(fixture?probe->FixturePixels():(probe->loaded&&probe->TextReady()&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&sys32::browser::VisibleContent(frameStats.visible,frameStats.nonblack,frameStats.variation))){
             ok=true;break;
         }
         if(!fixture&&probe->loaded&&probe->browser&&Clock::now()>=nextPaint){
@@ -384,7 +437,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     // Save diagnostic frames even when blank, but never report them as success.
     const bool saved=SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
-    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v2")<<"\nhttp="<<http<<"\nload_error="<<loadError
+    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v3")<<"\nhttp="<<http<<"\nload_error="<<loadError
           <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height
           <<"\nvisible_pixels="<<stats.visible<<"\ntransparent_pixels="<<stats.transparent
           <<"\nnonblack_pixels="<<stats.nonblack<<"\ncolor_range="<<stats.variation

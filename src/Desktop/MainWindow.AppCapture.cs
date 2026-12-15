@@ -35,7 +35,7 @@ public partial class MainWindow
     private void AppAudioChanged(object sender,RoutedEventArgs e){if(AppAudioOptions!=null)RefreshAppAudioSetup();}
     private void RefreshAppList(object sender,RoutedEventArgs e){if(session==null&&Config.IsEnabled&&appCaptureSelected)LoadAppWindows();}
     private IReadOnlyList<AppWindowChoice> SelectedAppWindows()=>appRows.Where(r=>r.Check.IsChecked==true).Select(r=>r.Window).ToArray();
-    private string CaptureSourceSummary()=>appCaptureSelected?$"Selected apps · {SelectedAppWindows().Count} approved sources":CaptureDisplay.SelectedItem?.ToString()??"Default display";
+    private string CaptureSourceSummary()=>appCaptureSelected?$"Selected apps · {SelectedAppWindows().Count} approved choices":CaptureDisplay.SelectedItem?.ToString()??"Default display";
     private async void LoadAppWindows()
     {
         if(appCatalogBusy)return;appCatalogBusy=true;AppListStatus.Text="Finding running and installed applications…";

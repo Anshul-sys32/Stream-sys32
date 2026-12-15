@@ -35,6 +35,8 @@ public partial class MainWindow
             await Task.Run(()=>CefBrowserRuntime.Extract(archive,stage,lines[0][..64],ct.Token),ct.Token);
             if(Directory.Exists(CefBrowserRuntime.Runtime))throw new IOException("Remove incomplete runtime first.");
             Directory.Move(stage,CefBrowserRuntime.Runtime);
+            // Remove only the superseded owned CEF runtime after successful replacement.
+            try{var old=Path.Combine(CefBrowserRuntime.Root,"cef-runtime-v0.2.0");CefBrowserRuntime.AssertNoLinks(old);if(Directory.Exists(old)&&File.Exists(Path.Combine(old,"verified-install")))Directory.Delete(old,true);}catch{}
             SaveBrowserExtension(browserExtension with {BrowserMode="Automatic"});
             BrowserExtensionStatus.Text="CEF installed. Tracker.gg uses CEF in Automatic mode.";
         }

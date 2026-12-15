@@ -21,4 +21,17 @@ static_assert(!VisibleContent(859,0,96));
 static_assert(!VisibleContent(57600,57600,0));
 static_assert(!VisibleContent(0,0,0));
 static_assert(VisibleContent(1600,1600,255));
+static_assert(ResourceAllowed(Tracker,"https","fonts.googleapis.com","",false));
+static_assert(ApiMethodAllowed("OPTIONS","api.tracker.gg",true));
+static_assert(ApiMethodAllowed("POST","api.tracker.gg",true));
+static_assert(!ApiMethodAllowed("POST","api.tracker.gg",false));
+static_assert(!ApiMethodAllowed("DELETE","api.tracker.gg",true));
+static_assert(!ApiMethodAllowed("POST","trackercdn.com",true));
+static_assert(!ApiMethodAllowed("POST","firebase.googleapis.com",true));
+static_assert(!WidgetTextReady("Loading..."));
+static_assert(!WidgetTextReady("Rank\nLOADING"));
+static_assert(!WidgetTextReady("Please wait"));
+static_assert(!WidgetTextReady("Just a moment..."));
+static_assert(!WidgetTextReady("  \r\n"));
+static_assert(WidgetTextReady("PLATINUM 1\n51%\nK/D"));
 int main(){return 0;}

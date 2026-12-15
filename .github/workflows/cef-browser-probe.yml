@@ -144,7 +144,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=cef-runtime-v0.2.0
+          tag=cef-runtime-v0.2.1
           test -s cef-probe/Sys32CefProbe.exe
           test -s cef-probe/Sys32CefProbe.dll
           test -s cef-probe/CEF-LICENSE.txt
@@ -156,7 +156,7 @@ jobs:
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Runtime v0.2.0 (experimental)" --notes "Optional sandboxed CEF backend for Stream-sys32 v0.4.85+. Standalone fixture and continuous 800x200 BGRA delivery, heartbeat and clean shutdown passed. Install from Browser Source settings; no PowerShell required for desktop use. Real provider content still requires visual verification. Separate from the desktop installer." SYS32-CEF-Runtime-windows-x64.zip CEF-RUNTIME-SHA256SUMS.txt
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Runtime v0.2.1 (experimental)" --notes "Optional sandboxed CEF backend for Stream-sys32 v0.4.86+. Standalone fixture and continuous 800x200 BGRA delivery, heartbeat and clean shutdown passed. Install from Browser Source settings; no PowerShell required for desktop use. Adds loading-text readiness gating and scoped Tracker API fetch methods; real provider content still requires visual verification. Separate from the desktop installer." SYS32-CEF-Runtime-windows-x64.zip CEF-RUNTIME-SHA256SUMS.txt
           gh release edit "$tag" --draft=false --prerelease --latest=false
 
       - name: Remove superseded experimental downloads and redundant CI artifacts
@@ -168,7 +168,7 @@ jobs:
           set -euo pipefail
           # Only after replacement runtime is published; retain the known-good
           # v0.1.2 rollback probe, all stable releases, all git tags and source history.
-          gh release view cef-runtime-v0.2.0 --json isDraft --jq '.isDraft' | grep -Fx false
+          gh release view cef-runtime-v0.2.1 --json isDraft --jq '.isDraft' | grep -Fx false
           for old in cef-probe-v0.1.0 cef-probe-v0.1.1; do
             if gh release view "$old" --json isPrerelease,isDraft --jq '(.isPrerelease and (.isDraft|not))' 2>/dev/null | grep -Fx true; then
               gh release delete "$old" --yes

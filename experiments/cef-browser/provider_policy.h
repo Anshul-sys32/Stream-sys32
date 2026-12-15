@@ -14,11 +14,11 @@ struct ProviderPolicy {
     std::string_view id;
     std::string_view navigationHost;
     std::string_view navigationPath;
-    std::array<ResourceOrigin,3> resources;
+    std::array<ResourceOrigin,4> resources;
 };
 inline constexpr ProviderPolicy Tracker{
     "tracker.gg","tracker.gg","/overlays/overlay/",
-    {{{"tracker.gg",true},{"trackercdn.com",true},{"fonts.gstatic.com",false}}}
+    {{{"tracker.gg",true},{"trackercdn.com",true},{"fonts.gstatic.com",false},{"fonts.googleapis.com",false}}}
 };
 constexpr bool HostMatches(std::string_view host,ResourceOrigin rule){
     return host==rule.host||(rule.includeSubdomains&&host.size()>rule.host.size()+1&&
@@ -37,6 +37,32 @@ constexpr bool NavigationAllowed(const ProviderPolicy& policy,std::string_view s
         path.starts_with(policy.navigationPath)&&path.size()>policy.navigationPath.size();
 }
 constexpr bool MethodAllowed(std::string_view method){return method=="GET"||method=="HEAD";}
+// Permit ordinary fetch/XHR requests only to the official API, not arbitrary
+// write methods, analytics hosts, page navigations or CDN endpoints.
+constexpr bool ApiMethodAllowed(std::string_view method,std::string_view host,bool xhr){
+    return MethodAllowed(method)||(xhr&&host=="api.tracker.gg"&&(method=="POST"||method=="OPTIONS"));
+}
+constexpr char Lower(char c){return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c;}
+constexpr bool ContainsInsensitive(std::string_view text,std::string_view word){
+    if(word.size()>text.size())return false;
+    for(size_t i=0;i<=text.size()-word.size();++i){
+        bool same=true;
+        for(size_t j=0;j<word.size();++j)if(Lower(text[i+j])!=word[j]){same=false;break;}
+        if(same)return true;
+    }
+    return false;
+}
+// This is only a conservative display-text readiness heuristic. Never scrape,
+// log, transmit or extract user stats, and never treat a challenge as ready.
+constexpr bool WidgetTextReady(std::string_view text){
+    if(text.size()>65536||ContainsInsensitive(text,"loading")||
+        ContainsInsensitive(text,"please wait")||ContainsInsensitive(text,"verify you")||
+        ContainsInsensitive(text,"checking your browser")||ContainsInsensitive(text,"access denied")||
+        ContainsInsensitive(text,"just a moment")||ContainsInsensitive(text,"something went wrong")||
+        ContainsInsensitive(text,"failed to load"))return false;
+    for(char c:text)if(static_cast<unsigned char>(c)>32)return true;
+    return false;
+}
 // A visual heuristic, not proof of identity or valid stats. Count real
 // non-black visible pixels separately from alpha/background contrast.
 constexpr bool VisibleContent(int visible,int nonblack,int variation){

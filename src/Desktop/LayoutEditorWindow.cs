@@ -226,7 +226,7 @@ internal sealed class LayoutEditorWindow : Window
         if(Owner is not MainWindow {BrowserSourceInstalled:true}){message.Text="Install Browser Source first.";return;}
         if(browserPreviewStop!=null||!ApplyFields()||Layers[selected].Browser is not {} source){message.Text="Select a browser source; only one preview may run at a time.";return;}
         if(MessageBox.Show(this,"Load this trusted overlay URL in an isolated, muted browser session (automatic compatibility mode) for a local snapshot?","Preview browser",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(45));browserPreviewStop=stop;
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(65));browserPreviewStop=stop;
         message.Text="Loading browser preview…";
         string browserStatus="";
         try

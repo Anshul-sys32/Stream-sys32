@@ -309,7 +309,7 @@ internal sealed partial class NativeEngineModule
                     if(index==0)
                     {
                         preview.ClearNative();
-                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?"Native privacy slate active; approved source has no fresh frame.":"Native privacy slate active; waiting for approved window.",>=4=>"Native custom scene active.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
+                        string label=scene switch{1=>"Native break screen active.",2=>"Native ending screen active.",3=>approved?$"Native privacy slate active; approved {(monitorMode?"monitor":"window")} has no fresh frame (read {r}, age {age} ms, limit {freshnessLimit} ms).":"Native privacy slate active; waiting for the session-approved window.",>=4=>"Native custom scene active.",_=>monitorMode?"Native selected-monitor capture active.":"Native approved-window capture resumed."};
                         state(label);status(label);
                     }
                 }
