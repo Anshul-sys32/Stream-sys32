@@ -34,7 +34,9 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'CEF SDK extraction failed'}
           $sdk=Join-Path $env:RUNNER_TEMP $name
           if(!(Test-Path -LiteralPath (Join-Path $sdk 'Release/bootstrap.exe'))){throw 'Sandboxed CEF bootstrap missing'}
-          "CEF_ROOT=$sdk" >> $env:GITHUB_ENV
+          # Forward-slash SDK paths are required by CEF's CMake macros.
+          $sdkCmake=$sdk.Replace('\','/')
+          "CEF_ROOT=$sdkCmake" >> $env:GITHUB_ENV
           $sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
           if($sha256 -ne '1DA0B9FE0E915BD41448939F944003D848F8D9E4D15C7D85D7A17CCE656B1A9A'){throw 'CEF SDK differs from pinned archive SHA256'}
           "CEF_ARCHIVE_SHA256=$sha256" >> $env:GITHUB_ENV
