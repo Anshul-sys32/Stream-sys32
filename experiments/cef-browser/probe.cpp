@@ -253,6 +253,10 @@ public:
         if(fixture_)return value==url_||value=="about:blank";
         if(!main&&(value=="about:blank"||value.starts_with("data:")))return true;
         ParsedOrigin target;
+        if(!main&&value.starts_with("blob:")){
+            if(!ParseOrigin(value.substr(5),target))return false;
+            return sys32::browser::SameOrigin(target.View(),origin_.View());
+        }
         if(!ParseOrigin(url,target))return false;
         if(main){
             if(!sys32::browser::SameOrigin(target.View(),origin_.View()))return false;
@@ -306,6 +310,12 @@ public:
     explicit App(CefRefPtr<Probe> p):probe_(p){}
     CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override{return this;}
     void OnContextInitialized() override{probe_->Start();}
+    void OnBeforeCommandLineProcessing(const CefString&,CefRefPtr<CefCommandLine> command) override{
+        // Normal Chromium security remains enabled. Bound the HTTP disk cache;
+        // site storage is separate and can be cleared from desktop settings.
+        command->AppendSwitchWithValue("disk-cache-size","67108864");
+        command->AppendSwitch("disable-extensions");
+    }
 private:
     CefRefPtr<Probe> probe_;
     IMPLEMENT_REFCOUNTING(App);
@@ -453,7 +463,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
                 }
             }
             if(now>=nextHeartbeat){
-                if(!WriteState(dir,state))break;
+                WriteState(dir,state); // A transient file-sharing collision is not a renderer crash.
                 const auto diagnostic=probe->Diagnostics();
                 AtomicWrite(dir/L"live-diagnostics.txt",diagnostic.data(),diagnostic.size());
                 nextHeartbeat=now+std::chrono::seconds(1);

@@ -118,6 +118,12 @@ jobs:
           Get-ChildItem -LiteralPath $runtime -File -Include *.pdb,*.lib,*.exp -Recurse | Remove-Item -Force
           Get-ChildItem -LiteralPath $runtime -Filter debug.log -Recurse -File | Remove-Item -Force
           Copy-Item (Join-Path $work 'status.txt') (Join-Path $runtime 'FIXTURE-RESULT.txt')
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate web request compatibility and disk-backed storage
+        shell: pwsh
+        run: ./experiments/cef-browser/Test-CefStorage.ps1 -Runtime (Resolve-Path 'build/cef-probe/Release').Path
       - uses: actions/upload-artifact@v4
         with:
           name: SYS32-CEF-client

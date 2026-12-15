@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace StreamSys32.Studio;
 
 public sealed record BrowserSceneSource(string Url,int ViewportWidth=800,int ViewportHeight=450,int RefreshFps=5)
@@ -12,7 +10,7 @@ public sealed record BrowserSceneSource(string Url,int ViewportWidth=800,int Vie
     }
     public static bool Allowed(Uri target,Uri source)
     {
-        if(!target.IsAbsoluteUri||!string.IsNullOrEmpty(target.UserInfo)||string.IsNullOrEmpty(target.Host))return false;
+        if(!target.IsAbsoluteUri||!source.IsAbsoluteUri||!string.IsNullOrEmpty(target.UserInfo)||!string.IsNullOrEmpty(source.UserInfo)||string.IsNullOrEmpty(target.Host))return false;
         static bool Loopback(Uri u)=>u.Host is "localhost" or "127.0.0.1" or "[::1]" or "::1";
         static bool Web(Uri u)
         {

@@ -192,7 +192,7 @@ internal static class CefBrowserRuntime
             string key=ProfileKey(source,mode),lockPath=Path.Combine(ProfilesRoot,key+".lock");
             AssertNoLinks(lockPath);
             profileLock=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-            string profile=Path.Combine(ProfilesRoot,key);AssertNoLinks(profile);Directory.CreateDirectory(profile);
+            string profile=Path.Combine(ProfilesRoot,key);AssertNoLinks(profile);Directory.CreateDirectory(profile);CheckTree(profile);
             File.WriteAllText(Path.Combine(work,"url.txt"),source.Url,new System.Text.UTF8Encoding(false));
             var info=new ProcessStartInfo(Exe){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Runtime};
             info.ArgumentList.Add("--overlay-probe");info.ArgumentList.Add("--live");
@@ -245,7 +245,7 @@ internal static class CefBrowserRuntime
                 else{
                     if(ready){publish(null);ready=false;status("CEF waiting for visible widget; overlay hidden.");}
                     if(start.Elapsed>TimeSpan.FromSeconds(20)&&!diagnosticReported){ReportDiagnostics();diagnosticReported=true;}
-                    if(start.Elapsed>TimeSpan.FromSeconds(60)&&state!="loading"){status("CEF frame heartbeat unavailable; reload explicitly.");ReportDiagnostics();break;}
+                    if(start.Elapsed>TimeSpan.FromSeconds(60)&&(state!="loading"||DateTime.UtcNow-File.GetLastWriteTimeUtc(statePath)>TimeSpan.FromSeconds(8))){status("CEF frame heartbeat unavailable; reload explicitly.");ReportDiagnostics();break;}
                 }
                 await Task.Delay(1000/source.RefreshFps,ct);
             }
