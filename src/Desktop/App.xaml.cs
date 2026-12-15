@@ -14,6 +14,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
         installerGuard=new System.Threading.Mutex(false,@"Local\Stream-sys32-InstallerGuard");
+        if(e.Args.Length==2&&e.Args[0]=="--verify-cef-reuse")
+        {
+            try{Shutdown(CefBrowserRuntime.ReuseSaved(e.Args[1],System.IO.Path.Combine(AppContext.BaseDirectory,"cef-client"))?0:1);}
+            catch{Shutdown(1);}
+            return;
+        }
         if(e.Args.Length==1&&e.Args[0]=="--verify-package")
         {
             try

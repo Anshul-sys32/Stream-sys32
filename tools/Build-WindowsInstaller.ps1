@@ -16,6 +16,8 @@ foreach ($relative in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) { throw "Missing self-contained payload file: $relative" }
 }
 if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $root 'Desktop.dll')).Version.ToString(3) -ne $version) { throw 'Payload version does not match VERSION.' }
+# Package only the verified CEF client, independent of the large SDK.
+& (Join-Path $PSScriptRoot 'Prepare-CefClient.ps1') -Payload $root
 # Install the exact headless shell revision selected by the published Playwright driver.
 # Keep it inside the owned payload so clean installs and in-app updates are self-contained.
 $browserRoot = Join-Path $root 'browser-runtime'

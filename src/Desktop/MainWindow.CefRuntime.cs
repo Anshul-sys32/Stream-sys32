@@ -7,11 +7,22 @@ public partial class MainWindow
     private async void InstallCefRuntime(object sender,RoutedEventArgs e)
     {
         if(!BrowserExtensionIdle||monitoring||CefBrowserRuntime.Installed)return;
-        if(MessageBox.Show(this,"Download the optional sandboxed CEF runtime (approximately 195 MB)? It is stored separately from the main app and shared across updates.","Install CEF",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         enhancementStoreBusy=true;Config.IsEnabled=false;StartButton.IsEnabled=false;
         string work=Path.Combine(CefBrowserRuntime.Root,"install-"+Guid.NewGuid().ToString("N"));
         try
         {
+            BrowserExtensionStatus.Text="Checking saved CEF runtime…";
+            if(await Task.Run(CefBrowserRuntime.ReuseSaved))
+            {
+                BrowserExtensionStatus.Text="CEF updated from saved SDK. No download needed.";
+                return;
+            }
+            if(CefBrowserRuntime.HasSavedRuntime)
+            {
+                BrowserExtensionStatus.Text="Saved CEF SDK could not be verified or is busy. It was retained. Close other instances, retry, or remove and reinstall explicitly.";
+                return;
+            }
+            if(MessageBox.Show(this,"Download the optional sandboxed CEF SDK (approximately 195 MB) once? Future renderer updates reuse it.","Install CEF",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
             CefBrowserRuntime.AssertNoLinks(CefBrowserRuntime.Root);Directory.CreateDirectory(work);
             using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(15));
             using var sums=await UpdateGet(CefBrowserRuntime.BaseUrl+CefBrowserRuntime.Checksums,ct.Token);
@@ -35,8 +46,6 @@ public partial class MainWindow
             await Task.Run(()=>CefBrowserRuntime.Extract(archive,stage,lines[0][..64],ct.Token),ct.Token);
             if(Directory.Exists(CefBrowserRuntime.Runtime))throw new IOException("Remove incomplete runtime first.");
             Directory.Move(stage,CefBrowserRuntime.Runtime);
-            // Remove only the superseded owned CEF runtime after successful replacement.
-            try{var old=Path.Combine(CefBrowserRuntime.Root,"cef-runtime-v0.2.0");CefBrowserRuntime.AssertNoLinks(old);if(Directory.Exists(old)&&File.Exists(Path.Combine(old,"verified-install")))Directory.Delete(old,true);}catch{}
             SaveBrowserExtension(browserExtension with {BrowserMode="Automatic"});
             BrowserExtensionStatus.Text="CEF installed. Tracker.gg uses CEF in Automatic mode.";
         }
@@ -47,7 +56,7 @@ public partial class MainWindow
     {
         if(!BrowserExtensionIdle||monitoring)return;
         if(MessageBox.Show(this,"Remove the optional CEF runtime? Your saved scenes and extension settings remain.","Remove CEF",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-        try{CefBrowserRuntime.AssertNoLinks(CefBrowserRuntime.Runtime);if(Directory.Exists(CefBrowserRuntime.Runtime))Directory.Delete(CefBrowserRuntime.Runtime,true);BrowserExtensionStatus.Text="CEF removed.";}
+        try{CefBrowserRuntime.RemoveSaved();BrowserExtensionStatus.Text="Saved CEF runtime removed.";}
         catch{BrowserExtensionStatus.Text="CEF runtime is busy or could not be removed.";}
         RefreshBrowserAvailability();
     }

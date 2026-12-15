@@ -11,12 +11,105 @@ namespace StreamSys32.Desktop;
 // Optional, versioned runtime. No CEF binaries are duplicated in the core installer.
 internal static class CefBrowserRuntime
 {
-    internal const string Tag="cef-runtime-v0.2.1", Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
-    internal const string BaseUrl="https://github.com/Anshul-sys32/Stream-sys32/releases/download/"+Tag+"/";
+    // The SDK and renderer versions are independent. Keep this base until an
+    // actual CEF SDK upgrade; ship only a small client DLL in desktop releases.
+    internal const string Tag="cef-runtime-v0.2.1", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
+    internal const string Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
+    internal const string BaseHash="4cb629f9709856fba5e4f290f17196ea3aa57bffa751c213a51f5a4e2e08845c";
+    private const string OldHash="f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac";
+    internal const string BaseUrl="https://github.com/Anshul-sys32/Stream-sys32/releases/download/"+BaseTag+"/";
+    private static readonly object ReuseGate=new();
+    private static string Client=>Path.Combine(AppContext.BaseDirectory,"cef-client");
     internal static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stream-sys32","extensions","browser-source","cef-runtime");
-    internal static string Runtime=>Path.Combine(Root,Tag);
+    internal static string Runtime=>Path.Combine(Root,SdkFolder);
     internal static string Exe=>Path.Combine(Runtime,"Sys32CefProbe.exe");
-    internal static bool Installed=>File.Exists(Exe)&&File.Exists(Path.Combine(Runtime,"Sys32CefProbe.dll"))&&File.Exists(Path.Combine(Runtime,"libcef.dll"))&&File.Exists(Path.Combine(Runtime,"verified-install"));
+    internal static bool Installed=>IsInstalled(Runtime);
+    private static bool IsInstalled(string path)
+    {
+        try{
+            AssertNoLinks(path);
+            return File.Exists(Path.Combine(path,"Sys32CefProbe.exe"))&&File.Exists(Path.Combine(path,"Sys32CefProbe.dll"))&&File.Exists(Path.Combine(path,"libcef.dll"))&&
+                File.ReadAllLines(Path.Combine(path,"verified-install")).FirstOrDefault()==Tag;
+        }catch{return false;}
+    }
+    private static IEnumerable<string> Candidates(string root)=>new[]{SdkFolder,BaseTag,"cef-runtime-v0.2.0"}.Distinct(StringComparer.OrdinalIgnoreCase).Select(name=>Path.Combine(root,name));
+    internal static bool HasSavedRuntime=>Candidates(Root).Any(Directory.Exists);
+    private static bool Owned(string path)
+    {
+        try{
+            AssertNoLinks(path);
+            var marker=File.ReadAllLines(Path.Combine(path,"verified-install"));
+            return marker.Length==2&&((marker[0]==BaseTag||marker[0]==Tag)&&marker[1].Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||
+                marker[0]=="cef-runtime-v0.2.0"&&marker[1].Equals(OldHash,StringComparison.OrdinalIgnoreCase));
+        }catch{return false;}
+    }
+    private static string HashFile(string path)
+    {
+        AssertNoLinks(path);using var input=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(input));
+    }
+    private static void AtomicCopy(string source,string target)
+    {
+        AssertNoLinks(target);var temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.Copy(source,temp,false);File.Move(temp,target,true);}finally{try{File.Delete(temp);}catch{}}
+    }
+    private static void ApplyClient(string runtime,string client)
+    {
+        AssertNoLinks(runtime);AssertNoLinks(client);
+        var manifest=Path.Combine(client,"base-sha256.txt");
+        if(new FileInfo(manifest).Length>1024*1024)throw new InvalidDataException("Invalid CEF manifest.");
+        var entries=File.ReadAllLines(manifest);
+        if(entries.Length is <5 or >4096)throw new InvalidDataException("Invalid CEF manifest.");
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(string line in entries)
+        {
+            if(line.Length<67||line[64]!=' '||line[65]!=' '||!line[..64].All(Uri.IsHexDigit))throw new InvalidDataException("Invalid CEF checksum.");
+            string relative=line[66..];
+            if(!seen.Add(relative)||relative.Equals("Sys32CefProbe.dll",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+            var file=WindowsUpdatePackage.Resolve(runtime,relative);
+            if(!HashFile(file).Equals(line[..64],StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Saved CEF SDK differs from the required version.");
+        }
+        if(!seen.Contains("libcef.dll")||!seen.Contains("Sys32CefProbe.exe")||!seen.Contains("CEF-LICENSE.txt"))throw new InvalidDataException("Incomplete CEF SDK manifest.");
+        var dll=Path.Combine(client,"Sys32CefProbe.dll");
+        var expected=File.ReadAllText(Path.Combine(client,"client-sha256.txt")).Trim();
+        if(!HashFile(dll).Equals(expected,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("CEF client checksum mismatch.");
+        var target=Path.Combine(runtime,"Sys32CefProbe.dll");
+        if(!File.Exists(target)||!HashFile(target).Equals(expected,StringComparison.OrdinalIgnoreCase))AtomicCopy(dll,target);
+        var marker=Path.Combine(runtime,"verified-install");
+        var temp=marker+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.WriteAllText(temp,Tag+"\\n"+BaseHash);File.Move(temp,marker,true);}finally{try{File.Delete(temp);}catch{}}
+    }
+    // Offline migration/update. No downloads, no second SDK copy. A failed
+    // validation leaves the cached files in place for explicit repair.
+    internal static bool ReuseSaved(string root,string client)
+    {
+        lock(ReuseGate)
+        {
+            string target=Path.Combine(root,SdkFolder);
+            if(IsInstalled(target))return true;
+            foreach(var old in Candidates(root))
+            {
+                if(!Owned(old))continue;
+                try
+                {
+                    if(old!=target&&Directory.Exists(target))continue;
+                    ApplyClient(old,client);
+                    if(old!=target)Directory.Move(old,target);
+                    return IsInstalled(target);
+                }
+                catch(IOException){}
+                catch(UnauthorizedAccessException){}
+                catch(InvalidDataException){}
+            }
+            return false;
+        }
+    }
+    internal static bool ReuseSaved()=>ReuseSaved(Root,Client);
+    internal static void RemoveSaved()
+    {
+        lock(ReuseGate)
+            foreach(var path in Candidates(Root))
+                if(Owned(path)){AssertNoLinks(path);Directory.Delete(path,true);}
+    }
     internal static bool IsTracker(BrowserSceneSource source)=>Uri.TryCreate(source.Url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.IsDefaultPort&&string.IsNullOrEmpty(uri.UserInfo)&&uri.Host is ("tracker.gg" or "www.tracker.gg")&&uri.AbsolutePath.StartsWith("/overlays/overlay/",StringComparison.Ordinal)&&uri.AbsolutePath.Length>18;
     internal static bool Select(BrowserSceneSource source,string mode)=>IsTracker(source)&&(mode=="Automatic"||mode=="CEF (Tracker.gg)");
     internal static void AssertNoLinks(string path)
@@ -27,7 +120,7 @@ internal static class CefBrowserRuntime
     internal static void Extract(string archive,string stage,string hash,CancellationToken ct)
     {
         using(var input=File.OpenRead(archive))
-            if(!Convert.ToHexString(SHA256.HashData(input)).Equals(hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("CEF checksum mismatch.");
+            if(!hash.Equals(BaseHash,StringComparison.OrdinalIgnoreCase)||!Convert.ToHexString(SHA256.HashData(input)).Equals(BaseHash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("CEF checksum mismatch.");
         Directory.CreateDirectory(stage);AssertNoLinks(stage);
         using var zip=ZipFile.OpenRead(archive);
         if(zip.Entries.Count is <5 or >4096)throw new InvalidDataException("CEF archive file count.");
@@ -54,11 +147,12 @@ internal static class CefBrowserRuntime
         using var acl=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"icacls.exe")){UseShellExecute=false,CreateNoWindow=true,ArgumentList={stage,"/grant","*S-1-15-2-2:(OI)(CI)(RX)"}})??throw new IOException();
         if(!acl.WaitForExit(30000)){acl.Kill();throw new IOException("CEF sandbox ACL timed out.");}
         if(acl.ExitCode!=0)throw new IOException("CEF sandbox ACL failed.");
-        File.WriteAllText(Path.Combine(stage,"verified-install"),Tag+"\n"+hash);
+        File.WriteAllText(Path.Combine(stage,"verified-install"),BaseTag+"\n"+hash);
+        ApplyClient(stage,Client);
     }
     internal static async Task Capture(BrowserSceneSource source,Action<BitmapSource?> publish,Action<string> status,Func<bool> reload,CancellationToken ct)
     {
-        if(!Installed){status("CEF runtime not installed. Install it in Browser Source settings; Tracker layer is transparent.");return;}
+        if(!Installed&&!await Task.Run(ReuseSaved,ct)){status("CEF runtime not installed or cached SDK needs repair. Open Browser Source settings; Tracker layer is transparent.");return;}
         string work=Path.Combine(Path.GetTempPath(),"SYS32-CEF-live-"+Guid.NewGuid().ToString("N"));
         Process? proc=null;
         try
