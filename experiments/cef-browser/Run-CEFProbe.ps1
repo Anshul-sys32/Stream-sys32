@@ -18,14 +18,18 @@ try {
         $url = $null
     }
     $argsList = if ($Tracker) { @('--tracker-probe') } else { @('--fixture') }
-    $p = Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory $work -PassThru
+    $p = Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory $work -Environment @{SYS32_CEF_PROBE_WORKSPACE=$work} -PassThru
     try {
         if (!$p.WaitForExit(60000)) { $p.Kill($true); throw 'CEF probe timed out.' }
         $result = $p.ExitCode
     } finally { $p.Dispose() }
     $status = Join-Path $work 'status.txt'
     if (Test-Path -LiteralPath $status) { Get-Content -LiteralPath $status }
-    if ($result -eq 0) { Write-Host "Preview: $(Join-Path $work 'preview.bmp')" }
+    if ($result -eq 0) {
+        $frame = Join-Path $work 'frame.bgra'
+        if (!(Test-Path -LiteralPath $status -PathType Leaf) -or !(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -ne 230400 -or 'result=rendered' -notin (Get-Content -LiteralPath $status) -or !(Test-Path -LiteralPath (Join-Path $work 'preview.bmp') -PathType Leaf)) { throw 'CEF returned success without valid output.' }
+        Write-Host "Preview: $(Join-Path $work 'preview.bmp')"
+    }
     elseif ($result -eq 15) { Write-Warning 'Provider denied or rate-limited access. No automatic retries or bypass.' }
     else { Write-Warning "Probe failed with exit code $result." }
     Write-Host "Diagnostic directory: $work"

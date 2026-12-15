@@ -8,7 +8,7 @@ The independent **Experimental CEF browser probe** GitHub Actions workflow downl
 
     .\Run-CEFProbe.ps1
 
-The script prints a diagnostic folder and preview.bmp. A successful fixture must contain opaque red at (10,10), fully transparent pixels at (100,100), and a 320 × 180 premultiplied BGRA frame. The BMP preview may not display alpha; the raw bytes retain it.
+The script passes an explicit unique local workspace to the CEF process (the Windows bootstrap changes its working directory). It verifies the status and frame before reporting success, then prints a diagnostic folder and preview.bmp. A successful fixture must contain opaque red at (10,10), fully transparent pixels at (100,100), and a 320 × 180 premultiplied BGRA frame. The BMP preview may not display alpha; the raw bytes retain it.
 
 For a separate, explicit provider test, use:
 

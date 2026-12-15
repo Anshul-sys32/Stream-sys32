@@ -162,15 +162,24 @@ bool SaveFrame(const fs::path& dir,const std::vector<unsigned char>& pixels){
 // Current Windows CEF uses its sandboxed bootstrap executable to load this DLL.
 // There is deliberately no unsandboxed executable or no-sandbox fallback.
 CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_info,cef_version_info_t*){
-    if(!sandbox_info)return 10;
     CefMainArgs args(instance);
+    // CEF handles the sandbox type of each subprocess. Its bootstrap can
+    // supply null sandbox_info for framework-designated subprocess types.
     const int child=CefExecuteProcess(args,nullptr,sandbox_info);
     if(child>=0)return child;
+    if(!sandbox_info)return 10; // Browser process must have sandbox services.
     auto cmd=CefCommandLine::CreateCommandLine();cmd->InitFromString(GetCommandLineW());
     const bool fixture=!cmd->HasSwitch("tracker-probe");
+    // CEF's Windows bootstrap deliberately changes CWD to the EXE directory.
+    // The launcher supplies an explicit, unique absolute workspace instead.
+    wchar_t work[32768]{};
+    const DWORD length=GetEnvironmentVariableW(L"SYS32_CEF_PROBE_WORKSPACE",work,static_cast<DWORD>(std::size(work)));
+    if(length==0||length>=std::size(work))return 11;
+    const fs::path dir(work);
     std::error_code ec;
-    const fs::path dir=fs::current_path(ec);
-    if(ec)return 11;
+    if(!dir.is_absolute()||!fs::is_directory(dir,ec)||ec)return 11;
+    if(fs::exists(dir/L"status.txt",ec)||ec||fs::exists(dir/L"frame.bgra",ec)||ec)return 11;
+    {std::ofstream marker(dir/L"started.txt");marker<<"bootstrap=entered\n";if(!marker.good())return 11;}
     std::string url=Fixture;
     if(!fixture){
         // The launcher supplies the URL in a short-lived file, never an argument.
@@ -190,7 +199,9 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     CefString(&settings.log_file)=(dir/L"cef.log").wstring();
     CefRefPtr<Probe> probe=new Probe(fixture,url);
     CefRefPtr<App> app=new App(probe);
-    if(!CefInitialize(args,settings,app.get(),sandbox_info))return 13;
+    if(!CefInitialize(args,settings,app.get(),sandbox_info)){
+        std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
+    }
     auto deadline=Clock::now()+std::chrono::seconds(25);
     bool ok=false;
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
@@ -207,12 +218,17 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     else probe->closed=true;
     deadline=Clock::now()+std::chrono::seconds(8);
     while(!probe->closed&&Clock::now()<deadline){CefDoMessageLoopWork();Sleep(10);}
-    if(!probe->closed)return 14; // Do not call CefShutdown while a browser is alive.
+    if(!probe->closed){
+        std::ofstream status(dir/L"status.txt");status<<"result=close-timeout\n";
+        return 14; // Do not call CefShutdown while a browser is alive.
+    }
     probe=nullptr;app=nullptr;
     CefShutdown();
+    const bool saved=ok&&SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
     status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nhttp="<<http<<"\nload_error="<<loadError
-          <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height<<"\nresult="<<(ok?"rendered":"unavailable")<<"\n";
+          <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height<<"\nresult="<<(saved?"rendered":ok?"write-failed":"unavailable")<<"\n";
+    status.close();
     if(!ok)return (http==401||http==403||http==429)?15:16;
-    return SaveFrame(dir,pixels)?0:17;
+    return saved&&status.good()?0:17;
 }
