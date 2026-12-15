@@ -48,8 +48,10 @@ jobs:
       - name: Ensure compatible FFmpeg
         run: bash tools/Ensure-CiFfmpeg.sh
       - run: dotnet run --project tests/SceneComposition.Smoke/SceneComposition.Smoke.csproj -c Release
+  cef-client:
+    uses: ./.github/workflows/cef-browser-probe.yml
   windows:
-    needs: version
+    needs: [version, cef-client]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,6 +153,10 @@ jobs:
             Remove-Item Env:GOOGLE_OAUTH_CLIENT_JSON -ErrorAction SilentlyContinue
             $raw = $null; $minimal = $null; $secret = $null; $parsed = $null; $actual = $null
           }
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-client
+          path: build/verified-cef-client
       - name: Prepare Windows installer compiler
         shell: pwsh
         run: ./tools/Install-CiInnoSetup.ps1
@@ -257,17 +263,8 @@ jobs:
           name: android-tls-runtime-results
           path: android/app/build/outputs/androidTest-results/connected/
 
-  cef-runtime:
-    needs: version
-    if: needs.version.outputs.version == '0.4.86'
-    uses: ./.github/workflows/cef-browser-probe.yml
-    permissions:
-      contents: write
-      actions: write
-
   publish:
-    needs: [version, windows, android, android-tls-runtime, scene-composition, cef-runtime]
-    if: ${{ always() && needs.version.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.android-tls-runtime.result == 'success' && needs.scene-composition.result == 'success' && (needs.cef-runtime.result == 'success' || needs.cef-runtime.result == 'skipped') }}
+    needs: [version, windows, android, android-tls-runtime, scene-composition]
     runs-on: ubuntu-latest
     permissions:
       contents: write

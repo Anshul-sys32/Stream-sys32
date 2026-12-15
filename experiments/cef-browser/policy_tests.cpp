@@ -34,4 +34,10 @@ static_assert(!WidgetTextReady("Please wait"));
 static_assert(!WidgetTextReady("Just a moment..."));
 static_assert(!WidgetTextReady("  \r\n"));
 static_assert(WidgetTextReady("PLATINUM 1\n51%\nK/D"));
+static_assert(ApiMethodAllowed("POST","tracker.gg",true));
+static_assert(ApiMethodAllowed("POST","www.tracker.gg",true));
+static_assert(ApiMethodAllowed("OPTIONS","api.tracker.gg",false));
+static_assert(!ApiMethodAllowed("POST","tracker.gg",false));
+static_assert(!ApiMethodAllowed("POST","tracker.gg.example.com",true));
+static_assert(!ApiMethodAllowed("OPTIONS","trackercdn.com",false));
 int main(){return 0;}

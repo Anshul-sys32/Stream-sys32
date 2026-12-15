@@ -40,7 +40,8 @@ constexpr bool MethodAllowed(std::string_view method){return method=="GET"||meth
 // Permit ordinary fetch/XHR requests only to the official API, not arbitrary
 // write methods, analytics hosts, page navigations or CDN endpoints.
 constexpr bool ApiMethodAllowed(std::string_view method,std::string_view host,bool xhr){
-    return MethodAllowed(method)||(xhr&&host=="api.tracker.gg"&&(method=="POST"||method=="OPTIONS"));
+    const bool own=host=="tracker.gg"||host=="www.tracker.gg"||host=="api.tracker.gg";
+    return MethodAllowed(method)||(own&&(method=="OPTIONS"||(xhr&&method=="POST")));
 }
 constexpr char Lower(char c){return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c;}
 constexpr bool ContainsInsensitive(std::string_view text,std::string_view word){

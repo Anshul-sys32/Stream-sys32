@@ -160,9 +160,8 @@ public:
             ++blockedMethods;
             std::lock_guard<std::mutex> lock(resourceMutex);
             // Only fixed method labels and reviewed domain names, never request bodies or paths.
-            const auto key=(method=="POST"?"POST":method=="OPTIONS"?"OPTIONS":"OTHER")+std::string(" ")+
-                (methodHost=="api.tracker.gg"||methodHost=="tracker.gg"||methodHost=="firebase.googleapis.com"||methodHost=="static.cloudflareinsights.com"||methodHost=="www.googletagmanager.com"?methodHost:"other");
-            ++blockedMethodHosts[key];
+            const auto key=(method=="POST"?"POST":method=="OPTIONS"?"OPTIONS":"OTHER")+std::string(" ")+SafeHost(methodHost);
+            if(blockedMethodHosts.size()<32||blockedMethodHosts.contains(key))++blockedMethodHosts[key];
             return RV_CANCEL;
         }
         if(Allowed(req->GetURL(),false)){
@@ -188,10 +187,20 @@ public:
         }
         return RV_CANCEL;
     }
-    void OnResourceLoadComplete(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest>,
+    static std::string SafeHost(const std::string& host){
+        return !host.empty()&&host.size()<=253&&std::all_of(host.begin(),host.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-';})?host:"other";
+    }
+    void OnResourceLoadComplete(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,
         CefRefPtr<CefResponse> response,URLRequestStatus status,int64_t) override{
         if(status!=UR_SUCCESS)++resourceFailures;
-        if(response&&response->GetStatus()>=400)++resourceHttpErrors;
+        if(response&&response->GetStatus()>=400){
+            ++resourceHttpErrors;
+            CefURLParts parts;
+            const auto host=req&&CefParseURL(req->GetURL(),parts)?SafeHost(CefString(&parts.host).ToString()):"other";
+            const auto key=host+" status="+std::to_string(response->GetStatus());
+            std::lock_guard<std::mutex> lock(resourceMutex);
+            if(httpErrorHosts.size()<32||httpErrorHosts.contains(key))++httpErrorHosts[key];
+        }
     }
     std::string Diagnostics(){
         std::lock_guard<std::mutex> lock(resourceMutex);
@@ -199,6 +208,8 @@ public:
         for(const auto& [host,count]:allowedHosts)result+="allowed_host="+host+" count="+std::to_string(count)+"\n";
         for(const auto& [host,count]:blockedHosts)result+="blocked_host="+host+" count="+std::to_string(count)+"\n";
         for(const auto& [key,count]:blockedMethodHosts)result+="blocked_method="+key+" count="+std::to_string(count)+"\n";
+        for(const auto& [key,count]:httpErrorHosts)result+="http_error_host="+key+" count="+std::to_string(count)+"\n";
+        result+="text_ready="+std::to_string(TextReady()?1:0)+"\n";
         result+="resource_failures="+std::to_string(resourceFailures.load())+"\nresource_http_errors="+std::to_string(resourceHttpErrors.load())+"\nconsole_errors="+std::to_string(consoleErrors.load())+"\n";
         return result;
     }
@@ -236,7 +247,7 @@ public:
     int http=0,loadError=0,frames=0;
     std::atomic<int> blockedResources{0},blockedMethods{0},resourceFailures{0},resourceHttpErrors{0},consoleErrors{0};
     std::mutex resourceMutex;
-    std::map<std::string,int> blockedHosts,allowedHosts,blockedMethodHosts;
+    std::map<std::string,int> blockedHosts,allowedHosts,blockedMethodHosts,httpErrorHosts;
     std::shared_ptr<TextState> textState=std::make_shared<TextState>();
     Clock::time_point nextText{};
     Clock::time_point loadedAt{};
@@ -437,7 +448,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     // Save diagnostic frames even when blank, but never report them as success.
     const bool saved=SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
-    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v3")<<"\nhttp="<<http<<"\nload_error="<<loadError
+    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v4")<<"\nhttp="<<http<<"\nload_error="<<loadError
           <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height
           <<"\nvisible_pixels="<<stats.visible<<"\ntransparent_pixels="<<stats.transparent
           <<"\nnonblack_pixels="<<stats.nonblack<<"\ncolor_range="<<stats.variation

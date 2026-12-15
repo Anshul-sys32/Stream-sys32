@@ -25,3 +25,7 @@ The runtime hides initial or returning loading/verification text instead of trea
 ### v0.4.87: reusable CEF SDK
 
 The optional SDK now lives in the permanent AppData directory cef-sdk-158.0.6. The desktop installer contains only the small SYS32 renderer DLL and checksums. On first use or via Reuse / update saved CEF, verified v0.2.0/v0.2.1 installations are migrated locally without downloading Chromium again. Shared files are verified against the pinned base manifest and the renderer is replaced atomically. A damaged or busy SDK is retained and requires an explicit repair/removal, never an automatic full download. Fresh installations still download the base once. Future renderer changes must update the small client payload independently; only an actual SDK ABI/version change requires a new full SDK. CI tests offline migration from the actual previous release, verifying its shared SDK files against the pinned base.
+
+### v0.4.88: Tracker first-party request compatibility
+
+The client permits ordinary POST fetch/XHR and OPTIONS on the exact Tracker web and API origins. Other hosts keep the existing restrictions; no access-denial bypass or Firebase API expansion. Diagnostics include HTTP error host and status, method host and readiness flag without full URLs or response bodies. The existing SDK is reused; CI builds and tests the new client DLL and packages only the client and checksum manifests. No new full CEF runtime release is required. Live provider data still requires testing.

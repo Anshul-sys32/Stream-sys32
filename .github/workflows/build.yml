@@ -16,7 +16,10 @@ jobs:
       - name: Ensure compatible FFmpeg
         run: bash tools/Ensure-CiFfmpeg.sh
       - run: dotnet run --project tests/SceneComposition.Smoke/SceneComposition.Smoke.csproj -c Release
+  cef-client:
+    uses: ./.github/workflows/cef-browser-probe.yml
   windows:
+    needs: cef-client
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +69,10 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue
           }
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-client
+          path: build/verified-cef-client
       - name: Prepare Windows installer compiler
         shell: pwsh
         run: ./tools/Install-CiInnoSetup.ps1

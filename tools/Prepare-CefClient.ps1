@@ -16,7 +16,9 @@ try {
     $base=Join-Path $work 'base'
     [IO.Compression.ZipFile]::ExtractToDirectory($archive,$base)
     New-Item -ItemType Directory -Path $client | Out-Null
-    Copy-Item -LiteralPath (Join-Path $base 'Sys32CefProbe.dll') -Destination $client
+    $built=Join-Path (Split-Path -Parent $PSScriptRoot) 'build/verified-cef-client'
+    if('result=rendered' -notin (Get-Content -LiteralPath (Join-Path $built 'FIXTURE-RESULT.txt')) -or 'live=rendered' -notin (Get-Content -LiteralPath (Join-Path $built 'LIVE-RESULT.txt'))){throw 'CEF client validation missing'}
+    Copy-Item -LiteralPath (Join-Path $built 'Sys32CefProbe.dll') -Destination $client
     $dll=Join-Path $client 'Sys32CefProbe.dll'
     if((Get-Item -LiteralPath $dll).Length -gt 8MB){throw 'CEF client unexpectedly large'}
     (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash | Set-Content -LiteralPath (Join-Path $client 'client-sha256.txt') -Encoding ascii

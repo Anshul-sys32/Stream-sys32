@@ -13,7 +13,7 @@ internal static class CefBrowserRuntime
 {
     // The SDK and renderer versions are independent. Keep this base until an
     // actual CEF SDK upgrade; ship only a small client DLL in desktop releases.
-    internal const string Tag="cef-runtime-v0.2.1", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
+    internal const string Tag="cef-runtime-v0.2.2", BaseTag="cef-runtime-v0.2.1", SdkFolder="cef-sdk-158.0.6";
     internal const string Archive="SYS32-CEF-Runtime-windows-x64.zip", Checksums="CEF-RUNTIME-SHA256SUMS.txt";
     internal const string BaseHash="4cb629f9709856fba5e4f290f17196ea3aa57bffa751c213a51f5a4e2e08845c";
     private const string OldHash="f64e22f60084a73381699cdbfb4a16f353cfb8bd8144812ebeea627e10bd59ac";
@@ -177,7 +177,7 @@ internal static class CefBrowserRuntime
                     if(f.Length>16384)return;
                     using var reader=new StreamReader(f);
                     foreach(var line in reader.ReadToEnd().Split('\n').Select(x=>x.TrimEnd('\r')).Where(x=>x.Length is >0 and <300).Take(60))
-                        if(System.Text.RegularExpressions.Regex.IsMatch(line,@"^(allowed_host|blocked_host)=[a-z0-9.-]+ count=[0-9]+$|^blocked_method=(POST|OPTIONS|OTHER) [a-z0-9.-]+ count=[0-9]+$|^(resource_failures|resource_http_errors|console_errors)=[0-9]+$"))
+                        if(System.Text.RegularExpressions.Regex.IsMatch(line,@"^(allowed_host|blocked_host)=[a-z0-9.-]+ count=[0-9]+$|^blocked_method=(POST|OPTIONS|OTHER) [a-z0-9.-]+ count=[0-9]+$|^http_error_host=[a-z0-9.-]+ status=[0-9]{3} count=[0-9]+$|^(resource_failures|resource_http_errors|console_errors|text_ready)=[0-9]+$"))
                             status("CEF diagnostic: "+line);
                 }catch(IOException){}
             }

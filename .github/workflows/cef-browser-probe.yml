@@ -120,62 +120,10 @@ jobs:
           Copy-Item (Join-Path $work 'status.txt') (Join-Path $runtime 'FIXTURE-RESULT.txt')
       - uses: actions/upload-artifact@v4
         with:
-          name: SYS32-CEF-Runtime-windows-x64
-          path: build/cef-probe/Release/
+          name: SYS32-CEF-client
+          path: |
+            build/cef-probe/Release/Sys32CefProbe.dll
+            build/cef-probe/Release/FIXTURE-RESULT.txt
+            build/cef-probe/Release/LIVE-RESULT.txt
           if-no-files-found: error
           retention-days: 1
-
-  publish-probe:
-    if: github.ref == 'refs/heads/main'
-    needs: windows-cef
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: SYS32-CEF-Runtime-windows-x64
-          path: cef-probe
-      - name: Publish separately versioned experimental prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag=cef-runtime-v0.2.1
-          test -s cef-probe/Sys32CefProbe.exe
-          test -s cef-probe/Sys32CefProbe.dll
-          test -s cef-probe/CEF-LICENSE.txt
-          tr -d '\r' < cef-probe/FIXTURE-RESULT.txt | grep -Fx 'result=rendered'
-          tr -d '\r' < cef-probe/LIVE-RESULT.txt | grep -Fx 'live=rendered'
-          (cd cef-probe && zip -q -r ../SYS32-CEF-Runtime-windows-x64.zip .)
-          sha256sum SYS32-CEF-Runtime-windows-x64.zip > CEF-RUNTIME-SHA256SUMS.txt
-          if ! gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
-            actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
-            [[ "$actual" == "$GITHUB_SHA" ]]
-          fi
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Runtime v0.2.1 (experimental)" --notes "Optional sandboxed CEF backend for Stream-sys32 v0.4.86+. Standalone fixture and continuous 800x200 BGRA delivery, heartbeat and clean shutdown passed. Install from Browser Source settings; no PowerShell required for desktop use. Adds loading-text readiness gating and scoped Tracker API fetch methods; real provider content still requires visual verification. Separate from the desktop installer." SYS32-CEF-Runtime-windows-x64.zip CEF-RUNTIME-SHA256SUMS.txt
-          gh release edit "$tag" --draft=false --prerelease --latest=false
-
-      - name: Remove superseded experimental downloads and redundant CI artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Only after replacement runtime is published; retain the known-good
-          # v0.1.2 rollback probe, all stable releases, all git tags and source history.
-          gh release view cef-runtime-v0.2.1 --json isDraft --jq '.isDraft' | grep -Fx false
-          for old in cef-probe-v0.1.0 cef-probe-v0.1.1; do
-            if gh release view "$old" --json isPrerelease,isDraft --jq '(.isPrerelease and (.isDraft|not))' 2>/dev/null | grep -Fx true; then
-              gh release delete "$old" --yes
-            fi
-          done
-          for run in 49472311121 49474903592 49477257286 49479084011 "$GITHUB_RUN_ID"; do
-            gh api --paginate "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="SYS32-CEF-Probe-windows-x64" or .name=="SYS32-CEF-Runtime-windows-x64") | .id' | while read -r id; do
-              gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$id" || echo "::warning::Could not delete redundant CEF artifact $id"
-            done
-          done
