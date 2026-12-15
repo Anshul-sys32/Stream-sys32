@@ -69,10 +69,10 @@ public partial class MainWindow
         foreach(var layer in layout.Layers.Reverse()){
             string next=layer.Source switch{LayoutSource.Screen=>"Capture",LayoutSource.Camera=>"Camera",LayoutSource.Browser=>"Browser overlays",_=>"Media & text"};
             if(category!=next){
-                category=next;group=new TreeViewItem{Header=next,IsExpanded=true};StudioSourceTree.Items.Add(group);
+                category=next;group=new TreeViewItem{Header=next,IsExpanded=true,Style=(Style)FindResource("StudioSourceTreeItem")};StudioSourceTree.Items.Add(group);
             }
             var label=new TextBlock{Text=(layer.Visible?"":"[Hidden] ")+layer.Name,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=170,ToolTip=layer.Name};
-            group!.Items.Add(new TreeViewItem{Header=label,Tag=layer});
+            group!.Items.Add(new TreeViewItem{Header=label,Tag=layer,Style=(Style)FindResource("StudioSourceTreeItem")});
         }
         foreach(var layer in layout.Layers.Where(l=>l.Visible)){
             var edge=new SolidColorBrush(layer.Source switch{LayoutSource.Camera=>Color.FromRgb(16,185,129),LayoutSource.Browser=>Color.FromRgb(56,189,248),_=>Color.FromRgb(100,116,139)});
@@ -120,6 +120,34 @@ public partial class MainWindow
             }
             Walk(workspace);
         }
+        // Exercise real WPF controls and the two extreme theme palettes.
+        // Check both the normal list surface and the selected row surface.
+        monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
+        foreach(var theme in new[]{"studio","light","crimson","teal","midnight","graphite"}){
+            ApplyTheme(theme);
+            Check(StudioHomeWorkspace,1320,800);
+            var expected=StudioPalette.Get(theme);
+            void Match(Brush brush,string key){
+                if(brush is not SolidColorBrush color||color.Color!=(Color)ColorConverter.ConvertFromString(expected[key]))
+                    throw new InvalidOperationException("Scene theme mismatch: "+theme+" "+key);
+            }
+            Match(StudioSceneChoices.Background,"FieldBrush");Match(StudioSceneChoices.Foreground,"InkBrush");
+            Match(StudioSourceTree.Background,"FieldBrush");Match(StudioSourceTree.Foreground,"InkBrush");
+            var selected=StudioSceneChoices.ItemContainerGenerator.ContainerFromItem(StudioSceneChoices.SelectedItem) as ListBoxItem??throw new InvalidOperationException("Scene row not generated.");
+            selected.ApplyTemplate();
+            Match(selected.Foreground,"InkBrush");
+            var row=selected.Template.FindName("SceneRow",selected) as Border??throw new InvalidOperationException("Scene row template missing.");
+            Match(row.Background,"HoverBrush");Match(row.BorderBrush,"AccentBrush");
+            if(StudioPalette.Contrast(expected["InkBrush"],expected["FieldBrush"])<4.5||StudioPalette.Contrast(expected["InkBrush"],expected["HoverBrush"])<4.5)
+                throw new InvalidOperationException("Scene contrast below 4.5:1: "+theme);
+            if(StudioSourceTree.Items[0] is TreeViewItem group&&group.Items[0] is TreeViewItem leaf){
+                leaf.IsSelected=true;leaf.ApplyTemplate();Match(leaf.Foreground,"InkBrush");
+                var sourceRow=leaf.Template.FindName("SourceRow",leaf) as Border??throw new InvalidOperationException("Source row template missing.");
+                Match(sourceRow.Background,"HoverBrush");
+                leaf.IsSelected=false;
+            }
+        }
+        ApplyTheme(StudioPalette.DefaultId);
         foreach(var size in new[]{new Size(1320,800),new Size(1000,580)}){
             monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
             Check(StudioHomeWorkspace,size.Width,size.Height);

@@ -69,6 +69,9 @@ public partial class MainWindow
             if(source.TryFindResource(key) is Brush gradient)target.Resources[key]=gradient;
         foreach(var type in new[]{typeof(TextBlock),typeof(Button),typeof(TextBox),typeof(PasswordBox),typeof(ComboBox),typeof(ComboBoxItem),typeof(CheckBox)})
             if(source.TryFindResource(type) is Style style)target.Resources[type]=style;
+        // Scene list styles are opt-in so other settings controls are unchanged.
+        foreach(var key in new[]{"StudioSceneList","StudioSceneListItem","StudioSourceTreeItem"})
+            if(source.TryFindResource(key) is Style sceneStyle)target.Resources[key]=sceneStyle;
         target.FontFamily=source.FontFamily;target.FontSize=source.FontSize;
         target.SetResourceReference(Window.BackgroundProperty,"CanvasBrush");
         target.SetResourceReference(Window.ForegroundProperty,"InkBrush");

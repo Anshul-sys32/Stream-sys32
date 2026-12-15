@@ -216,6 +216,56 @@
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollPage}"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollPage}"/></Track.IncreaseRepeatButton></Track></Grid></ControlTemplate></Setter.Value></Setter>
  <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="NaN"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="12"/><Setter Property="MinHeight" Value="12"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="False"><Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource ScrollPage}"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource ScrollPage}"/></Track.IncreaseRepeatButton></Track></Grid></ControlTemplate></Setter.Value></Setter></Trigger></Style.Triggers></Style>
+  <!-- Scene-specific palette controls. Do not use OS list selection colors
+       with SYS32's themed TextBlock foreground. Keep text readable in both
+       active and inactive selections and when changing themes. -->
+  <Style x:Key="StudioSceneListItem" TargetType="ListBoxItem">
+   <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+   <Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+   <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Padding" Value="6,4"/><Setter Property="MinHeight" Value="26"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border x:Name="SceneRow" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="4">
+     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SceneRow" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="SceneRow" Property="Background" Value="{DynamicResource HoverBrush}"/><Setter TargetName="SceneRow" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SceneRow" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="StudioSceneList" TargetType="ListBox">
+   <Setter Property="Background" Value="{DynamicResource FieldBrush}"/><Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="ItemContainerStyle" Value="{StaticResource StudioSceneListItem}"/>
+   <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/><Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  </Style>
+  <Style x:Key="StudioSourceTreeItem" TargetType="TreeViewItem">
+   <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/><Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="4,3"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TreeViewItem">
+    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ToggleButton x:Name="Expand" Grid.Column="0" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Focusable="False" ClickMode="Press" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" Padding="3"><Path x:Name="Chevron" Data="M 2 1 L 7 5 L 2 9" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Data" Value="M 1 2 L 5 7 L 9 2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template>
+     </ToggleButton>
+     <Border x:Name="SourceRow" Grid.Column="1" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+      <ContentPresenter x:Name="PART_Header" ContentSource="Header" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+     </Border>
+     <ItemsPresenter x:Name="Children" Grid.Column="1" Grid.Row="1"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="HasItems" Value="False"><Setter TargetName="Expand" Property="Visibility" Value="Hidden"/></Trigger>
+     <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Children" Property="Visibility" Value="Collapsed"/></Trigger>
+     <Trigger SourceName="SourceRow" Property="IsMouseOver" Value="True"><Setter TargetName="SourceRow" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="SourceRow" Property="Background" Value="{DynamicResource HoverBrush}"/><Setter TargetName="SourceRow" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SourceRow" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <!-- Studio-only compact controls; existing settings resources are unchanged. -->
   <Style x:Key="StudioDock" TargetType="Border">
    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="8"/>
@@ -553,9 +603,9 @@
 <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="1.05*" MinWidth="165"/><ColumnDefinition Width="5"/><ColumnDefinition Width="2.8*" MinWidth="280"/><ColumnDefinition Width="5"/><ColumnDefinition Width="1.25*" MinWidth="180"/></Grid.ColumnDefinitions>
 <Border Style="{StaticResource StudioDock}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource StudioCompactButton}" Content="+ Scene" Click="StudioAddScene" Margin="0,0,0,3"/><TextBlock Style="{StaticResource StudioDockTitle}" Text="SCENES" VerticalAlignment="Center"/></DockPanel>
-<ListBox Grid.Row="1" x:Name="StudioSceneChoices" SelectionChanged="StudioSceneSelected" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+<ListBox Grid.Row="1" x:Name="StudioSceneChoices" Style="{StaticResource StudioSceneList}" SelectionChanged="StudioSceneSelected" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
 <TextBlock Grid.Row="2" Style="{StaticResource StudioDockTitle}" Text="SOURCES · TOP TO BOTTOM" Margin="0,8,0,4"/>
-<TreeView Grid.Row="3" x:Name="StudioSourceTree" Background="{DynamicResource FieldBrush}" Foreground="{DynamicResource InkBrush}" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItemChanged="StudioSourceSelected"/>
+<TreeView Grid.Row="3" x:Name="StudioSourceTree" ItemContainerStyle="{StaticResource StudioSourceTreeItem}" Background="{DynamicResource FieldBrush}" Foreground="{DynamicResource InkBrush}" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItemChanged="StudioSourceSelected"/>
 <Button Style="{StaticResource StudioCompactButton}" Content="Edit selected scene" Click="StudioEditScene" Grid.Row="4"/>
 </Grid></Border>
 <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext"/>
@@ -597,7 +647,7 @@
 <TextBlock Text="Saturation (50–150%)"/><Slider x:Name="EnhancementSaturation" Minimum="50" Maximum="150" Value="100" AutoToolTipPlacement="TopLeft"/>
 <WrapPanel><Button x:Name="ApplyEnhancementButton" Content="Apply &amp; save" Click="SaveEnhancement"/><Button Content="Reset sliders" Click="ResetEnhancement"/></WrapPanel>
 <TextBlock Text="Live application requires native engine v0.2.2 and the installed extension. FFmpeg is unchanged." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
-</StackPanel><Button x:Name="RemoveEnhancementButton" Content="Uninstall extension" Background="{DynamicResource DangerBrush}" Foreground="{DynamicResource OnDangerBrush}" HorizontalAlignment="Left" Click="RemoveEnhancement"/></StackPanel></ScrollViewer></TabItem><TabItem x:Name="CustomSceneLibraryPage" Header="Custom scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Custom scenes"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Save up to four named compositions. Both orientations need a visible image, GIF, text or dynamic image. Original files must remain available." TextWrapping="Wrap"/><ListBox x:Name="CustomSceneList" DisplayMemberPath="Name" MinHeight="110" MaxHeight="220" Margin="0,12,0,8"/><WrapPanel><Button Content="Create scene" Click="CreateCustomScene"/><Button Content="Edit selected" Click="EditCustomScene"/><Button Content="Rename" Click="RenameCustomScene"/><Button Content="Delete" Click="DeleteCustomScene"/></WrapPanel><TextBlock x:Name="CustomSceneStatus" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></ScrollViewer></TabItem>
+</StackPanel><Button x:Name="RemoveEnhancementButton" Content="Uninstall extension" Background="{DynamicResource DangerBrush}" Foreground="{DynamicResource OnDangerBrush}" HorizontalAlignment="Left" Click="RemoveEnhancement"/></StackPanel></ScrollViewer></TabItem><TabItem x:Name="CustomSceneLibraryPage" Header="Custom scenes"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="Custom scenes"/><TextBlock Foreground="{DynamicResource MutedBrush}" Text="Save up to four named compositions. Both orientations need a visible image, GIF, text or dynamic image. Original files must remain available." TextWrapping="Wrap"/><ListBox x:Name="CustomSceneList" Style="{StaticResource StudioSceneList}" DisplayMemberPath="Name" MinHeight="110" MaxHeight="220" Margin="0,12,0,8"/><WrapPanel><Button Content="Create scene" Click="CreateCustomScene"/><Button Content="Edit selected" Click="EditCustomScene"/><Button Content="Rename" Click="RenameCustomScene"/><Button Content="Delete" Click="DeleteCustomScene"/></WrapPanel><TextBlock x:Name="CustomSceneStatus" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></ScrollViewer></TabItem>
 <TabItem x:Name="AboutSettingsPage" Header="About &amp; updates"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
 <TextBlock Style="{StaticResource SectionTitle}" FontSize="27" Text="About &amp; updates"/>
 <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><StackPanel>

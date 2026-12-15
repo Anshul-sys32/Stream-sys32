@@ -84,7 +84,7 @@ internal sealed class LayoutEditorWindow : Window
         // Fixed source dock: only the source list is allowed to scroll.
         var sourceDock=new DockPanel{Margin=new Thickness(3)};
         var sourceHeading=Label("Sources · bottom to top",ink,14);DockPanel.SetDock(sourceHeading,Dock.Top);sourceDock.Children.Add(sourceHeading);
-        sources.Background=field;sources.Foreground=ink;
+        sources.Style=(Style)FindResource("StudioSceneList");
         ScrollViewer.SetVerticalScrollBarVisibility(sources,ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(sources,ScrollBarVisibility.Disabled);
         sources.SelectionChanged+=(_,_)=>{
@@ -303,7 +303,7 @@ internal sealed class LayoutEditorWindow : Window
         var panel=new StackPanel{Margin=new Thickness(16)};panel.Children.Add(Label("Binding key (e.g. valorant.rank_icon)",ink));
         var key=new TextBox{Text=initial?.Key??"valorant.rank_icon",MaxLength=64};panel.Children.Add(key);
         var assets=initial==null?new Dictionary<string,string>(StringComparer.Ordinal):new Dictionary<string,string>(initial.Assets,StringComparer.Ordinal);
-        var list=new ListBox{Height=160};panel.Children.Add(list);
+        var list=new ListBox{Height=160,Style=(Style)FindResource("StudioSceneList")};panel.Children.Add(list);
         var fallback=new ComboBox();panel.Children.Add(Label("Fallback asset (empty = transparent)",ink));panel.Children.Add(fallback);
         void RefreshMap(string? preferred){list.ItemsSource=assets.Keys.OrderBy(x=>x).ToArray();fallback.ItemsSource=new[]{""}.Concat(assets.Keys.OrderBy(x=>x)).ToArray();fallback.SelectedItem=preferred!=null&&assets.ContainsKey(preferred)?preferred:"";}
         RefreshMap(initial?.Fallback);
