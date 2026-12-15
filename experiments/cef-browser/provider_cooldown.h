@@ -1,4 +1,7 @@
 #pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include "provider_policy.h"
 #include <algorithm>
@@ -74,7 +77,7 @@ class ProviderCooldown {
     }
 public:
     ProviderCooldown(const std::filesystem::path& root,const std::string& key):
-        path_(root/(key+".until")),mutexName_(L"Local\\SYS32.CEF.Cooldown."+std::wstring(key.begin(),key.end())){}
+        path_(root/("provider-"+key+".until")),mutexName_(L"Local\\SYS32.CEF.Cooldown."+std::wstring(key.begin(),key.end())){}
     // Storage failure stops the renderer rather than sending additional requests.
     int64_t Active(){
         if(observed_.load()<0)return -1;

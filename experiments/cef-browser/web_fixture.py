@@ -14,19 +14,36 @@ PAGE = b"""<!doctype html><meta charset=utf-8>
  document.getElementById('box').style.background=prior?'#00ff00':'#ff0000';
 })().catch(()=>{});
 </script>"""
+ANIMATED = b"""<!doctype html><meta charset=utf-8>
+<style>html,body{margin:0;background:transparent}#box{width:40px;height:40px;background:blue}</style>
+<div id="box"></div><script>
+let i=0;setInterval(()=>{document.getElementById('box').style.background=(++i%2)?'#ffff00':'#0000ff'},400);
+</script>"""
+LIMITED = b"""<!doctype html><meta charset=utf-8>
+<div>Independent test overlay</div><script>fetch('/limited-data').catch(()=>{});</script>"""
+counter=Path(sys.argv[1]).with_name("requests.txt")
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
     def do_GET(self):
-        if self.path != "/":
+        if self.path == "/limited-data":
+            with counter.open("a",encoding="ascii") as out:
+                out.write("429\n")
+            self.send_response(429)
+            self.send_header("Retry-After","120")
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+            return
+        page={"/":PAGE,"/animated":ANIMATED,"/limited":LIMITED}.get(self.path)
+        if page is None:
             self.send_error(404)
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(PAGE)))
+        self.send_header("Content-Length", str(len(page)))
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(page)
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))
         if self.path != "/write" or n != 7 or self.rfile.read(n) != b"fixture":

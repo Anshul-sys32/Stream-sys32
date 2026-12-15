@@ -124,6 +124,9 @@ jobs:
       - name: Validate web request compatibility and disk-backed storage
         shell: pwsh
         run: ./experiments/cef-browser/Test-CefStorage.ps1 -Runtime (Resolve-Path 'build/cef-probe/Release').Path
+      - name: Validate independent animated overlay and HTTP 429 cooldown
+        shell: pwsh
+        run: ./experiments/cef-browser/Test-CefCooldown.ps1 -Runtime (Resolve-Path 'build/cef-probe/Release').Path
       - name: Prepare SDK-only archive and verified base manifest
         shell: pwsh
         run: |
