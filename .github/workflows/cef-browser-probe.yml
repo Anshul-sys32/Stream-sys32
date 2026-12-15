@@ -60,6 +60,9 @@ jobs:
         shell: pwsh
         run: |
           $runtime=(Resolve-Path 'build/cef-probe/Release').Path
+          & (Join-Path $runtime 'Sys32CefPolicyTests.exe')
+          if($LASTEXITCODE -ne 0){throw 'Provider policy tests failed'}
+          Remove-Item -LiteralPath (Join-Path $runtime 'Sys32CefPolicyTests.exe') -Force
           $work=Join-Path $env:RUNNER_TEMP ('cef-test-'+[guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $work | Out-Null
           $p=Start-Process -FilePath (Join-Path $runtime 'Sys32CefProbe.exe') -ArgumentList '--fixture' -WorkingDirectory $work -Environment @{SYS32_CEF_PROBE_WORKSPACE=$work} -PassThru
@@ -116,7 +119,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=cef-probe-v0.1.1
+          tag=cef-probe-v0.1.2
           test -s cef-probe/Sys32CefProbe.exe
           test -s cef-probe/Sys32CefProbe.dll
           test -s cef-probe/CEF-LICENSE.txt
@@ -127,5 +130,5 @@ jobs:
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.1 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Adds blank-frame detection, longer observation, composited preview and resource diagnostics. Tracker.gg widget visibility is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.2 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Adds provider-specific HTTPS resource policy for Tracker CDN and Google Fonts, stricter visible-frame checks, and policy regression tests. Tracker.gg widget visibility is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
           gh release edit "$tag" --draft=false --prerelease --latest=false

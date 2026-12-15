@@ -1,5 +1,6 @@
 // SYS32 experimental renderer. Original integration using the CEF public API.
 #include <windows.h>
+#include "provider_policy.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -27,21 +28,16 @@ namespace fs = std::filesystem;
 constexpr int Width=320, Height=180, Bytes=Width*Height*4;
 const char* Fixture="data:text/html,%3Chtml%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Atransparent%22%3E%3Cdiv%20style%3D%22width%3A40px%3Bheight%3A40px%3Bbackground%3Ared%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E%3C%2Fhtml%3E";
 
-bool TrackerUrl(const CefString& url,bool widgetOnly) {
+bool ProviderUrl(const sys32::browser::ProviderPolicy& policy,const CefString& url,bool widgetOnly) {
     CefURLParts p;
     if(!CefParseURL(url,p))return false;
     const auto scheme=CefString(&p.scheme).ToString();
     const auto host=CefString(&p.host).ToString();
     const auto port=CefString(&p.port).ToString();
     const auto path=CefString(&p.path).ToString();
-    if(scheme!="https"||(!port.empty()&&port!="443")||
-       !CefString(&p.username).empty()||!CefString(&p.password).empty())return false;
-    if(host!="tracker.gg"&&!host.ends_with(".tracker.gg"))return false;
-    if(!widgetOnly)return true;
-    // Restrict the prototype's top-level page to an official streaming widget.
-    if(host=="tracker.gg"||host=="www.tracker.gg")
-        return path.starts_with("/overlays/overlay/")&&path.size()>18;
-    return false;
+    const bool credentials=!CefString(&p.username).empty()||!CefString(&p.password).empty();
+    return widgetOnly?sys32::browser::NavigationAllowed(policy,scheme,host,port,credentials,path):
+        sys32::browser::ResourceAllowed(policy,scheme,host,port,credentials);
 }
 
 struct PixelStats {
@@ -72,7 +68,7 @@ class Probe final : public CefClient,public CefRenderHandler,public CefLifeSpanH
                     public CefLoadHandler,public CefRequestHandler,public CefResourceRequestHandler,
                     public CefPermissionHandler,public CefDownloadHandler,public CefDisplayHandler {
 public:
-    Probe(bool fixture,std::string url):fixture_(fixture),url_(std::move(url)){}
+    Probe(bool fixture,std::string url,const sys32::browser::ProviderPolicy& policy):fixture_(fixture),url_(std::move(url)),policy_(policy){}
     CefRefPtr<CefRenderHandler> GetRenderHandler() override{return this;}
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override{return this;}
     CefRefPtr<CefLoadHandler> GetLoadHandler() override{return this;}
@@ -124,8 +120,18 @@ public:
         CefRefPtr<CefRequest>,bool,bool,const CefString&,bool&) override{return this;}
     ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,CefRefPtr<CefCallback>) override{
         const auto method=req->GetMethod().ToString();
-        if(method!="GET"&&method!="HEAD"){++blockedMethods;return RV_CANCEL;}
-        if(Allowed(req->GetURL(),false))return RV_CONTINUE;
+        if(!sys32::browser::MethodAllowed(method)){++blockedMethods;return RV_CANCEL;}
+        if(Allowed(req->GetURL(),false)){
+            CefURLParts parts;
+            if(CefParseURL(req->GetURL(),parts)){
+                auto host=CefString(&parts.host).ToString();
+                if(!host.empty()){
+                    std::lock_guard<std::mutex> lock(resourceMutex);
+                    if(allowedHosts.size()<32||allowedHosts.contains(host))++allowedHosts[host];
+                }
+            }
+            return RV_CONTINUE;
+        }
         ++blockedResources;
         // Only public DNS-style host names, never URLs, paths, query strings or console text.
         CefURLParts parts;
@@ -146,6 +152,7 @@ public:
     std::string Diagnostics(){
         std::lock_guard<std::mutex> lock(resourceMutex);
         std::string result;
+        for(const auto& [host,count]:allowedHosts)result+="allowed_host="+host+" count="+std::to_string(count)+"\n";
         for(const auto& [host,count]:blockedHosts)result+="blocked_host="+host+" count="+std::to_string(count)+"\n";
         return result;
     }
@@ -159,12 +166,12 @@ public:
 
     bool Allowed(const CefString& url,bool main) const{
         // The fixture uses only the built-in data document. The optional network
-        // experiment uses the exact official widget URL, HTTPS Tracker.gg resources,
-        // and no unrelated host. Do not defeat verification or load private profiles.
+        // experiment uses the exact official widget URL and reviewed HTTPS
+        // provider dependencies, without unrelated hosts. Do not defeat verification or load private profiles.
         const auto value=url.ToString();
         if(fixture_)return value==url_||value=="about:blank";
-        if(main)return value==url_&&TrackerUrl(url,true);
-        return TrackerUrl(url,false)||value.starts_with("data:");
+        if(main)return value==url_&&ProviderUrl(policy_,url,true);
+        return ProviderUrl(policy_,url,false)||value.starts_with("data:");
     }
     void Start(){
         CefWindowInfo window;window.SetAsWindowless(nullptr);
@@ -183,11 +190,12 @@ public:
     int http=0,loadError=0,frames=0;
     std::atomic<int> blockedResources{0},blockedMethods{0},resourceFailures{0},resourceHttpErrors{0},consoleErrors{0};
     std::mutex resourceMutex;
-    std::map<std::string,int> blockedHosts;
+    std::map<std::string,int> blockedHosts,allowedHosts;
     Clock::time_point loadedAt{};
 private:
     const bool fixture_;
     const std::string url_;
+    const sys32::browser::ProviderPolicy policy_;
     IMPLEMENT_REFCOUNTING(Probe);
 };
 
@@ -258,13 +266,13 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         url.assign(data,static_cast<size_t>(input.gcount()));
         while(!url.empty()&&(url.back()=='\r'||url.back()=='\n'))url.pop_back();
         if(std::any_of(url.begin(),url.end(),[](unsigned char c){return c<=32||c==127;}))return 12;
-        if(!TrackerUrl(url,true))return 12;
+        if(!ProviderUrl(sys32::browser::Tracker,url,true))return 12;
     }
     CefSettings settings;settings.no_sandbox=false;settings.windowless_rendering_enabled=true;
     settings.command_line_args_disabled=true;settings.log_severity=LOGSEVERITY_DISABLE;
     CefString(&settings.root_cache_path)=(dir/L"profile").wstring();
     CefString(&settings.log_file)=(dir/L"cef.log").wstring();
-    CefRefPtr<Probe> probe=new Probe(fixture,url);
+    CefRefPtr<Probe> probe=new Probe(fixture,url,sys32::browser::Tracker);
     CefRefPtr<App> app=new App(probe);
     if(!CefInitialize(args,settings,app.get(),sandbox_info)){
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
@@ -274,7 +282,8 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     auto nextPaint=Clock::now();
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
         CefDoMessageLoopWork();
-        if(fixture?probe->FixturePixels():(probe->loaded&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&Analyze(probe->pixels).visible>=100&&Analyze(probe->pixels).variation>=16)){
+        const auto frameStats=Analyze(probe->pixels);
+        if(fixture?probe->FixturePixels():(probe->loaded&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&sys32::browser::VisibleContent(frameStats.visible,frameStats.nonblack,frameStats.variation))){
             ok=true;break;
         }
         if(!fixture&&probe->loaded&&probe->browser&&Clock::now()>=nextPaint){
@@ -303,7 +312,7 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     // Save diagnostic frames even when blank, but never report them as success.
     const bool saved=SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
-    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nhttp="<<http<<"\nload_error="<<loadError
+    status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nprovider_policy="<<(fixture?"fixture-only":"tracker.gg-v2")<<"\nhttp="<<http<<"\nload_error="<<loadError
           <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height
           <<"\nvisible_pixels="<<stats.visible<<"\ntransparent_pixels="<<stats.transparent
           <<"\nnonblack_pixels="<<stats.nonblack<<"\ncolor_range="<<stats.variation
