@@ -4,7 +4,7 @@ This experimental, separate Windows x64 application validates the sandboxed CEF 
 
 ## Build and run
 
-The independent **Experimental CEF browser probe** GitHub Actions workflow downloads the exact CEF version from the official CEF distribution, checks its upstream checksum, builds the native client DLL using the CEF sandbox bootstrap, renders a built-in transparent fixture and validates raw BGRA pixel color and alpha. On success download the workflow's **SYS32-CEF-Probe-windows-x64** artifact, extract it, and run in PowerShell 7:
+The independent **Experimental CEF browser probe** GitHub Actions workflow downloads the exact CEF version from the official CEF distribution, checks its upstream checksum, builds the native client DLL using the CEF sandbox bootstrap, renders a built-in transparent fixture and validates raw BGRA pixel color and alpha. On success the workflow publishes a standalone experimental prerelease `cef-probe-v0.1.0`, separate from the stable desktop version and automatic updates. Download `SYS32-CEF-Probe-windows-x64.zip` from that prerelease (or the workflow artifact), verify its supplied SHA-256, extract it, and run in PowerShell 7:
 
     .\Run-CEFProbe.ps1
 

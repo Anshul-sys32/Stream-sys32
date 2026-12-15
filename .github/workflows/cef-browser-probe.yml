@@ -35,11 +35,22 @@ jobs:
           $sdk=Join-Path $env:RUNNER_TEMP $name
           if(!(Test-Path -LiteralPath (Join-Path $sdk 'Release/bootstrap.exe'))){throw 'Sandboxed CEF bootstrap missing'}
           "CEF_ROOT=$sdk" >> $env:GITHUB_ENV
-          "CEF_ARCHIVE_SHA256=$((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash)" >> $env:GITHUB_ENV
+          $sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if($sha256 -ne '1DA0B9FE0E915BD41448939F944003D848F8D9E4D15C7D85D7A17CCE656B1A9A'){throw 'CEF SDK differs from pinned archive SHA256'}
+          "CEF_ARCHIVE_SHA256=$sha256" >> $env:GITHUB_ENV
       - name: Compile sandboxed CEF probe
         shell: pwsh
         run: |
-          cmake -S experiments/cef-browser -B build/cef-probe -G "Visual Studio 17 2022" -A x64 "-DCEF_ROOT=$env:CEF_ROOT" -DCMAKE_CONFIGURATION_TYPES=Release
+          $ErrorActionPreference='Stop'
+          $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $instances=@(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json)
+          if($instances.Count -ne 1 -or !$instances[0].installationPath){throw 'No supported MSVC x64 tools installed'}
+          $vs=$instances[0]
+          $major=([version]$vs.installationVersion).Major
+          $generator=switch($major){17{'Visual Studio 17 2022'} 18{'Visual Studio 18 2026'} default{throw "Unsupported Visual Studio major version $major"}}
+          if(-not ((cmake --help | Out-String).Contains($generator))){throw "Installed CMake does not support $generator"}
+          Write-Host "Building with $generator ($($vs.installationVersion))"
+          cmake -S experiments/cef-browser -B build/cef-probe -G $generator -A x64 "-DCMAKE_GENERATOR_INSTANCE=$($vs.installationPath)" "-DCEF_ROOT=$env:CEF_ROOT" -DCMAKE_CONFIGURATION_TYPES=Release
           if($LASTEXITCODE -ne 0){throw 'CEF configure failed'}
           cmake --build build/cef-probe --config Release --target Sys32CefProbe --parallel 2
           if($LASTEXITCODE -ne 0){throw 'CEF compile failed'}
@@ -76,3 +87,35 @@ jobs:
           path: build/cef-probe/Release/
           if-no-files-found: error
           retention-days: 14
+
+  publish-probe:
+    if: github.ref == 'refs/heads/main'
+    needs: windows-cef
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SYS32-CEF-Probe-windows-x64
+          path: cef-probe
+      - name: Publish separately versioned experimental prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=cef-probe-v0.1.0
+          test -s cef-probe/Sys32CefProbe.exe
+          test -s cef-probe/Sys32CefProbe.dll
+          test -s cef-probe/CEF-LICENSE.txt
+          tr -d '\r' < cef-probe/FIXTURE-RESULT.txt | grep -Fx 'result=rendered'
+          (cd cef-probe && zip -q -r ../SYS32-CEF-Probe-windows-x64.zip .)
+          sha256sum SYS32-CEF-Probe-windows-x64.zip > CEF-PROBE-SHA256SUMS.txt
+          if ! gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
+            actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
+            [[ "$actual" == "$GITHUB_SHA" ]]
+          fi
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.0 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Tracker.gg access is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
+          gh release edit "$tag" --draft=false --prerelease --latest=false
