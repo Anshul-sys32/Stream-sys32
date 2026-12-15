@@ -101,7 +101,7 @@ internal static class CefBrowserRuntime
                         }
                     }catch(IOException){publish(null);ready=false;}
                 }
-                else{if(ready){publish(null);ready=false;}if(start.Elapsed>TimeSpan.FromSeconds(40)&&state!="loading")break;}
+                else{if(ready){publish(null);ready=false;}if(start.Elapsed>TimeSpan.FromSeconds(40)){status("CEF frame heartbeat unavailable; reload explicitly.");break;}}
                 await Task.Delay(1000/source.RefreshFps,ct);
             }
             if(!ct.IsCancellationRequested&&!reload()&&proc.HasExited)
@@ -115,12 +115,14 @@ internal static class CefBrowserRuntime
         finally
         {
             publish(null);
+            bool stopped=true;
             if(proc!=null)
             {
                 try{File.WriteAllText(Path.Combine(work,"stop"),"stop");if(!proc.HasExited&&!await Task.Run(()=>proc.WaitForExit(10000))){proc.Kill(true);await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}}catch{}
+                try{stopped=proc.HasExited;}catch{stopped=false;}
                 proc.Dispose();
             }
-            try{Directory.Delete(work,true);}catch{}
+            if(stopped)try{Directory.Delete(work,true);}catch{}
         }
     }
 }

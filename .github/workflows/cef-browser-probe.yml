@@ -1,10 +1,6 @@
-name: Experimental CEF browser probe
+name: Optional CEF browser runtime
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'experiments/cef-browser/**'
-      - '.github/workflows/cef-browser-probe.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -82,6 +78,34 @@ jobs:
           $red=(10*320+10)*4
           $clear=(100*320+100)*4
           if($data[$red] -ge 10 -or $data[$red+1] -ge 10 -or $data[$red+2] -le 245 -or $data[$red+3] -le 245 -or $data[$clear+3] -ne 0){throw 'CEF color/alpha verification failed'}
+          # Exercise continuous delivery at the real widget-sized viewport.
+          $live=Join-Path $env:RUNNER_TEMP ('cef-live-'+[guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $live | Out-Null
+          $p=Start-Process -FilePath (Join-Path $runtime 'Sys32CefProbe.exe') -ArgumentList '--fixture','--live' -WorkingDirectory $live -Environment @{SYS32_CEF_PROBE_WORKSPACE=$live;SYS32_CEF_PARENT=[string]$PID;SYS32_CEF_WIDTH='800';SYS32_CEF_HEIGHT='200';SYS32_CEF_FPS='2'} -PassThru
+          try {
+            $deadline=[DateTime]::UtcNow.AddSeconds(40)
+            $liveFrame=Join-Path $live 'live-frame.bgra'
+            $liveState=Join-Path $live 'live-state.txt'
+            while([DateTime]::UtcNow -lt $deadline -and !$p.HasExited){
+              if((Test-Path -LiteralPath $liveFrame) -and (Test-Path -LiteralPath $liveState) -and (Get-Content -LiteralPath $liveState -Raw) -eq 'ready'){break}
+              Start-Sleep -Milliseconds 200
+            }
+            if($p.HasExited -or !(Test-Path -LiteralPath $liveFrame) -or (Get-Content -LiteralPath $liveState -Raw) -ne 'ready'){throw 'Continuous CEF frame not ready'}
+            $frame=[IO.File]::ReadAllBytes($liveFrame)
+            $red=(10*800+10)*4;$clear=(100*800+100)*4
+            if($frame.Length -ne 800*200*4 -or $frame[$red+2] -le 245 -or $frame[$red+3] -le 245 -or $frame[$clear+3] -ne 0){throw 'Live BGRA color/alpha validation failed'}
+            $heartbeat=(Get-Item -LiteralPath $liveState).LastWriteTimeUtc
+            Start-Sleep -Seconds 3
+            if((Get-Item -LiteralPath $liveState).LastWriteTimeUtc -le $heartbeat){throw 'Continuous CEF heartbeat stalled'}
+            New-Item -ItemType File -Path (Join-Path $live 'stop') | Out-Null
+            if(!$p.WaitForExit(15000) -or $p.ExitCode -ne 0){throw 'Continuous CEF shutdown failed'}
+            if((Get-Content -LiteralPath $liveState -Raw) -ne 'stopped'){throw 'Continuous CEF did not report clean shutdown'}
+            'live=rendered' | Set-Content (Join-Path $runtime 'LIVE-RESULT.txt') -Encoding ascii
+          } finally {
+            if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()}
+            $p.Dispose()
+            Remove-Item -LiteralPath $live -Recurse -Force -ErrorAction SilentlyContinue
+          }
           Copy-Item experiments/cef-browser/Run-CEFProbe.ps1 $runtime
           Copy-Item experiments/cef-browser/README.md $runtime
           "CEF SDK: $env:CEF_VERSION" | Set-Content (Join-Path $runtime 'BUILD-INFO.txt')
@@ -96,10 +120,10 @@ jobs:
           Copy-Item (Join-Path $work 'status.txt') (Join-Path $runtime 'FIXTURE-RESULT.txt')
       - uses: actions/upload-artifact@v4
         with:
-          name: SYS32-CEF-Probe-windows-x64
+          name: SYS32-CEF-Runtime-windows-x64
           path: build/cef-probe/Release/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   publish-probe:
     if: github.ref == 'refs/heads/main'
@@ -107,10 +131,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SYS32-CEF-Probe-windows-x64
+          name: SYS32-CEF-Runtime-windows-x64
           path: cef-probe
       - name: Publish separately versioned experimental prerelease
         env:
@@ -119,16 +144,38 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=cef-probe-v0.1.2
+          tag=cef-runtime-v0.2.0
           test -s cef-probe/Sys32CefProbe.exe
           test -s cef-probe/Sys32CefProbe.dll
           test -s cef-probe/CEF-LICENSE.txt
           tr -d '\r' < cef-probe/FIXTURE-RESULT.txt | grep -Fx 'result=rendered'
-          (cd cef-probe && zip -q -r ../SYS32-CEF-Probe-windows-x64.zip .)
-          sha256sum SYS32-CEF-Probe-windows-x64.zip > CEF-PROBE-SHA256SUMS.txt
+          tr -d '\r' < cef-probe/LIVE-RESULT.txt | grep -Fx 'live=rendered'
+          (cd cef-probe && zip -q -r ../SYS32-CEF-Runtime-windows-x64.zip .)
+          sha256sum SYS32-CEF-Runtime-windows-x64.zip > CEF-RUNTIME-SHA256SUMS.txt
           if ! gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.2 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Adds provider-specific HTTPS resource policy for Tracker CDN and Google Fonts, stricter visible-frame checks, and policy regression tests. Tracker.gg widget visibility is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Runtime v0.2.0 (experimental)" --notes "Optional sandboxed CEF backend for Stream-sys32 v0.4.85+. Standalone fixture and continuous 800x200 BGRA delivery, heartbeat and clean shutdown passed. Install from Browser Source settings; no PowerShell required for desktop use. Real provider content still requires visual verification. Separate from the desktop installer." SYS32-CEF-Runtime-windows-x64.zip CEF-RUNTIME-SHA256SUMS.txt
           gh release edit "$tag" --draft=false --prerelease --latest=false
+
+      - name: Remove superseded experimental downloads and redundant CI artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only after replacement runtime is published; retain the known-good
+          # v0.1.2 rollback probe, all stable releases, all git tags and source history.
+          gh release view cef-runtime-v0.2.0 --json isDraft --jq '.isDraft' | grep -Fx false
+          for old in cef-probe-v0.1.0 cef-probe-v0.1.1; do
+            if gh release view "$old" --json isPrerelease,isDraft --jq '(.isPrerelease and (.isDraft|not))' 2>/dev/null | grep -Fx true; then
+              gh release delete "$old" --yes
+            fi
+          done
+          for run in 49472311121 49474903592 49477257286 49479084011 "$GITHUB_RUN_ID"; do
+            gh api --paginate "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="SYS32-CEF-Probe-windows-x64" or .name=="SYS32-CEF-Runtime-windows-x64") | .id' | while read -r id; do
+              gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$id" || echo "::warning::Could not delete redundant CEF artifact $id"
+            done
+          done

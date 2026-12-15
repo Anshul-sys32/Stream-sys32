@@ -41,7 +41,7 @@ public partial class MainWindow
         browserExtensionLoading=true;try{BrowserShowLive.IsChecked=browserExtension.ShowInLiveControls;BrowserModeChoice.ItemsSource=DefaultBrowserCompatibility.Modes;BrowserModeChoice.SelectedItem=BrowserRendererMode;BrowserModeChoice.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring;}finally{browserExtensionLoading=false;}
         InstallCefButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring&&!CefBrowserRuntime.Installed;
         InstallCefButton.Content=CefBrowserRuntime.Installed?"CEF runtime installed":"Install optional CEF runtime";
-        RemoveCefButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring&&CefBrowserRuntime.Installed;
+        RemoveCefButton.IsEnabled=installed&&BrowserExtensionIdle&&!monitoring&&Directory.Exists(CefBrowserRuntime.Runtime);
         var frames=session?.BrowserFrames;
         BrowserReloadButton.IsEnabled=installed&&frames!=null&&BrowserLiveEditor;
         BrowserLiveStatus.Text=frames==null?"No active browser overlays.":$"{frames.ReadyCount} / {frames.SourceCount} browser overlays ready.";

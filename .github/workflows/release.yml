@@ -257,8 +257,17 @@ jobs:
           name: android-tls-runtime-results
           path: android/app/build/outputs/androidTest-results/connected/
 
+  cef-runtime:
+    needs: version
+    if: needs.version.outputs.version == '0.4.85'
+    uses: ./.github/workflows/cef-browser-probe.yml
+    permissions:
+      contents: write
+      actions: write
+
   publish:
-    needs: [version, windows, android, android-tls-runtime, scene-composition]
+    needs: [version, windows, android, android-tls-runtime, scene-composition, cef-runtime]
+    if: ${{ always() && needs.version.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.android-tls-runtime.result == 'success' && needs.scene-composition.result == 'success' && (needs.cef-runtime.result == 'success' || needs.cef-runtime.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

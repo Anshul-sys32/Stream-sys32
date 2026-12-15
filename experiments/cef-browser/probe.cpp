@@ -45,7 +45,7 @@ struct PixelStats {
 };
 PixelStats Analyze(const std::vector<unsigned char>& pixels){
     PixelStats stats;
-    if(pixels.size()!=Bytes)return stats;
+    if(pixels.size()!=static_cast<size_t>(Bytes))return stats;
     // Analyze the actual composition over a neutral gray background, not the
     // raw RGB channels of transparent pixels. Uniform opaque pages also fail.
     const auto composite=[](unsigned char channel,unsigned char alpha){
@@ -180,7 +180,7 @@ public:
         if(!CefBrowserHost::CreateBrowserSync(window,this,url_,settings,nullptr,nullptr))failed=true;
     }
     bool FixturePixels() const{
-        if(pixels.size()!=Bytes)return false;
+        if(pixels.size()!=static_cast<size_t>(Bytes))return false;
         const size_t red=(10*Width+10)*4,clear=(100*Width+100)*4;
         return pixels[red]<10&&pixels[red+1]<10&&pixels[red+2]>245&&pixels[red+3]>245&&pixels[clear+3]==0;
     }
@@ -229,7 +229,7 @@ int ReadIntEnv(const wchar_t* key,int fallback,int low,int high){
     return end&&!*end&&parsed>=low&&parsed<=high?static_cast<int>(parsed):-1;
 }
 bool SaveFrame(const fs::path& dir,const std::vector<unsigned char>& pixels){
-    if(pixels.size()!=Bytes)return false;
+    if(pixels.size()!=static_cast<size_t>(Bytes))return false;
     std::ofstream raw(dir/L"frame.bgra",std::ios::binary);
     raw.write(reinterpret_cast<const char*>(pixels.data()),Bytes);
     BITMAPFILEHEADER file{};BITMAPINFOHEADER info{};
