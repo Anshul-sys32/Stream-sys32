@@ -34,6 +34,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control","no-store")
             self.end_headers()
             return
+        if self.path == "/limited":
+            with counter.with_name("navigation.txt").open("a",encoding="ascii") as out:
+                out.write("navigation\n")
         page={"/":PAGE,"/animated":ANIMATED,"/limited":LIMITED}.get(self.path)
         if page is None:
             self.send_error(404)

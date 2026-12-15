@@ -69,7 +69,7 @@ try{
         try{
             if(!$run.Process.WaitForExit(10000) -or $run.Process.ExitCode -ne 18){throw 'Cooldown did not block new renderer'}
             if((Read-Shared (Join-Path $run.Directory 'live-state.txt')) -ne "rate-limited;until=$until"){throw 'Cooldown deadline changed'}
-            if(@(Get-Content -LiteralPath $requests).Count -ne $count){throw 'Network request sent during cooldown'}
+            if(@(Get-Content -LiteralPath $requests).Count -ne $count -or @(Get-Content -LiteralPath (Join-Path $work 'navigation.txt')).Count -ne 1){throw 'Network request sent during cooldown'}
             if(Test-Path -LiteralPath (Join-Path $run.Directory 'profile')){throw 'CEF initialized during cooldown'}
         }finally{Cleanup $run}
     }

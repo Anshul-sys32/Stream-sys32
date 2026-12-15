@@ -1,4 +1,5 @@
 #include "provider_policy.h"
+#include "provider_cooldown.h"
 using namespace sys32::browser;
 static_assert(ResourceAllowed(Tracker,"https","trackercdn.com","",false));
 static_assert(ResourceAllowed(Tracker,"https","cdn.trackercdn.com","443",false));
@@ -56,4 +57,14 @@ static_assert(CompatibilityResource(local,local));
 static_assert(!CompatibilityResource({"http","localhost","9001",false},local));
 static_assert(CompatibilityMethod("POST",false)&&CompatibilityMethod("OPTIONS",false)&&!CompatibilityMethod("POST",true));
 static_assert(!CompatibilityMethod("CONNECT",false)&&!CompatibilityMethod("TRACE",false));
-int main(){return 0;}
+int main(){
+    using namespace sys32::browser;
+    const int64_t now=784111700;
+    if(RetryAfterDeadline("120",now)!=now+120||RetryAfterDeadline("",now)!=now+300||
+       RetryAfterDeadline("0",now)!=now+1||RetryAfterDeadline("Sun, 06 Nov 1994 08:49:37 GMT",now)!=784111777||
+       RetryAfterDeadline("invalid",now)!=now+300||RetryAfterDeadline("9999999999999999999999",now)!=MaxUnixSeconds)return 1;
+    if(CooldownKey({"https","api.tracker.gg","",false})!="tracker.gg"||
+       CooldownKey({"https","www.tracker.gg","",false})!="tracker.gg"||
+       CooldownKey({"https","example.com","",false})!="example.com")return 2;
+    return 0;
+}
