@@ -188,9 +188,8 @@ public partial class MainWindow : Window
         if(!monitoring)return;
         LivePreviewCard.BringIntoView();LivePreviewCard.Focus();
     }
-    private void SidebarNavigate(object sender,RoutedEventArgs e)
+    private void NavigateStudio(string key,object sender,RoutedEventArgs e)
     {
-        if(sender is not Button b||b.Tag is not string key)return;
         if(key=="help"){ShowFirstStreamGuide(sender,e);return;}
         if(key=="settings"&&monitoring){OpenSettings(sender,e);return;}
         if(key is "monitor" or "logs")
@@ -217,26 +216,6 @@ public partial class MainWindow : Window
             case "profiles":NavigateCard(5);NavigateCard(10);break;
         }
         RefreshWorkflow();
-    }
-    private void RefreshSidebar(int page,bool busy)
-    {
-        if(NavHome==null||NavHelp==null)return;
-        bool locked=busy||session!=null||monitoring&&StopButton.IsEnabled;
-        var navs=new[]{NavHome,NavSetup,NavDestinations,NavScenes,NavMonitor,NavSettings,NavProfiles,NavLogs};
-        Button? selected=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsPage)||ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)&&!ReferenceEquals(liveDetailRoot,MoreControlsPage)?NavSettings:WorkflowMonitor.SelectedIndex==3?NavLogs:NavMonitor):
-            ReferenceEquals(Config.SelectedItem,StudioHomePage)?NavHome:
-            page is 0 or 1 or 13 or 33?NavSetup:page is 2 or 17 or 41 or 42?NavDestinations:page is 3 or 34 or 35 or 36?NavScenes:
-            page==4?NavSetup:page==10||workflowParents.Contains(10)?NavProfiles:NavSettings;
-        foreach(var nav in navs)
-        {
-            bool liveNav=nav==NavMonitor||nav==NavLogs;
-            nav.IsEnabled=liveNav||nav==NavSettings?(monitoring||!locked):!locked;
-            bool current=nav==selected;
-            // The selected page gets the aurora gradient; every other item falls back to the style's transparent look.
-            if(current){nav.SetResourceReference(Control.BackgroundProperty,"AuroraBrush");nav.SetResourceReference(Control.BorderBrushProperty,"AccentBrush");}
-            else{nav.ClearValue(Control.BackgroundProperty);nav.ClearValue(Control.BorderBrushProperty);}
-            nav.SetResourceReference(Control.ForegroundProperty,current?"OnPrimaryBrush":"InkBrush");
-        }
     }
     private void FocusLiveDestinations(object sender,RoutedEventArgs e)
     {
@@ -288,23 +267,14 @@ public partial class MainWindow : Window
     private void RelayStressChanged(object sender,RoutedEventArgs e)=>RefreshWorkflow();
     private void RefreshWorkflow()
     {
-        if (WorkflowStage==null || WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
+        if (WorkflowBack==null || WorkflowNext==null || WorkflowSummary==null || StopButton==null || StartButton==null || Config==null || WorkflowMonitor==null) return;
         int page=Config.SelectedIndex;
         RefreshLiveShortcutRestrictions();
         RefreshAboutUpdateAvailability();
         RefreshExtensionAvailability();
-        RefreshSidebar(page,!Config.IsEnabled);
         RefreshStudioWorkspace();
-        string[] stages={"Setup","Display & apps","Destinations","Scenes","Go live"};
         bool busy=!Config.IsEnabled;
         bool root=workflowParents.Count==0;
-        bool youtubeDestinationPage=page is 17 or 41;
-        int step=monitoring?7:page==13?1:page==33?3:youtubeDestinationPage?4:page is 0 or 1?page+1:page is >=2 and <5?page+2:0;
-        string stage=monitoring?(WorkflowMonitor.SelectedIndex==0?"LIVE STUDIO":((WorkflowMonitor.SelectedItem as TabItem)?.Header?.ToString()??"Live studio").ToUpperInvariant()):page==13?"CONNECTION SETUP":page==33?"AUDIO & CAMERA":youtubeDestinationPage?"DESTINATIONS":page is >=0 and <5?stages[page].ToUpperInvariant():((Config.SelectedItem as TabItem)?.Header?.ToString()??"Settings").ToUpperInvariant();
-        WorkflowStage.Text=monitoring?stage:step>0?$"{step} / 7 · {stage}":stage;
-        if(WorkflowProgress!=null){WorkflowProgress.Value=step;WorkflowProgress.Visibility=!monitoring&&step>0?Visibility.Visible:Visibility.Collapsed;}
-        WorkflowSettings.Visibility=!monitoring&&root&&(page is >=0 and <5 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
-        WorkflowSettings.IsEnabled=!busy;
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0&&!ReferenceEquals(Config.SelectedItem,StudioHomePage)?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;

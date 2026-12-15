@@ -15,12 +15,9 @@ public partial class MainWindow
     private bool studioVertical,studioUpdating,studioWasHome;
     private void RefreshStudioWorkspace()
     {
-        if(StudioHomeWorkspace==null||StudioLiveWorkspace==null||StudioSidebarWidth==null||Config==null||WorkflowMonitor==null)return;
+        if(StudioHomeWorkspace==null||StudioLiveWorkspace==null||Config==null||WorkflowMonitor==null)return;
         bool home=!monitoring&&ReferenceEquals(Config.SelectedItem,StudioHomePage);
         bool workspace=home||monitoring&&WorkflowMonitor.SelectedIndex==0;
-        StudioLegacySidebar.Visibility=workspace?Visibility.Collapsed:Visibility.Visible;
-        StudioSidebarWidth.Width=new GridLength(workspace?0:174);
-        StudioSidebarGap.Width=new GridLength(workspace?0:14);
         StudioRoot.Margin=new Thickness(6);
         StudioHeader.Margin=new Thickness(0,0,0,3);
         StudioFooter.Margin=new Thickness(0,3,0,0);
@@ -151,6 +148,19 @@ public partial class MainWindow
             }
         }
         ApplyTheme(StudioPalette.DefaultId);
+        // Exercise the actual header command and every configuration surface.
+        StudioShellCommand(new Button{Tag="destinations"},new RoutedEventArgs());
+        if(Config.SelectedIndex!=2||StudioPageHeader.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Destination command did not open the Studio page host.");
+        Check(StudioRoot,1280,680);
+        ReturnStudio();
+        if(!ReferenceEquals(Config.SelectedItem,StudioHomePage)||StudioPageHeader.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Destination page did not return to the Studio workspace.");
+        foreach(var page in Config.Items.OfType<TabItem>().ToArray()){
+            Config.SelectedItem=page;RefreshWorkflow();
+            if(StudioPageHeader.Visibility!=(ReferenceEquals(page,StudioHomePage)?Visibility.Collapsed:Visibility.Visible))
+                throw new InvalidOperationException("Inconsistent Studio page host: "+page.Header);
+        }
         foreach(var size in new[]{new Size(1280,680),new Size(1920,1040),new Size(3840,2120),new Size(1000,580)}){
             monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
             Check(StudioHomeWorkspace,size.Width,size.Height);Check(StudioRoot,size.Width,size.Height);
