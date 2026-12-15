@@ -52,6 +52,8 @@ public partial class MainWindow : Window
         StopHotkeyEnabled.Unchecked+=EmergencyShortcutChanged;
         LoadOfficialPlatformOAuth();
         InitLiveControls();
+        PreviewKeyDown+=StudioShellKeyDown;
+        SizeChanged+=(_,_)=>FitStudioDocks();
         LoadCaptureDisplays();
         LoadLayoutSettings();layoutReady=true;RefreshLayoutStatus();LoadCustomScenes();
         foreach(var id in sceneShortcuts.Keys.Where(id=>FindCustom(id)==null).ToArray())sceneShortcuts.Remove(id);

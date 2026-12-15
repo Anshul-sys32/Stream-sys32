@@ -50,6 +50,45 @@ public partial class MainWindow
         catch{LayoutStatus.Text="Layout is available for this session, but saving to disk failed.";}
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}
     }
+    // Update only the existing validated composition model. Nothing here
+    // mutates an active native encoder or changes capture authorization.
+    private void StudioChangeLayer(LayoutLayer layer,string command)
+    {
+        if(!SceneEditIdle)return;
+        if(command=="lock"){
+            if(!studioLocked.Add(layer))studioLocked.Remove(layer);
+            RenderStudioLayout();return;
+        }
+        if(studioLocked.Contains(layer)){StudioEditStatus.Text="Unlock the source first.";return;}
+        var saved=FindCustom((StudioSceneChoices.SelectedItem as StudioSceneChoice)?.Id);
+        var pair=saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:SceneLayouts.Default());
+        var orientation=pair.For(studioVertical);
+        var list=orientation.Layers.ToList();int index=list.FindIndex(l=>ReferenceEquals(l,layer));
+        // Default layouts are freshly allocated, so match by value if necessary.
+        if(index<0)index=list.IndexOf(layer);if(index<0)return;
+        try{
+            switch(command){
+                case "eye":list[index]=layer with{Visible=!layer.Visible};break;
+                case "up":case "down":
+                    int next=index+(command=="up"?1:-1);
+                    if(next<0||next>=list.Count||studioLocked.Contains(list[next]))return;
+                    (list[index],list[next])=(list[next],list[index]);break;
+                case "center":list[index]=layer with{X=(orientation.Width-layer.Width)/2,Y=(orientation.Height-layer.Height)/2};break;
+                case "reset":
+                    var standard=SceneLayout.Default(studioVertical).Layers.FirstOrDefault(l=>l.Source==layer.Source);
+                    list[index]=standard==null?layer with{X=0,Y=0,Crop=new()}:layer with{X=standard.X,Y=standard.Y,Width=standard.Width,Height=standard.Height,Crop=new(),CameraRoundness=0};break;
+                case "apply":
+                    int Value(System.Windows.Controls.TextBox field)=>int.Parse(field.Text,System.Globalization.CultureInfo.InvariantCulture);
+                    list[index]=layer with{X=Value(StudioEditX),Y=Value(StudioEditY),Width=Value(StudioEditWidth),Height=Value(StudioEditHeight),CameraRoundness=layer.Source==LayoutSource.Camera?Value(StudioEditRadius):0};break;
+                default:return;
+            }
+            var updated=orientation with{Layers=list.ToArray()};
+            var result=studioVertical?pair with{Vertical=updated}:pair with{Horizontal=updated};result.Validate();
+            if(saved!=null){CustomSceneLibrary.ValidateLayouts(result);int i=customScenes.FindIndex(s=>s.Id==saved.Id);if(i<0)return;customScenes[i]=saved with{Layouts=result};SaveCustomScenes();}
+            else{layouts=result;UseCustomLayout.IsChecked=true;SaveLayoutSettings();}
+            RenderStudioLayout();StudioEditStatus.Text="Layout updated.";
+        }catch(Exception ex) when(ex is ArgumentException or FormatException or OverflowException){StudioEditStatus.Text=ex.Message;}
+    }
     private bool layoutReady;
     private void LayoutEnabledChanged(object sender,RoutedEventArgs e)
     {

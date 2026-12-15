@@ -21,10 +21,11 @@ public partial class MainWindow
         StudioLegacySidebar.Visibility=workspace?Visibility.Collapsed:Visibility.Visible;
         StudioSidebarWidth.Width=new GridLength(workspace?0:174);
         StudioSidebarGap.Width=new GridLength(workspace?0:14);
-        StudioRoot.Margin=new Thickness(workspace?8:14);
-        StudioHeader.Margin=new Thickness(0,0,0,workspace?5:12);
-        StudioFooter.Margin=new Thickness(0,workspace?5:16,0,0);
-        StudioFooter.Padding=workspace?new Thickness(8,4,8,4):new Thickness(16,12,16,12);
+        StudioRoot.Margin=new Thickness(6);
+        StudioHeader.Margin=new Thickness(0,0,0,3);
+        StudioFooter.Margin=new Thickness(0,3,0,0);
+        StudioFooter.Padding=new Thickness(6,3,6,3);
+        RefreshStudioShell(home,workspace);
         if(home&&!studioWasHome)RefreshStudioSceneList();
         studioWasHome=home;
         if(home)StudioSetupSummary.Text=SelectedRouteSummary.Text+" · "+SelectedOutputHeight+"p / "+FpsValue.Text+" fps";
@@ -50,8 +51,9 @@ public partial class MainWindow
         if(studioUpdating||StudioLayerName==null)return;
         if(e.NewValue is TreeViewItem {Tag:LayoutLayer layer}){
             StudioLayerName.Text=layer.Name;
-            StudioLayerDetails.Text=$"{layer.Source}\n{(layer.Visible?"Visible":"Hidden")}\nX {layer.X} · Y {layer.Y}\n{layer.Width} × {layer.Height} px\nCrop L/T/R/B\n{layer.Crop.Left} / {layer.Crop.Top} / {layer.Crop.Right} / {layer.Crop.Bottom}%";
-        }else{StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";}
+            StudioLayerDetails.Text=$"{layer.Source} · {(layer.Visible?"Visible":"Hidden")} · Crop {layer.Crop.Left}/{layer.Crop.Top}/{layer.Crop.Right}/{layer.Crop.Bottom}%";
+            LoadStudioInspector(layer);
+        }else{StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";LoadStudioInspector(null);}
     }
     private void RenderStudioLayout()
     {
@@ -62,7 +64,7 @@ public partial class MainWindow
         StudioCanvasTitle.Text=$"LAYOUT · {layout.Width} × {layout.Height}";
         StudioLayoutCanvas.Width=layout.Width;StudioLayoutCanvas.Height=layout.Height;
         StudioLayoutCanvas.Children.Clear();StudioSourceTree.Items.Clear();
-        StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";
+        StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";LoadStudioInspector(null);
         // This is a structural preview, not a screenshot or a live media source.
         // Preserve the actual layer order in the tree, even when categories alternate.
         TreeViewItem? group=null;string? category=null;
@@ -72,7 +74,7 @@ public partial class MainWindow
                 category=next;group=new TreeViewItem{Header=next,IsExpanded=true,Style=(Style)FindResource("StudioSourceTreeItem")};StudioSourceTree.Items.Add(group);
             }
             var label=new TextBlock{Text=(layer.Visible?"":"[Hidden] ")+layer.Name,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=170,ToolTip=layer.Name};
-            group!.Items.Add(new TreeViewItem{Header=label,Tag=layer,Style=(Style)FindResource("StudioSourceTreeItem")});
+            group!.Items.Add(new TreeViewItem{Header=StudioSourceRow(label,layer),Tag=layer,Style=(Style)FindResource("StudioSourceTreeItem")});
         }
         foreach(var layer in layout.Layers.Where(l=>l.Visible)){
             var edge=new SolidColorBrush(layer.Source switch{LayoutSource.Camera=>Color.FromRgb(16,185,129),LayoutSource.Browser=>Color.FromRgb(56,189,248),_=>Color.FromRgb(100,116,139)});
@@ -80,6 +82,7 @@ public partial class MainWindow
             shape.Child=new TextBlock{Text=layer.Name,FontSize=Math.Clamp(layer.Width/15d,18,42),Foreground=Brushes.White,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis};
             Canvas.SetLeft(shape,layer.X);Canvas.SetTop(shape,layer.Y);StudioLayoutCanvas.Children.Add(shape);
         }
+        DrawStudioGuides(layout);
     }
     private void StudioAddScene(object sender,RoutedEventArgs e){CreateCustomScene(sender,e);RefreshStudioSceneList();}
     private void StudioEditScene(object sender,RoutedEventArgs e)
@@ -148,7 +151,7 @@ public partial class MainWindow
             }
         }
         ApplyTheme(StudioPalette.DefaultId);
-        foreach(var size in new[]{new Size(1320,800),new Size(1000,580)}){
+        foreach(var size in new[]{new Size(1280,680),new Size(1920,1040),new Size(3840,2120),new Size(1000,580)}){
             monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
             Check(StudioHomeWorkspace,size.Width,size.Height);
             monitoring=true;Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();

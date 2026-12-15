@@ -56,6 +56,9 @@ internal sealed class StreamingSession
     public bool CanChangeEnhancement=>config.LiveEnhancement!=null&&!IsStopping&&!Completion.IsCompleted;
     internal Task<bool>? ApplyEnhancement(VideoEnhancement? filter)=>CanChangeEnhancement?config.LiveEnhancement!.TryRequest(filter):null;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int,NativeVideoSample> nativeVideoSamples=new();
+    public string StudioMeasuredFps=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Fps.ToString("F1")));
+    public string StudioSkippedFrames=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Skipped.ToString()));
+    public string StudioGpuStatus=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Gpu<0?"—":$"{x.Value.Gpu:F0}% / {x.Value.Encoder:F0}%"));
     public string NativeVideoSummary=>string.Join("\n",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>$"Group {x.Key+1}: {x.Value.Fps:F1}/{x.Value.TargetFps} fps · encode {x.Value.EncodeMs:F2} ms avg / {x.Value.MaxEncodeMs:F1} ms max · misses {x.Value.Misses}, skipped {x.Value.Skipped}, repeats {x.Value.Repeated}, slate {x.Value.Slates}"+(x.Value.Gpu>=0?$" · GPU {x.Value.Gpu:F0}% / encode {x.Value.Encoder:F0}%":"")));
     public bool NativePreviewAvailable=>config.NativeFull&&config.NativeEngine?.Version is "0.1.4" or "0.2.0" or "0.2.1" or "0.2.2" or "0.2.4" or "0.2.5" or "0.2.6" or "0.2.7" or "0.2.8";
     public int ConfiguredKbps=>nativeRates.Count==1?nativeRates.Values.First().Applied:config.Bitrate;

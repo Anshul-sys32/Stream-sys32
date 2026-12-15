@@ -53,6 +53,8 @@ public partial class MainWindow
         RenderLiveAudioMixer(active);
         RenderSceneControls();
         RenderLiveDashboard(active);
+        RefreshStudioTelemetry(active);
+        RefreshStudioChat();
         RenderLiveRate(active);
         YouTubePublishButton.IsEnabled=active!=null&&!active.IsRelayTest&&!active.Completion.IsCompleted&&youtubeOperation==null&&youtube?.IsConnected==true&&autoYouTubeTask is not {IsCompleted:false};
         YouTubePublishButton.ToolTip=active==null?"Start streaming from the setup review first.": "Checks YouTube ingest before publishing the selected broadcast.";
