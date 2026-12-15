@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using StreamSys32.Studio;
+using Canvas=System.Windows.Controls.Canvas;
 
 namespace StreamSys32.Desktop;
 
@@ -23,7 +24,7 @@ public partial class MainWindow
         StudioRoot.Margin=new Thickness(workspace?8:14);
         StudioHeader.Margin=new Thickness(0,0,0,workspace?5:12);
         StudioFooter.Margin=new Thickness(0,workspace?5:16,0,0);
-        StudioFooter.Padding=workspace?new Thickness(8,4):new Thickness(16,12);
+        StudioFooter.Padding=workspace?new Thickness(8,4,8,4):new Thickness(16,12,16,12);
         if(home&&!studioWasHome)RefreshStudioSceneList();
         studioWasHome=home;
         if(home)StudioSetupSummary.Text=SelectedRouteSummary.Text+" · "+SelectedOutputHeight+"p / "+FpsValue.Text+" fps";
