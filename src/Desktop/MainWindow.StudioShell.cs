@@ -154,8 +154,11 @@ public partial class MainWindow
     private FrameworkElement StudioSourceRow(TextBlock label,LayoutLayer layer)
     {
         var row=new DockPanel();
-        foreach(var action in new[]{("↓","down"),("↑","up"),(StudioLayerLocked(layer)?"🔒":"Lock","lock"),(layer.Visible?"Eye":"Off","eye")}){
-            var b=new Button{Content=action.Item1,ToolTip=action.Item2,FontSize=10,Padding=new Thickness(2),Margin=new Thickness(1),MinWidth=22,MinHeight=24,Style=(Style)FindResource("StudioCompactButton")};
+        // Labels name the action a click performs; Item2 is the command passed to StudioChangeLayer.
+        bool locked=StudioLayerLocked(layer);
+        foreach(var action in new[]{("↓","down","Move source down"),("↑","up","Move source up"),(locked?"Unlock":"Lock","lock",locked?"Unlock source":"Lock source"),(layer.Visible?"Hide":"Show","eye",layer.Visible?"Hide source":"Show source")}){
+            var b=new Button{Content=action.Item1,ToolTip=action.Item3,FontSize=11,Padding=new Thickness(3),Margin=new Thickness(1),MinWidth=22,MinHeight=24,Style=(Style)FindResource("StudioCompactButton")};
+            System.Windows.Automation.AutomationProperties.SetName(b,action.Item3);
             DockPanel.SetDock(b,Dock.Right);b.Click+=(_,e)=>{StudioChangeLayer(layer,action.Item2);e.Handled=true;};row.Children.Add(b);
         }
         label.MaxWidth=double.PositiveInfinity;label.FontSize=11;row.Children.Add(label);return row;
