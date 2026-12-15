@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     private long monitorStarted,monitorEnded;
     private StreamingSession? dashboardSession;
-    private readonly List<(TextBlock State,TextBlock Detail)> dashboardRows=new();
+    private readonly List<(TextBlock State,TextBlock Detail,System.Windows.Shapes.Ellipse Dot)> dashboardRows=new();
     private void RenderLiveDashboard(StreamingSession? active)
     {
         if(LiveCaptureState==null)return;
@@ -52,11 +52,17 @@ public partial class MainWindow
                 var left=new StackPanel();left.Children.Add(label);left.Children.Add(format);
                 var identity=new DockPanel();var mark=StudioIcon.PlatformMark(active?.DestinationPlatform(dashboardRows.Count));DockPanel.SetDock(mark,Dock.Left);identity.Children.Add(mark);identity.Children.Add(left);row.Children.Add(identity);
                 var status=new TextBlock{Text=view.State,FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Right};
+                // The dot repeats the state color for quick scanning; the state text always accompanies it.
+                var dot=new System.Windows.Shapes.Ellipse{Width=9,Height=9,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+                var statusLine=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};statusLine.Children.Add(dot);statusLine.Children.Add(status);
                 var detail=new TextBlock{Text=view.Detail,FontSize=12,TextAlignment=TextAlignment.Right,TextWrapping=TextWrapping.Wrap,MaxWidth=480};
                 detail.SetResourceReference(TextBlock.ForegroundProperty,"MutedBrush");
-                var right=new StackPanel{Margin=new Thickness(16,0,0,0)};right.Children.Add(status);right.Children.Add(detail);Grid.SetColumn(right,1);row.Children.Add(right);
-                LiveDestinationRows.Children.Add(new Border{Child=row,Padding=new Thickness(0,5,0,5)});
-                dashboardRows.Add((status,detail));
+                var right=new StackPanel{Margin=new Thickness(16,0,0,0)};right.Children.Add(statusLine);right.Children.Add(detail);Grid.SetColumn(right,1);row.Children.Add(right);
+                bool lastRow=dashboardRows.Count==views.Count-1;
+                var shell=new Border{Child=row,Padding=new Thickness(0,5,0,5),BorderThickness=new Thickness(0,0,0,lastRow?0:1)};
+                shell.SetResourceReference(Border.BorderBrushProperty,"HoverBrush");
+                LiveDestinationRows.Children.Add(shell);
+                dashboardRows.Add((status,detail,dot));
             }
         }
         LiveNoDestinations.Visibility=views.Count==0?Visibility.Visible:Visibility.Collapsed;
@@ -64,7 +70,9 @@ public partial class MainWindow
         {
             var view=views[i];var row=dashboardRows[i];
             row.State.Text=view.State;row.Detail.Text=view.Detail;
-            row.State.SetResourceReference(TextBlock.ForegroundProperty,view.Sending?"SuccessBrush":view.Warning?"WarningBrush":"MutedBrush");
+            string tone=view.Sending?"SuccessBrush":view.Warning?"WarningBrush":"MutedBrush";
+            row.State.SetResourceReference(TextBlock.ForegroundProperty,tone);
+            row.Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,tone);
         }
     }
     private void CopyLiveLog(object sender,RoutedEventArgs e)
