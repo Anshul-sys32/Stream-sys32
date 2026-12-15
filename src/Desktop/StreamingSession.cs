@@ -56,6 +56,7 @@ internal sealed class StreamingSession
     public bool CanChangeEnhancement=>config.LiveEnhancement!=null&&!IsStopping&&!Completion.IsCompleted;
     internal Task<bool>? ApplyEnhancement(VideoEnhancement? filter)=>CanChangeEnhancement?config.LiveEnhancement!.TryRequest(filter):null;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int,NativeVideoSample> nativeVideoSamples=new();
+    public string StudioRelayStatus=>route.Mode==RouteMode.Default?"Relay: direct":route.Mode==RouteMode.Interface?"Relay: dedicated":route.Mode==RouteMode.AndroidFanout?(DestinationViews().Any(v=>v.Sending)?"Relay: sending":DestinationViews().Any(v=>v.Warning)?"Relay: recovering":"Relay: waiting"):"Relay: tunnel";
     public string StudioMeasuredFps=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Fps.ToString("F1")));
     public string StudioSkippedFrames=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Skipped.ToString()));
     public string StudioGpuStatus=>nativeVideoSamples.IsEmpty?"—":string.Join(" / ",nativeVideoSamples.OrderBy(x=>x.Key).Select(x=>x.Value.Gpu<0?"—":$"{x.Value.Gpu:F0}% / {x.Value.Encoder:F0}%"));

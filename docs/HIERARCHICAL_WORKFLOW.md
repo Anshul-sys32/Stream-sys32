@@ -1,9 +1,9 @@
-# Studio navigation design
+# Fixed-viewport Studio navigation (v0.5.2)
 
-Inspired by GNOME HIG hierarchical navigation and progressive disclosure, HandBrake's focused task setup, and OBS's separation of scenes and live controls. Original Stream-sys32 styling and streaming architecture are retained.
+The Windows shell is a four-row native WPF Grid with layout rounding and pixel snapping. Menu and quick actions occupy row one; row two contains Capture & Relay, Scene hierarchy, Audio & Filters, Broadcast and session telemetry. A star-sized body contains the resizable scene/source dock, adaptive preview and inspector/destination/chat dock; the footer keeps navigation, Go Live / Stop and status accessible. No outer workspace ScrollViewer. Only component lists scroll inside Studio; setup/detail pages retain bounded scrolling.
 
-Direct Stream opens Inputs immediately. Phone Relay and Dedicated Network open a route-specific connection page, then Inputs. Back returns to the parent page. Advanced settings, destination details, and monitoring diagnostics open separate cards instead of expanding inline. The existing actual value selectors (devices, formats, etc.) are retained for accurate selection; navigation never uses dropdowns. Android manual pairing opens a separate page.
+File, Edit, View, Scene, Tools, Settings and Help use native WPF menus. Ctrl+, opens the in-window six-category Settings overlay using existing pages, not cloned controls. All settings returns to the existing category design; Close settings returns to Studio. This is an in-window overlay, not an independent OS modal. Route, destination and preflight validation are unchanged. Session-locked settings remain unavailable while live. Footer Back/Continue still works.
 
-References: https://developer.gnome.org/hig/guidelines/navigation.html ; https://developer.gnome.org/hig/principles.html ; https://handbrake.fr/docs/en/latest/introduction/quick-start.html ; https://obsproject.com/kb/obs-studio-overview .
+The source tree groups existing ordered layers by type without changing layer order. Add Source opens the corresponding editor dialog or connection setup. Visibility, reorder, transform, crop, camera radius and dock-local lock actions operate on validated saved layouts while idle. Locks are scoped by scene, orientation and source name/type for the UI session; they are not engine permissions. Guides are structural preview annotations, never encoded. No live edit can bypass approved-app capture.
 
-Validation: XAML structural scan and named-control preservation; CI build and smoke tests; manual navigation/device testing still required.
+Validation: named-control preservation; Windows build and installer regression measuring actual WPF root bounds at compact and larger logical client sizes. Physical monitor and DPI visual validation remains required.

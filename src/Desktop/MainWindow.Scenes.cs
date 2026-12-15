@@ -10,6 +10,8 @@ namespace StreamSys32.Desktop;
 public partial class MainWindow
 {
     private string? customBreakPath,customEndingPath;
+    // Existing scene transitions remain engine-confirmed cuts with optional cue audio.
+    // No independent staged compositor or arbitrary fade/stinger is advertised.
     private bool endingActive;
     private bool breakActive,cameraActive,sceneBusy;
     private void ChooseBreakImage(object sender,RoutedEventArgs e)

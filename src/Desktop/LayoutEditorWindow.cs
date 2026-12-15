@@ -43,7 +43,7 @@ internal sealed class LayoutEditorWindow : Window
     private List<LayoutLayer> Layers=>scenes[sceneIndex];
     private int W=>sceneIndex==0?1920:1080;
     private int H=>sceneIndex==0?1080:1920;
-    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled,bool appPrivacy=false,bool staticScene=false)
+    public LayoutEditorWindow(Window owner,SceneLayouts layouts,string ffmpeg,DisplayCapture? display,bool cameraEnabled,bool appPrivacy=false,bool staticScene=false,string? initialSource=null)
     {
         Owner=owner;Title=staticScene?"Stream-sys32 · Scene editor":"Stream-sys32 · Layout editor";Width=1160;Height=780;MinWidth=760;MinHeight=520;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -149,6 +149,7 @@ internal sealed class LayoutEditorWindow : Window
         root.Children.Add(grid);Content=root;
         updating=true;orientation.SelectedIndex=0;updating=false;Refresh();
         Closed+=(_,_)=>{previewStop?.Cancel();browserPreviewStop?.Cancel();};
+        if(initialSource!=null)Loaded+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{switch(initialSource){case "media":AddMedia();break;case "text":AddText();break;case "dynamic":AddBoundImage();break;case "stats":AddValorantStats();break;case "browser":AddBrowserSource();break;case "tracker":AddTrackerOverlay();break;}}));
     }
     private TextBlock Label(string text,Brush color,double size=13)=>new(){Text=text,Foreground=color,FontSize=size,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,3)};
     private Button Button(string text,Action action)

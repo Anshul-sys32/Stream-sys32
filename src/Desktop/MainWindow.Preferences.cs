@@ -39,8 +39,33 @@ public partial class MainWindow
         Adapter.SelectionChanged+=(_,_)=>QueuePreferenceSave();
         GameAdapter.SelectionChanged+=(_,_)=>QueuePreferenceSave();
         preferencesReady=true;
+        LoadStudioDockPreferences();
+        Closing+=(_,_)=>SaveStudioDockPreferences();
         if(!File.Exists(PreferencePath))QueuePreferenceSave();
         Closing+=(_,_)=>{preferenceTimer.Stop();SavePreferences();};
+    }
+    private static string StudioDockPath=>Path.Combine(Path.GetDirectoryName(PreferencePath)!,"studio-docks.json");
+    private sealed record SavedStudioDocks(double Left,double Right,double LiveLeft,double LiveRight,bool Safe,bool Shorts,bool RightHidden);
+    private void LoadStudioDockPreferences()
+    {
+        try{
+            if(!File.Exists(StudioDockPath)||new FileInfo(StudioDockPath).Length>4096)return;
+            var d=JsonSerializer.Deserialize<SavedStudioDocks>(File.ReadAllText(StudioDockPath));if(d==null)return;
+            static GridLength Width(double value,double fallback)=>new(double.IsFinite(value)&&value>=165&&value<=1200?value:fallback);
+            StudioLeftWidth.Width=Width(d.Left,270);StudioRightWidth.Width=Width(d.Right,300);StudioLiveLeftWidth.Width=Width(d.LiveLeft,270);StudioLiveRightWidth.Width=Width(d.LiveRight,300);
+            studioSafe=d.Safe;studioShorts=d.Shorts;
+            if(d.RightHidden&&!studioRightHidden)StudioShellCommand(new Button{Tag="dock"},new RoutedEventArgs());
+            FitStudioDocks();
+        }catch{Log("Studio dock preferences unavailable; using default layout.");}
+    }
+    private void SaveStudioDockPreferences()
+    {
+        string? temp=null;try{
+            Directory.CreateDirectory(Path.GetDirectoryName(StudioDockPath)!);
+            temp=StudioDockPath+"."+Guid.NewGuid().ToString("N")+".tmp";
+            File.WriteAllText(temp,JsonSerializer.Serialize(new SavedStudioDocks(StudioLeftWidth.Width.Value,StudioRightWidth.Width.Value,StudioLiveLeftWidth.Width.Value,StudioLiveRightWidth.Width.Value,studioSafe,studioShorts,studioRightHidden)));
+            File.Move(temp,StudioDockPath,true);temp=null;
+        }catch{}finally{if(temp!=null)try{File.Delete(temp);}catch{}}
     }
     private void QueuePreferenceSave()
     {

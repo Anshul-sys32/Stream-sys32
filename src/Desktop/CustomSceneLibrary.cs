@@ -175,7 +175,7 @@ public partial class MainWindow
     private void EditCustomScene(object sender,RoutedEventArgs e)
     {
         if(!SceneEditIdle||CustomSceneList.SelectedItem is not CustomScene selected)return;
-        var editor=new LayoutEditorWindow(this,selected.Layouts,"",null,false,true,true);
+        var editor=new LayoutEditorWindow(this,selected.Layouts,"",null,false,true,true,initialSource:studioAddKind);
         if(editor.ShowDialog()!=true||editor.Result==null)return;
         int index=customScenes.FindIndex(s=>s.Id==selected.Id);if(index<0)return;
         customScenes[index]=selected with {Layouts=editor.Result};SaveCustomScenes();RefreshCustomLibrary();

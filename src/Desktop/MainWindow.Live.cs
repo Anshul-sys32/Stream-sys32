@@ -262,7 +262,7 @@ public partial class MainWindow
     private void ClearPhoneChat()
     {
         var id=phoneChatId;phoneChatId=null;remoteResult="";remoteChatGeneration++;
-        if(id!=null&&!chatWindows.ContainsKey(id)&&chatRooms.Remove(id,out var room))room.Dispose();
+        if(id!=null&&!chatWindows.ContainsKey(id)&&!studioChatIds.Contains(id)&&chatRooms.Remove(id,out var room))room.Dispose();
     }
     private void RemoveChatRoom(string id)
     {
@@ -277,6 +277,7 @@ public partial class MainWindow
     }
     private void CloseAllChatRooms()
     {
+        studioChatIds.Clear();studioChatEnabled=false;if(StudioChatLines!=null){StudioChatLines.ItemsSource=null;StudioChatStatus.Text="Connect authorized chat accounts.";}
         foreach(var id in chatRooms.Keys.ToArray())RemoveChatRoom(id);
         foreach(var account in platformChatAccounts.Values)account.Disconnect();
         platformChatAccounts.Clear();
@@ -368,7 +369,7 @@ public partial class MainWindow
         send.Click+=async (_,_)=>await Send();
         input.KeyDown+=async (_,args)=>{if(args.Key==System.Windows.Input.Key.Enter){args.Handled=true;await Send();}};
         window.Content=root;chatWindows[choice.Id]=window;
-        window.Closed+=(_,_)=>{timer.Stop();chatWindows.Remove(choice.Id);if(phoneChatId!=choice.Id&&chatRooms.Remove(choice.Id,out var unused))unused.Dispose();};
+        window.Closed+=(_,_)=>{timer.Stop();chatWindows.Remove(choice.Id);if(phoneChatId!=choice.Id&&!studioChatIds.Contains(choice.Id)&&chatRooms.Remove(choice.Id,out var unused))unused.Dispose();};
         timer.Start();window.Show();
     }
 }

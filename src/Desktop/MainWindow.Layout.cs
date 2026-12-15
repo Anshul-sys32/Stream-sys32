@@ -56,12 +56,12 @@ public partial class MainWindow
     {
         if(!SceneEditIdle)return;
         if(command=="lock"){
-            if(!studioLocked.Add(layer))studioLocked.Remove(layer);
+            string key=StudioLockKey(layer);if(!studioLocked.Add(key))studioLocked.Remove(key);
             RenderStudioLayout();return;
         }
-        if(studioLocked.Contains(layer)){StudioEditStatus.Text="Unlock the source first.";return;}
+        if(StudioLayerLocked(layer)){StudioEditStatus.Text="Unlock the source first.";return;}
         var saved=FindCustom((StudioSceneChoices.SelectedItem as StudioSceneChoice)?.Id);
-        var pair=saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:SceneLayouts.Default());
+        var pair=saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:studioDefaultLayouts);
         var orientation=pair.For(studioVertical);
         var list=orientation.Layers.ToList();int index=list.FindIndex(l=>ReferenceEquals(l,layer));
         // Default layouts are freshly allocated, so match by value if necessary.
@@ -71,15 +71,16 @@ public partial class MainWindow
                 case "eye":list[index]=layer with{Visible=!layer.Visible};break;
                 case "up":case "down":
                     int next=index+(command=="up"?1:-1);
-                    if(next<0||next>=list.Count||studioLocked.Contains(list[next]))return;
+                    if(next<0||next>=list.Count||StudioLayerLocked(list[next]))return;
                     (list[index],list[next])=(list[next],list[index]);break;
                 case "center":list[index]=layer with{X=(orientation.Width-layer.Width)/2,Y=(orientation.Height-layer.Height)/2};break;
+                case "fit":list[index]=layer with{X=0,Y=0,Width=orientation.Width,Height=orientation.Height};break;
                 case "reset":
                     var standard=SceneLayout.Default(studioVertical).Layers.FirstOrDefault(l=>l.Source==layer.Source);
                     list[index]=standard==null?layer with{X=0,Y=0,Crop=new()}:layer with{X=standard.X,Y=standard.Y,Width=standard.Width,Height=standard.Height,Crop=new(),CameraRoundness=0};break;
                 case "apply":
                     int Value(System.Windows.Controls.TextBox field)=>int.Parse(field.Text,System.Globalization.CultureInfo.InvariantCulture);
-                    list[index]=layer with{X=Value(StudioEditX),Y=Value(StudioEditY),Width=Value(StudioEditWidth),Height=Value(StudioEditHeight),CameraRoundness=layer.Source==LayoutSource.Camera?Value(StudioEditRadius):0};break;
+                    list[index]=layer with{X=Value(StudioEditX),Y=Value(StudioEditY),Width=Value(StudioEditWidth),Height=Value(StudioEditHeight),CameraRoundness=layer.Source==LayoutSource.Camera?Value(StudioEditRadius):0,Crop=new LayerCrop(Value(StudioCropLeft),Value(StudioCropTop),Value(StudioCropRight),Value(StudioCropBottom))};break;
                 default:return;
             }
             var updated=orientation with{Layers=list.ToArray()};
@@ -98,7 +99,7 @@ public partial class MainWindow
     private void EditStreamLayout(object sender,RoutedEventArgs e)
     {
         if(session!=null||captureProbeBusy||pairingBusy||youtubeOperation!=null)return;
-        var editor=new LayoutEditorWindow(this,layouts,EnginePath(),CaptureDisplay.SelectedItem as DisplayCapture,EnableCamera.IsChecked==true,appCaptureSelected);
+        var editor=new LayoutEditorWindow(this,layouts,EnginePath(),CaptureDisplay.SelectedItem as DisplayCapture,EnableCamera.IsChecked==true,appCaptureSelected,initialSource:studioAddKind);
         if(editor.ShowDialog()!=true||editor.Result==null)return;
         layouts=editor.Result;UseCustomLayout.IsChecked=true;
         RefreshLayoutStatus();SaveLayoutSettings();

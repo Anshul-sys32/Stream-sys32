@@ -40,6 +40,10 @@ public partial class MainWindow
             Resources[token.Key]=brush;
         }
         ApplyGradients(this,id);
+        if(StudioMenu!=null){
+            foreach(var item in new[]{(SystemColors.MenuBrushKey,"SurfaceBrush"),(SystemColors.MenuTextBrushKey,"InkBrush"),(SystemColors.WindowBrushKey,"SurfaceBrush"),(SystemColors.WindowTextBrushKey,"InkBrush"),(SystemColors.HighlightBrushKey,"HoverBrush"),(SystemColors.HighlightTextBrushKey,"InkBrush"),(SystemColors.ControlBrushKey,"SurfaceBrush"),(SystemColors.ControlTextBrushKey,"InkBrush")})
+                StudioMenu.Resources[item.Item1]=Resources[item.Item2];
+        }
     }
     // Gradient surfaces are derived from the same palette tokens so every theme keeps one coherent look.
     private static Color Hue(string hex)=>(Color)ColorConverter.ConvertFromString(hex);

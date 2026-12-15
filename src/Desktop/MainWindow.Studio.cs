@@ -60,7 +60,7 @@ public partial class MainWindow
         if(StudioSourceTree==null||StudioLayoutCanvas==null||StudioSceneChoices==null)return;
         var choice=StudioSceneChoices.SelectedItem as StudioSceneChoice;
         var saved=FindCustom(choice?.Id);
-        var layout=(saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:SceneLayouts.Default())).For(studioVertical);
+        var layout=(saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:studioDefaultLayouts)).For(studioVertical);
         StudioCanvasTitle.Text=$"LAYOUT · {layout.Width} × {layout.Height}";
         StudioLayoutCanvas.Width=layout.Width;StudioLayoutCanvas.Height=layout.Height;
         StudioLayoutCanvas.Children.Clear();StudioSourceTree.Items.Clear();
@@ -153,11 +153,11 @@ public partial class MainWindow
         ApplyTheme(StudioPalette.DefaultId);
         foreach(var size in new[]{new Size(1280,680),new Size(1920,1040),new Size(3840,2120),new Size(1000,580)}){
             monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedItem=StudioHomePage;RefreshWorkflow();
-            Check(StudioHomeWorkspace,size.Width,size.Height);
+            Check(StudioHomeWorkspace,size.Width,size.Height);Check(StudioRoot,size.Width,size.Height);
             monitoring=true;Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();
-            Check(StudioLiveWorkspace,size.Width,size.Height);
+            Check(StudioLiveWorkspace,size.Width,size.Height);Check(StudioRoot,size.Width,size.Height);
             WebcamOrientationPanel.Visibility=Visibility.Visible;AppPrivacyPanel.Visibility=Visibility.Visible;
-            Check(StudioLiveWorkspace,size.Width,size.Height);
+            Check(StudioLiveWorkspace,size.Width,size.Height);Check(StudioRoot,size.Width,size.Height);
             WebcamOrientationPanel.Visibility=Visibility.Collapsed;AppPrivacyPanel.Visibility=Visibility.Collapsed;
         }
     }
