@@ -31,7 +31,10 @@ try {
         Write-Host "Preview: $(Join-Path $work 'preview.bmp')"
     }
     elseif ($result -eq 15) { Write-Warning 'Provider denied or rate-limited access. No automatic retries or bypass.' }
-    else { Write-Warning "Probe failed with exit code $result." }
+    else {
+        Write-Warning "Probe failed with exit code $result; HTTP success alone is not proof of visible content."
+        if (Test-Path -LiteralPath (Join-Path $work 'preview.bmp') -PathType Leaf) { Write-Host "Diagnostic preview: $(Join-Path $work 'preview.bmp')" }
+    }
     Write-Host "Diagnostic directory: $work"
     exit $result
 } finally {

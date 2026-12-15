@@ -6,6 +6,10 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <map>
+#include "include/cef_display_handler.h"
 #include "include/cef_app.h"
 #include "include/cef_client.h"
 #include "include/cef_command_line.h"
@@ -40,9 +44,33 @@ bool TrackerUrl(const CefString& url,bool widgetOnly) {
     return false;
 }
 
+struct PixelStats {
+    int visible=0,transparent=0,nonblack=0,variation=0;
+};
+PixelStats Analyze(const std::vector<unsigned char>& pixels){
+    PixelStats stats;
+    if(pixels.size()!=Bytes)return stats;
+    // Analyze the actual composition over a neutral gray background, not the
+    // raw RGB channels of transparent pixels. Uniform opaque pages also fail.
+    const auto composite=[](unsigned char channel,unsigned char alpha){
+        return std::min(255,static_cast<int>(channel)+(255-alpha)*96/255);
+    };
+    int lo=255,hi=0;
+    for(size_t i=0;i<pixels.size();i+=4){
+        const auto a=pixels[i+3];
+        if(a>0)++stats.visible;else ++stats.transparent;
+        if(a>0&&(pixels[i]>8||pixels[i+1]>8||pixels[i+2]>8))++stats.nonblack;
+        for(int c=0;c<3;++c){
+            int v=composite(pixels[i+c],a);
+            lo=std::min(lo,v);hi=std::max(hi,v);
+        }
+    }
+    stats.variation=hi-lo;
+    return stats;
+}
 class Probe final : public CefClient,public CefRenderHandler,public CefLifeSpanHandler,
                     public CefLoadHandler,public CefRequestHandler,public CefResourceRequestHandler,
-                    public CefPermissionHandler,public CefDownloadHandler {
+                    public CefPermissionHandler,public CefDownloadHandler,public CefDisplayHandler {
 public:
     Probe(bool fixture,std::string url):fixture_(fixture),url_(std::move(url)){}
     CefRefPtr<CefRenderHandler> GetRenderHandler() override{return this;}
@@ -51,6 +79,11 @@ public:
     CefRefPtr<CefRequestHandler> GetRequestHandler() override{return this;}
     CefRefPtr<CefPermissionHandler> GetPermissionHandler() override{return this;}
     CefRefPtr<CefDownloadHandler> GetDownloadHandler() override{return this;}
+    CefRefPtr<CefDisplayHandler> GetDisplayHandler() override{return this;}
+    bool OnConsoleMessage(CefRefPtr<CefBrowser>,cef_log_severity_t level,const CefString&,const CefString&,int) override{
+        if(level==LOGSEVERITY_ERROR||level==LOGSEVERITY_FATAL)++consoleErrors;
+        return true; // Never record console messages, which can contain widget tokens.
+    }
 
     void GetViewRect(CefRefPtr<CefBrowser>,CefRect& rect) override{rect=CefRect(0,0,Width,Height);}
     bool GetScreenInfo(CefRefPtr<CefBrowser>,CefScreenInfo& info) override {
@@ -91,8 +124,30 @@ public:
         CefRefPtr<CefRequest>,bool,bool,const CefString&,bool&) override{return this;}
     ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest> req,CefRefPtr<CefCallback>) override{
         const auto method=req->GetMethod().ToString();
-        if(method!="GET"&&method!="HEAD")return RV_CANCEL;
-        return Allowed(req->GetURL(),false)?RV_CONTINUE:RV_CANCEL;
+        if(method!="GET"&&method!="HEAD"){++blockedMethods;return RV_CANCEL;}
+        if(Allowed(req->GetURL(),false))return RV_CONTINUE;
+        ++blockedResources;
+        // Only public DNS-style host names, never URLs, paths, query strings or console text.
+        CefURLParts parts;
+        if(CefParseURL(req->GetURL(),parts)){
+            auto host=CefString(&parts.host).ToString();
+            if(!host.empty()&&host.size()<=253&&std::all_of(host.begin(),host.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='.'||c=='-';})){
+                std::lock_guard<std::mutex> lock(resourceMutex);
+                if(blockedHosts.size()<32||blockedHosts.contains(host))++blockedHosts[host];
+            }
+        }
+        return RV_CANCEL;
+    }
+    void OnResourceLoadComplete(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefRequest>,
+        CefRefPtr<CefResponse> response,URLRequestStatus status,int64_t) override{
+        if(status!=UR_SUCCESS)++resourceFailures;
+        if(response&&response->GetStatus()>=400)++resourceHttpErrors;
+    }
+    std::string Diagnostics(){
+        std::lock_guard<std::mutex> lock(resourceMutex);
+        std::string result;
+        for(const auto& [host,count]:blockedHosts)result+="blocked_host="+host+" count="+std::to_string(count)+"\n";
+        return result;
     }
     bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,const CefString&,uint32_t,
         CefRefPtr<CefMediaAccessCallback> callback) override{callback->Cancel();return true;}
@@ -126,6 +181,9 @@ public:
     std::vector<unsigned char> pixels;
     bool loaded=false,failed=false,closed=false;
     int http=0,loadError=0,frames=0;
+    std::atomic<int> blockedResources{0},blockedMethods{0},resourceFailures{0},resourceHttpErrors{0},consoleErrors{0};
+    std::mutex resourceMutex;
+    std::map<std::string,int> blockedHosts;
     Clock::time_point loadedAt{};
 private:
     const bool fixture_;
@@ -154,7 +212,16 @@ bool SaveFrame(const fs::path& dir,const std::vector<unsigned char>& pixels){
     std::ofstream bmp(dir/L"preview.bmp",std::ios::binary);
     bmp.write(reinterpret_cast<const char*>(&file),sizeof(file));
     bmp.write(reinterpret_cast<const char*>(&info),sizeof(info));
-    bmp.write(reinterpret_cast<const char*>(pixels.data()),Bytes);
+    // BMP viewers commonly treat transparent pixels as black. Composite a
+    // separate diagnostic preview over gray; preserve the original BGRA file.
+    auto preview=pixels;
+    for(size_t i=0;i<preview.size();i+=4){
+        const int background=(255-preview[i+3])*96/255;
+        for(int c=0;c<3;++c)preview[i+c]=static_cast<unsigned char>(std::min(255,static_cast<int>(preview[i+c])+background));
+        preview[i+3]=255;
+    }
+    bmp.write(reinterpret_cast<const char*>(preview.data()),Bytes);
+    raw.close();bmp.close();
     return raw.good()&&bmp.good();
 }
 } // namespace
@@ -202,12 +269,17 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
     if(!CefInitialize(args,settings,app.get(),sandbox_info)){
         std::ofstream status(dir/L"status.txt");status<<"result=initialization-failed\ncef_exit="<<CefGetExitCode()<<"\n";return 13;
     }
-    auto deadline=Clock::now()+std::chrono::seconds(25);
+    auto deadline=Clock::now()+std::chrono::seconds(30);
     bool ok=false;
+    auto nextPaint=Clock::now();
     while(Clock::now()<deadline&&!probe->failed&&!probe->closed){
         CefDoMessageLoopWork();
-        if(fixture?probe->FixturePixels():(probe->loaded&&!probe->pixels.empty()&&Clock::now()-probe->loadedAt>=std::chrono::seconds(3))){
+        if(fixture?probe->FixturePixels():(probe->loaded&&Clock::now()-probe->loadedAt>=std::chrono::seconds(15)&&Analyze(probe->pixels).visible>=100&&Analyze(probe->pixels).variation>=16)){
             ok=true;break;
+        }
+        if(!fixture&&probe->loaded&&probe->browser&&Clock::now()>=nextPaint){
+            probe->browser->GetHost()->Invalidate(PET_VIEW);
+            nextPaint=Clock::now()+std::chrono::seconds(1);
         }
         Sleep(10);
     }
@@ -222,12 +294,23 @@ CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance,LPWSTR,int,void* sandbox_
         std::ofstream status(dir/L"status.txt");status<<"result=close-timeout\n";
         return 14; // Do not call CefShutdown while a browser is alive.
     }
+    const auto stats=Analyze(pixels);
+    const auto blocked=probe->blockedResources.load(),methods=probe->blockedMethods.load(),
+        failures=probe->resourceFailures.load(),httpErrors=probe->resourceHttpErrors.load(),console=probe->consoleErrors.load();
+    const auto diagnostics=probe->Diagnostics();
     probe=nullptr;app=nullptr;
     CefShutdown();
-    const bool saved=ok&&SaveFrame(dir,pixels);
+    // Save diagnostic frames even when blank, but never report them as success.
+    const bool saved=SaveFrame(dir,pixels);
     std::ofstream status(dir/L"status.txt");
     status<<"sandbox=required\nmode="<<(fixture?"fixture":"tracker")<<"\nhttp="<<http<<"\nload_error="<<loadError
-          <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height<<"\nresult="<<(saved?"rendered":ok?"write-failed":"unavailable")<<"\n";
+          <<"\nframes="<<frames<<"\nwidth="<<Width<<"\nheight="<<Height
+          <<"\nvisible_pixels="<<stats.visible<<"\ntransparent_pixels="<<stats.transparent
+          <<"\nnonblack_pixels="<<stats.nonblack<<"\ncolor_range="<<stats.variation
+          <<"\nblocked_resources="<<blocked<<"\nblocked_methods="<<methods
+          <<"\nresource_failures="<<failures<<"\nresource_http_errors="<<httpErrors
+          <<"\nconsole_errors="<<console<<"\n"<<diagnostics
+          <<"result="<<(ok?(saved?"rendered":"write-failed"):(http>=200&&http<300?"no-visible-content":"unavailable"))<<"\n";
     status.close();
     if(!ok)return (http==401||http==403||http==429)?15:16;
     return saved&&status.good()?0:17;

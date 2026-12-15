@@ -116,7 +116,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=cef-probe-v0.1.0
+          tag=cef-probe-v0.1.1
           test -s cef-probe/Sys32CefProbe.exe
           test -s cef-probe/Sys32CefProbe.dll
           test -s cef-probe/CEF-LICENSE.txt
@@ -127,5 +127,5 @@ jobs:
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
-          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.0 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Tracker.gg access is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
+          gh release create "$tag" --verify-tag --draft --prerelease --latest=false --title "SYS32 CEF Browser Probe v0.1.1 (experimental)" --notes "Standalone sandboxed Windows x64 renderer; local BGRA color/alpha fixture passed. Adds blank-frame detection, longer observation, composited preview and resource diagnostics. Tracker.gg widget visibility is not verified. Extract and run Run-CEFProbe.ps1; see README. Not a Stream-sys32 desktop or Native Engine update." SYS32-CEF-Probe-windows-x64.zip CEF-PROBE-SHA256SUMS.txt
           gh release edit "$tag" --draft=false --prerelease --latest=false

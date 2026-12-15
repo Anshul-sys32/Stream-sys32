@@ -4,11 +4,11 @@ This experimental, separate Windows x64 application validates the sandboxed CEF 
 
 ## Build and run
 
-The independent **Experimental CEF browser probe** GitHub Actions workflow downloads the exact CEF version from the official CEF distribution, checks its upstream checksum, builds the native client DLL using the CEF sandbox bootstrap, renders a built-in transparent fixture and validates raw BGRA pixel color and alpha. On success the workflow publishes a standalone experimental prerelease `cef-probe-v0.1.0`, separate from the stable desktop version and automatic updates. Download `SYS32-CEF-Probe-windows-x64.zip` from that prerelease (or the workflow artifact), verify its supplied SHA-256, extract it, and run in PowerShell 7:
+The independent **Experimental CEF browser probe** GitHub Actions workflow downloads the exact CEF version from the official CEF distribution, checks its upstream checksum, builds the native client DLL using the CEF sandbox bootstrap, renders a built-in transparent fixture and validates raw BGRA pixel color and alpha. On success the workflow publishes a standalone experimental prerelease `cef-probe-v0.1.1`, separate from the stable desktop version and automatic updates. Download `SYS32-CEF-Probe-windows-x64.zip` from that prerelease (or the workflow artifact), verify its supplied SHA-256, extract it, and run in PowerShell 7:
 
     .\Run-CEFProbe.ps1
 
-The script passes an explicit unique local workspace to the CEF process (the Windows bootstrap changes its working directory). It verifies the status and frame before reporting success, then prints a diagnostic folder and preview.bmp. A successful fixture must contain opaque red at (10,10), fully transparent pixels at (100,100), and a 320 × 180 premultiplied BGRA frame. The BMP preview may not display alpha; the raw bytes retain it.
+The script passes an explicit unique local workspace to the CEF process (the Windows bootstrap changes its working directory). It verifies the status and frame before reporting success, then prints a diagnostic folder and preview.bmp. A successful fixture must contain opaque red at (10,10), fully transparent pixels at (100,100), and a 320 × 180 premultiplied BGRA frame. The BMP preview is composited over neutral gray, while the raw bytes retain alpha. The Tracker probe observes paints for at least 15 seconds after load, rejects transparent/uniform frames, and reports pixel statistics, counts of blocked requests and resource/console failures, and blocked host names (never full URLs or console text). Nonblank pixels still require manual visual verification of the intended widget. The narrow network policy is unchanged.
 
 For a separate, explicit provider test, use:
 
