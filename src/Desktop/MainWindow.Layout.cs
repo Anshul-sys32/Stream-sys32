@@ -73,6 +73,10 @@ public partial class MainWindow
                     int next=index+(command=="up"?1:-1);
                     if(next<0||next>=list.Count||StudioLayerLocked(list[next]))return;
                     (list[index],list[next])=(list[next],list[index]);break;
+                case "rect":
+                    // Direct manipulation on the stage; the pending rectangle is validated by the layer model below.
+                    if(studioPendingRect is not {} rect)return;
+                    list[index]=layer with{X=rect.X,Y=rect.Y,Width=rect.Width,Height=rect.Height};break;
                 case "center":list[index]=layer with{X=(orientation.Width-layer.Width)/2,Y=(orientation.Height-layer.Height)/2};break;
                 case "fit":list[index]=layer with{X=0,Y=0,Width=orientation.Width,Height=orientation.Height};break;
                 case "reset":

@@ -23,3 +23,15 @@ The custom compositor shares each orientation's encoded feed across destinations
 ## Validation
 
 The host-side FFmpeg composition smoke test renders synthetic media, checks exact 1920 × 1080 and 1080 × 1920 output sizes, validates the independent black background, screen/camera/image positioning and source crop, layer ordering, animated GIF behavior and hidden screen output. CI also exercises model validation and compiles the Windows client. Real Windows UI interaction, actual cameras, game performance and phone playback remain device test cases.
+
+## Direct manipulation on the Studio stage
+
+The Studio workspace's layout canvas is interactive before capture starts (it is locked while a session is active):
+
+- Click a source on the canvas to select it; the Scene tree and inspector follow. Click empty canvas to clear the selection.
+- Drag a source to move it. Drag the accent corner handle to resize it; hold **Shift** to keep its proportions.
+- Edges and centers snap to the canvas and to other visible sources. Hold **Ctrl** while dragging to disable snapping. Dashed guides show the active snap line.
+- With the canvas focused, the arrow keys nudge the selected source by 2 px (20 px with Shift).
+- Locked sources cannot be moved or resized from the stage.
+
+Each change is committed on release through the same validated path as the inspector fields (even dimensions, minimum 32 px, fully inside the fixed canvas) and saved with the scene. If validation rejects a change, the stage is rebuilt from the saved model. Per-layer opacity and user-made folders are not part of this change.
