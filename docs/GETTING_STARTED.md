@@ -1,6 +1,6 @@
 # Getting started with Stream-sys32
 
-Follow the studio's hierarchical setup: **Setup → Display & apps / Audio & camera → Destinations → Scenes → Go live → Monitoring & Controls**. Settings and account login are separate. Use Back to return to the previous page.
+Studio opens on the canvas. Choose **Connection** and follow **Display & apps → Audio & camera → Destinations → Scenes → Review stream**. Use **Back** for one step or **Studio** to return to the canvas. See [Windows Studio navigation](HIERARCHICAL_WORKFLOW.md).
 
 ## 1. Install and prepare
 
@@ -60,11 +60,11 @@ Break and ending screens leave audio live; neither ends the broadcast. Mute sepa
 ## 6. Test, publish and monitor
 
 1. For a local test, disable all publishing destinations and select Recording with a new absolute .mkv path. Start capture, play a representative game, stop and inspect the recording.
-2. Enable the intended test destinations and review Go live summary, microphone state, orientation and bandwidth estimate. Start streaming.
+2. Enable the intended test destinations and check **Review stream** for the summary, microphone state, orientation and bandwidth estimate. Start streaming.
 3. For managed YouTube events, local capture starts first; the app requests publication only after the exact bound ingest is active. Verify provider live status. Manual RTMPS destinations may require publishing from the platform dashboard.
-4. Open Monitoring & Controls. Use Share stream link to copy the viewer URLs of identified active destinations. Check recovery/ingest health, audio and gameplay FPS/frame times. Preview is opt-in and adds decode work; keep it off when not needed. Confirm actual playback at the provider.
+4. In Live studio, use Destinations → Share stream link to copy the viewer URLs of identified active destinations. Check recovery/ingest health, audio and gameplay FPS/frame times. Preview is opt-in and adds decode work; keep it off when not needed. Confirm actual playback at the provider.
 5. Use microphone toggle (Ctrl+Alt+M by default), PTT, live mixer and scene controls as needed. Comments and viewer counts require supported authorized accounts; counts may be unavailable.
-6. Adjust individual destination bitrate or all destinations in the Live bitrate page, with confirmation: capture and all publishers reconnect; recording and phone camera processing block this control. It is not a seamless quality switch.
+6. Adjust individual destination bitrate or all destinations under More controls → Live bitrate, with confirmation: capture and all publishers reconnect; recording and phone camera processing block this control. It is not a seamless quality switch.
 7. Show the ending screen if desired, mute as needed and press Stop stream. Managed YouTube stop attempts to complete the selected managed broadcasts; verify provider status. Do not assume local stop ends every manual broadcast.
 
 ## Portable profiles

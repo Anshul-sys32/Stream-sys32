@@ -13,6 +13,8 @@ public static partial class StudioIcon
     public static Geometry? GetData(DependencyObject obj)=>(Geometry?)obj.GetValue(DataProperty);
     public static void SetData(DependencyObject obj,Geometry? value)=>obj.SetValue(DataProperty,value);
     private static Geometry Frozen(string value){var g=Geometry.Parse(value);g.Freeze();return g;}
+    internal static readonly Geometry Locked=Frozen("M5,10 H19 V21 H5 Z M8,10 V7 A4,4 0 0 1 16,7 V10 M12,14 V17");
+    internal static readonly Geometry Unlocked=Frozen("M5,10 H19 V21 H5 Z M8,10 V7 A4,4 0 0 1 16,7 M12,14 V17");
     internal static readonly Geometry Eye=Frozen("M2,12 Q12,0 22,12 Q12,24 2,12 Z M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8");
     internal static readonly Geometry EyeOff=Frozen("M3,3 L21,21 M2,12 Q5,8 8,7 M11,5 Q17,4 22,12 Q20,15 17,17 M13,19 Q7,19 2,12");
 }

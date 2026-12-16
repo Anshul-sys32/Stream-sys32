@@ -34,15 +34,15 @@ Monitoring & Controls now uses the reference's three-column, nine-action tile la
 
 ## Desktop workspace layout and Studio crimson
 
-The desktop uses a compact persistent sidebar and a Home page, with the existing sequential setup and nested settings pages preserved. The live overview puts the opt-in preview, actual destination rows, nine icon actions and configured upload/encoder estimates side by side. Configuration shortcuts are locked while capture is active; deeper controls remain on dedicated pages. Studio crimson is an optional theme inspired by the red concept sheets. Studio violet remains the default. No fake telemetry, unsupported control, or sample platform account is shown.
+The [desktop workspace](HIERARCHICAL_WORKFLOW.md) uses a single toolbar above the resizable panels. Selecting a source replaces the scene overview with properties. During capture, Studio shows the available scene, microphone, destination and chat controls. Detailed telemetry lives under Stream health. Studio violet remains the default. Studio crimson is optional.
 
 ## Interaction polish and accessibility pass
 
 - Buttons, mode cards, navigation cards, checkboxes and theme choices share a keyboard-only focus ring (`StudioFocusVisual`, a 2 px accent outline). It appears for Tab/arrow navigation, not mouse clicks.
 - Text boxes, password boxes and combo boxes have a hover border, and focused text inputs show a second inset accent edge without moving the text.
 - Compact buttons gain a hover fill and a pressed state.
-- The smallest text (10-11 px) is one step larger (11-12 px) across the Studio shell, telemetry chips, inspector labels and status line.
+- The smallest text (10-11 px) is one step larger (11-12 px) across the Studio shell, inspector labels and status line.
 - Live dashboard destination rows add a status dot that repeats the state color, with dividers between rows. The state text is unchanged, so color is never the only signal.
-- Source-row buttons in the studio dock say what a click does (Hide/Show, Lock/Unlock) and have descriptive tooltips and automation names.
+- Eye and lock buttons have tooltips and accessible names that identify the action and its source.
 
-These changes were made without a Windows build. Verify rendering, keyboard focus, DPI scaling and high-contrast behavior manually.
+Check keyboard focus, DPI scaling and high contrast on a physical Windows display.

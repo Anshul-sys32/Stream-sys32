@@ -113,12 +113,6 @@ public partial class MainWindow : Window
     private readonly Stack<TabItem> liveDetailParents=new();
     private bool IsLiveShortcutEditor=>monitoring&&ReferenceEquals(WorkflowMonitor?.SelectedItem,LiveSettingsDetailPage)&&ReferenceEquals(liveSettingsSource,ShortcutSettingsPage);
     private bool CanEditSceneShortcuts=>session is {} active?IsLiveShortcutEditor&&!active.IsStopping&&!active.Completion.IsCompleted&&!bitrateRestarting:Config.IsEnabled||IsLiveShortcutEditor;
-    private void OpenSettings(object sender, RoutedEventArgs e)
-    {
-        if(monitoring){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();return;}
-        if (!Config.IsEnabled || session != null) return;
-        NavigateCard(5);
-    }
     private void OpenLiveSettingsDetail(object sender,RoutedEventArgs e)
     {
         if(!monitoring||sender is not Button b)return;
@@ -183,46 +177,6 @@ public partial class MainWindow : Window
         if (!Config.IsEnabled || sender is not Button b || !int.TryParse(b.Tag?.ToString(),out int index)) return;
         NavigateCard(index);
     }
-    private void FocusLivePreview(object sender,RoutedEventArgs e)
-    {
-        if(!monitoring)return;
-        LivePreviewCard.BringIntoView();LivePreviewCard.Focus();
-    }
-    private void NavigateStudio(string key,object sender,RoutedEventArgs e)
-    {
-        if(key=="help"){ShowFirstStreamGuide(sender,e);return;}
-        if(key=="settings"&&monitoring){OpenSettings(sender,e);return;}
-        if(key is "monitor" or "logs")
-        {
-            if(!monitoring)
-            {
-                if(!Config.IsEnabled||session!=null)return;
-                monitoring=true;workflowParents.Clear();
-                Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;
-            }
-            WorkflowMonitor.SelectedIndex=key=="logs"?3:0;RefreshWorkflow();return;
-        }
-        if(!Config.IsEnabled||session!=null||monitoring&&StopButton.IsEnabled)return;
-        if(monitoring){RestoreLiveSettingsDetail();monitoring=false;WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;Config.SelectedIndex=4;}
-        workflowParents.Clear();
-        routeBack=NetworkMode.SelectedIndex==2?0:13;
-        switch(key)
-        {
-            case "home":Config.SelectedItem=StudioHomePage;break;
-            case "setup":Config.SelectedIndex=0;break;
-            case "destinations":Config.SelectedIndex=2;break;
-            case "scenes":Config.SelectedIndex=3;RefreshThumbnailTargets();break;
-            case "settings":NavigateCard(5);break;
-            case "profiles":NavigateCard(5);NavigateCard(10);break;
-        }
-        RefreshWorkflow();
-    }
-    private void FocusLiveDestinations(object sender,RoutedEventArgs e)
-    {
-        if(!monitoring)return;
-        LiveDestinationCard.BringIntoView();
-        LiveDestinationCard.Focus();
-    }
     private void OpenMonitorPage(object sender,RoutedEventArgs e)
     {
         if(monitoring && sender is Button b && int.TryParse(b.Tag?.ToString(),out int index)&&index>=0&&index<WorkflowMonitor.Items.Count)
@@ -235,6 +189,11 @@ public partial class MainWindow : Window
     {
         if (monitoring)
         {
+            if(idleLogOpen){
+                monitoring=idleLogOpen=false;
+                WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;
+                RefreshWorkflow();return;
+            }
             if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)){BackLiveDetail();return;}
             if(WorkflowMonitor.SelectedIndex!=0) { WorkflowMonitor.SelectedIndex=0; RefreshWorkflow(); return; }
             if(session!=null || !Config.IsEnabled) return;
@@ -256,7 +215,7 @@ public partial class MainWindow : Window
     }
     private void ShowWorkflowMonitor()
     {
-        monitoring=true;
+        idleLogOpen=false;monitoring=true;ShowStudioChat(false);
         monitorStarted=Environment.TickCount64;monitorEnded=0;
         workflowParents.Clear();
         Config.Visibility=Visibility.Collapsed;
@@ -278,10 +237,15 @@ public partial class MainWindow : Window
         SelectedRouteSummary.Visibility=!monitoring&&page==0?Visibility.Collapsed:Visibility.Visible;
         WorkflowBack.Visibility=monitoring?(WorkflowMonitor.SelectedIndex!=0||session==null?Visibility.Visible:Visibility.Collapsed):(page>0&&!ReferenceEquals(Config.SelectedItem,StudioHomePage)?Visibility.Visible:Visibility.Collapsed);
         WorkflowBack.IsEnabled=monitoring&&WorkflowMonitor.SelectedIndex!=0 || !busy && session==null;
-        WorkflowBack.Content=monitoring?(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage)?(liveDetailParents.Count>0?"Back to "+liveDetailParents.Peek().Header:ReferenceEquals(liveDetailRoot,MoreControlsPage)?"Back to more controls":"Back to settings"):WorkflowMonitor.SelectedIndex!=0?"Back to live studio":"Back to review"):"Back";
+        WorkflowBack.Content="Back";
+        if(monitoring&&!idleLogOpen){
+            WorkflowBack.Content=WorkflowMonitor.SelectedIndex==0?"Back to review":"Back to live studio";
+            if(ReferenceEquals(WorkflowMonitor.SelectedItem,LiveSettingsDetailPage))
+                WorkflowBack.Content="Back to "+(liveDetailParents.TryPeek(out var parent)?parent.Header:liveDetailRoot?.Header??"settings");
+        }
         WorkflowNext.Visibility=!monitoring&&root&&(page is >=1 and <4 or 13 or 33)?Visibility.Visible:Visibility.Collapsed;
         WorkflowNext.IsEnabled=!busy&&(page!=1||!appCaptureSelected||SelectedAppWindows().Count>0);
-        WorkflowNext.Content=page switch {13=>"Choose display & apps  ›",1=>"Configure audio & camera  ›",33=>"Choose destinations  ›",2=>"Set up scenes  ›",3=>"Review stream  ›",_=>"Continue  ›"};
+        WorkflowNext.Content=page switch {13=>"Choose display & apps",1=>"Configure audio & camera",33=>"Choose destinations",2=>"Set up scenes",3=>"Review stream",_=>"Continue"};
         StartButton.Visibility=!monitoring&&root&&page==4?Visibility.Visible:Visibility.Collapsed;
         if(StressFeedOptions!=null)StressFeedOptions.Visibility=RelayStressTest?.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
         StartButton.Content=RelayStressTest?.IsChecked==true?"Start stress test":"Start streaming";

@@ -87,7 +87,7 @@ public partial class MainWindow
         if(layer==null){StudioSelectLayer(null);return;}
         if(!hit.Handle)StudioSelectLayer(layer);
         if(!SceneEditIdle){StudioEditStatus.Text="Layout editing is unavailable while a session is active.";return;}
-        if(StudioLayerLocked(layer)){StudioEditStatus.Text="Source locked in Studio dock.";return;}
+        if(StudioLayerLocked(layer)){StudioEditStatus.Text="This source is locked.";return;}
         stageLayer=layer;stageOrigin=stageCurrent=new Rect(layer.X,layer.Y,layer.Width,layer.Height);
         stageStart=e.GetPosition(StudioLayoutCanvas);
         stageShape=StudioLayoutCanvas.Children.OfType<Border>().FirstOrDefault(border=>ReferenceEquals(border.Tag,layer));

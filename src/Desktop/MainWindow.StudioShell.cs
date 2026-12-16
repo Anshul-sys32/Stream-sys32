@@ -25,112 +25,156 @@ public partial class MainWindow
             OpenStudioSettings();e.Handled=true;
         }
     }
+    private static Visibility StudioVisible(bool visible)=>visible?Visibility.Visible:Visibility.Collapsed;
+    private bool idleLogOpen;
     private void RefreshStudioShell(bool home,bool workspace)
     {
-        if(StudioPageHeader==null)return;
-        StudioPageHeader.Visibility=workspace?Visibility.Collapsed:Visibility.Visible;
-        StudioPageTitle.Text=((monitoring?WorkflowMonitor.SelectedItem:Config.SelectedItem) as TabItem)?.Header?.ToString()?.ToUpperInvariant()??"STUDIO";
-        StudioSettingsSections.Visibility=monitoring?Visibility.Collapsed:Visibility.Visible;
-        StudioSettingsSections.IsEnabled=Config.IsEnabled&&session==null;
-        StudioAllSettings.IsEnabled=monitoring||Config.IsEnabled&&session==null;
-        int page=Config.SelectedIndex;
-        int step=monitoring?4:home?2:page is 1 or 13 or 30 or 32 or 0?1:page is 8 or 14 or 22 or 33 or 34?3:page is 2 or 4 or 6 or 7 or 9 or 17 or 41 or 42?4:2;
-        var steps=new[]{StudioStepCapture,StudioStepScenes,StudioStepAudio,StudioStepBroadcast};
-        for(int i=0;i<steps.Length;i++){steps[i].SetResourceReference(Control.BorderBrushProperty,i+1==step?"AccentBrush":"BorderBrush");}
+        if(StudioReview==null)return;
+        bool available=Config.IsEnabled&&session==null;
+        bool live=monitoring&&!idleLogOpen;
+        StudioSetupTools.Visibility=StudioReview.Visibility=StudioSetupSummary.Visibility=StudioVisible(home);
+        StudioSetupTools.IsEnabled=StudioReview.IsEnabled=StudioSceneMenu.IsEnabled=available;
+        StudioSceneMenu.Visibility=StudioSafeMenu.Visibility=StudioShortsMenu.Visibility=StudioVisible(home);
+        StudioDockMenu.Visibility=StudioViewSeparator.Visibility=StudioVisible(workspace);
+        StudioProfilesMenu.Visibility=StudioRecordMenu.Visibility=StudioFileSeparator.Visibility=StudioVisible(!monitoring);
+        StudioProfilesMenu.IsEnabled=StudioRecordMenu.IsEnabled=available;
+        StudioLiveTools.Visibility=StudioVisible(live&&workspace);
+        StudioIdleStatus.Visibility=StudioVisible(!live);
+        StudioMonitorStatus.Visibility=StudioVisible(live);
+        StudioSettingsButton.IsEnabled=!idleLogOpen&&(live||available);
+        StudioLogMenu.IsEnabled=(live||available)&&!idleLogOpen&&(!live||WorkflowMonitor.SelectedIndex!=3);
+        StudioPageHeader.Visibility=StudioVisible(!workspace);
+        StudioPageTitle.Text=((monitoring?WorkflowMonitor.SelectedItem:Config.SelectedItem) as TabItem)?.Header?.ToString()??"Studio";
+        StudioReturn.Content=live&&session!=null?"Live studio":"Studio";
+        StudioReturn.IsEnabled=live||available;
+        StudioPageHost.MaxWidth=workspace?double.PositiveInfinity:1100;
+        StudioPageHost.Margin=workspace?new Thickness(0):new Thickness(12,8,12,4);
+        StudioDockMenu.IsChecked=!studioRightHidden;
+        StudioSafeMenu.IsChecked=studioSafe;
+        StudioShortsMenu.IsChecked=studioShorts;
         FitStudioDocks();RefreshStudioTelemetry(session);
+    }
+    private double studioRightSize=300,studioLiveRightSize=300;
+    private void SetStudioRightHidden(bool hidden)
+    {
+        if(hidden==studioRightHidden)return;
+        if(hidden){
+            studioRightSize=StudioRightWidth.Width.Value;
+            studioLiveRightSize=StudioLiveRightWidth.Width.Value;
+        }
+        studioRightHidden=hidden;
+        StudioDockMenu.IsChecked=!hidden;
+        StudioInspectorDock.Visibility=StudioLiveRightDock.Visibility=
+            StudioRightSplitter.Visibility=StudioLiveRightSplitter.Visibility=StudioVisible(!hidden);
+        StudioRightWidth.MinWidth=StudioLiveRightWidth.MinWidth=hidden?0:220;
+        StudioRightWidth.Width=new GridLength(hidden?0:studioRightSize);
+        StudioLiveRightWidth.Width=new GridLength(hidden?0:studioLiveRightSize);
+        StudioRightGap.Width=StudioLiveRightGap.Width=new GridLength(hidden?0:7);
+        FitStudioDocks();
     }
     private void FitStudioDocks()
     {
         if(StudioLeftWidth==null||StudioLiveLeftWidth==null)return;
         double width=ActualWidth>0?ActualWidth:Width;
-        // At compact logical sizes preserve a useful center stage; at larger
-        // sizes honor user splitter widths instead of resetting on every tick.
-        double maxSide=Math.Max(165,(width-300)/2-20);
-        foreach(var col in new[]{StudioLeftWidth,StudioLiveLeftWidth}){col.MaxWidth=maxSide;if(col.Width.IsAbsolute&&col.Width.Value>maxSide)col.Width=new GridLength(maxSide);}
-        foreach(var col in new[]{StudioRightWidth,StudioLiveRightWidth}){col.MaxWidth=maxSide;if(!studioRightHidden&&col.Width.IsAbsolute&&col.Width.Value>maxSide)col.Width=new GridLength(maxSide);}
+        double maxSide=Math.Max(220,(width-340)/2);
+        foreach(var col in new[]{StudioLeftWidth,StudioLiveLeftWidth,StudioRightWidth,StudioLiveRightWidth}){
+            col.MaxWidth=maxSide;
+            if(col.Width.IsAbsolute&&col.Width.Value>maxSide)col.Width=new GridLength(maxSide);
+        }
     }
     private void OpenStudioSettings()
     {
-        if(!monitoring&&(!Config.IsEnabled||session!=null))return;
-        OpenSettings(this,new RoutedEventArgs());
-        RefreshWorkflow();
+        if(!StudioSettingsButton.IsEnabled)return;
+        if(monitoring){WorkflowMonitor.SelectedItem=LiveSettingsPage;return;}
+        OpenStudioCard(5);
+    }
+    // A shortcut to a parent should unwind to it instead of adding another copy to Back.
+    private void OpenStudioCard(int page)
+    {
+        if(!Config.IsEnabled||session!=null||monitoring||Config.SelectedIndex==page)return;
+        if(workflowParents.Contains(page)){
+            while(workflowParents.Pop()!=page){}
+            Config.SelectedIndex=page;
+        }else NavigateCard(page);
     }
     private void ReturnStudio()
     {
-        if(monitoring&&session!=null){WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();return;}
-        NavigateStudio("home",this,new RoutedEventArgs());
+        if(monitoring&&session!=null){WorkflowMonitor.SelectedIndex=0;return;}
+        if(!Config.IsEnabled||session!=null)return;
+        RestoreLiveSettingsDetail();
+        monitoring=idleLogOpen=false;
+        WorkflowMonitor.Visibility=Visibility.Collapsed;Config.Visibility=Visibility.Visible;
+        workflowParents.Clear();
+        Config.SelectedItem=StudioHomePage;RefreshWorkflow();
+    }
+    private void OpenStudioLog()
+    {
+        if(!StudioLogMenu.IsEnabled)return;
+        if(!monitoring){
+            idleLogOpen=monitoring=true;
+            Config.Visibility=Visibility.Collapsed;WorkflowMonitor.Visibility=Visibility.Visible;
+        }
+        WorkflowMonitor.SelectedIndex=3;
+    }
+    private void ShowStudioChat(bool show)
+    {
+        bool allowed=session?.IsRelayTest!=true;
+        show&=allowed;
+        StudioChatTab.Visibility=StudioVisible(allowed);
+        StudioChatTab.IsChecked=show;StudioDestinationsTab.IsChecked=!show;
+        StudioChatDock.Visibility=StudioVisible(show);
+        LiveDestinationCard.Visibility=StudioVisible(!show);
+        if(show)RefreshStudioChat();
     }
     private void StudioShellCommand(object sender,RoutedEventArgs e)
     {
         if(sender is not FrameworkElement item||item.Tag is not string command)return;
-        bool idle=SceneEditIdle;
         switch(command){
             case "exit":Close();return;
             case "settings":OpenStudioSettings();return;
-            case "settingsroot":
-                if(monitoring){WorkflowMonitor.SelectedItem=LiveSettingsPage;RefreshWorkflow();}
-                else if(idle){workflowParents.Clear();Config.SelectedIndex=5;RefreshWorkflow();}return;
-            case "close":case "home":ReturnStudio();return;
-            case "logs":NavigateStudio("logs",sender,e);return;
-            case "help":NavigateStudio("help",sender,e);return;
-            case "profiles":if(idle)NavigateStudio("profiles",sender,e);return;
-            case "dock":
-                studioRightHidden=!studioRightHidden;
-                StudioInspectorDock.Visibility=StudioLiveRightDock.Visibility=studioRightHidden?Visibility.Collapsed:Visibility.Visible;
-                StudioRightWidth.Width=StudioLiveRightWidth.Width=new GridLength(studioRightHidden?0:300);
-                StudioRightGap.Width=StudioLiveRightGap.Width=new GridLength(studioRightHidden?0:5);FitStudioDocks();return;
-            case "safe":studioSafe=!studioSafe;RenderStudioLayout();return;
-            case "shorts":studioShorts=!studioShorts;RenderStudioLayout();return;
-            case "mode":
-                // Do not mislabel a layout guide as a second live compositor.
-                if(session!=null){WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();if(!desktopPreview)TogglePreview(sender,e);}
-                else ReturnStudio();return;
-            case "qr":if(idle)ShowPairingQr(sender,e);return;
-            case "layout":if(idle)StudioEditScene(sender,e);return;
-            case "addscene":if(idle)StudioAddScene(sender,e);return;
-            case "library":if(idle)OpenCustomSceneLibrary(sender,e);return;
-            case "eye":if(idle&&studioInspected is {} layer)StudioChangeLayer(layer,"eye");return;
-            case "apply":case "center":case "fit":case "reset":if(idle&&studioInspected is {} selected)StudioChangeLayer(selected,command);return;
-            case "chatdock":StudioChatDock.Visibility=Visibility.Visible;LiveDestinationCard.Visibility=Visibility.Collapsed;RefreshStudioChat();return;
-            case "destdock":StudioChatDock.Visibility=Visibility.Collapsed;LiveDestinationCard.Visibility=Visibility.Visible;return;
+            case "home":ReturnStudio();return;
+            case "logs":OpenStudioLog();return;
+            case "help":ShowFirstStreamGuide(sender,e);return;
+            case "about":
+                if(monitoring&&!idleLogOpen)NavigateLiveDetail(AboutSettingsPage);
+                else if(idleLogOpen){WorkflowBackClick(sender,e);OpenStudioCard(Config.Items.IndexOf(AboutSettingsPage));}
+                else OpenStudioCard(Config.Items.IndexOf(AboutSettingsPage));
+                return;
+            case "profiles":OpenStudioCard(10);return;
+            case "record":OpenStudioCard(9);return;
+            case "dock":SetStudioRightHidden(!studioRightHidden);return;
+            case "safe":studioSafe=StudioSafeMenu.IsChecked;RenderStudioLayout();return;
+            case "shorts":studioShorts=StudioShortsMenu.IsChecked;RenderStudioLayout();return;
+            case "chatdock":ShowStudioChat(true);return;
+            case "destdock":ShowStudioChat(false);return;
             case "chatconnect":ConnectStudioChat();return;
-            case "mixer":if(monitoring)StudioOpenMixer(sender,e);else if(idle&&mixerState.Installed)OpenAudioMixerExtension(sender,e);return;
-            case "updates":
-                if(monitoring){NavigateLiveDetail(AboutSettingsPage);}
-                else if(idle){NavigateCard(Config.Items.IndexOf(AboutSettingsPage));}
-                RefreshWorkflow();if(AboutCheckUpdates.IsEnabled)CheckForUpdates(AboutCheckUpdates,e);return;
         }
-        if(monitoring&&session!=null){
-            if(command=="hotkeys"||command=="appearance"){NavigateLiveDetail(command=="hotkeys"?ShortcutSettingsPage:AppearanceSettingsPage);}
-            else if(command=="destinations"){
-                WorkflowMonitor.SelectedIndex=0;
-                if(studioRightHidden)StudioShellCommand(new Button{Tag="dock"},e);
-                StudioShellCommand(new Button{Tag="destdock"},e);
-                FocusLiveDestinations(sender,e);RefreshWorkflow();
-            }
-            else if(command=="audio")StudioOpenMixer(sender,e);
-            else if(command=="review"){WorkflowMonitor.SelectedIndex=0;RefreshWorkflow();}
-            return;
+        if(monitoring||!SceneEditIdle)return;
+        switch(command){
+            case "layout":StudioEditScene(sender,e);return;
+            case "library":OpenCustomSceneLibrary(sender,e);return;
+            case "up":case "down":case "lock":case "apply":case "center":case "fit":case "reset":
+                if(studioInspected is {} selected)StudioChangeLayer(selected,command);
+                return;
         }
-        if(!idle)return;
-        int page=command switch{"setup"=>0,"scenes"=>3,"capture"=>13,"destinations"=>2,"video"=>8,"audio"=>33,"hotkeys"=>22,"appearance"=>40,"record"=>9,"review"=>4,_=>-1};
+        int page=command switch{"setup"=>0,"display"=>1,"audio"=>33,"destinations"=>2,"scenes"=>3,"review"=>4,_=>-1};
         if(page<0)return;
-        if(monitoring)ReturnStudio();
         workflowParents.Clear();routeBack=NetworkMode.SelectedIndex==2?0:13;
         if(page==33)LoadPlaybackOutputs();
         if(page==3)RefreshThumbnailTargets();
-        Config.SelectedIndex=page;RefreshWorkflow();
+        Config.SelectedIndex=page;
     }
     private void RefreshStudioTelemetry(StreamingSession? active)
     {
         if(StudioTelemetryFPS==null)return;
-        StudioTelemetryFPS.Text="FPS: "+(active?.StudioMeasuredFps??"—");
-        StudioTelemetryBitrate.Text="Rate: "+(active?.BitrateSummary??Bitrate.Text+" kbps (set)");
-        StudioTelemetrySkipped.Text="Skipped: "+(active?.StudioSkippedFrames??"—");
-        StudioTelemetryGPU.Text="GPU/enc: "+(active?.StudioGpuStatus??"—");
+        StudioTelemetryFPS.Text=(active?.StudioMeasuredFps??"—")+" fps";
+        StudioTelemetrySkipped.Text="Skipped frames: "+(active?.StudioSkippedFrames??"—");
+        StudioTelemetryGPU.Text="Encoder: "+(active?.StudioGpuStatus??"—");
         StudioTelemetryRelay.Text=active==null?"Relay: idle":active.StudioRelayStatus;
-        StudioMixerReadout.Text=active==null?"Audio idle":(active.AppCaptureEnabled?active.AppAudioStatus:"System audio")+" · "+(active.PushToTalkEnabled?"HOLD PTT":"Mic "+(active.MicrophoneMuted?"muted":"live"))+(mixerState.Installed?$" · gain {active.GameGainDb:+0;-0;0}/{active.MicGainDb:+0;-0;0} dB":"");
-        StudioStatusDetails.Text="Local preferences · "+(active==null?(Encoder.SelectedItem as ComboBoxItem)?.Content?.ToString()??"auto":active.CaptureFormat)+" · "+(string.IsNullOrWhiteSpace(PhoneAddress.Text)?"Relay not configured":PhoneAddress.Text)+" · v"+WindowsUpdater.CurrentVersion;
+        if(active==null){StudioMixerReadout.Text="Audio idle";return;}
+        string mic=!active.CanToggleMicrophone?"Mic unavailable":active.PushToTalkEnabled?"Push to talk":active.MicrophoneMuted?"Mic muted":"Mic live";
+        StudioMixerReadout.Text=(active.AppCaptureEnabled?active.AppAudioStatus:"System audio")+" · "+mic+
+            (mixerState.Installed?$" · gain {active.GameGainDb:+0;-0;0}/{active.MicGainDb:+0;-0;0} dB":"");
     }
     private void ConnectStudioChat()
     {
@@ -154,26 +198,46 @@ public partial class MainWindow
     private FrameworkElement StudioSourceRow(TextBlock label,LayoutLayer layer)
     {
         var row=new DockPanel();
-        // Labels name the action a click performs; Item2 is the command passed to StudioChangeLayer.
         bool locked=StudioLayerLocked(layer);
-        foreach(var action in new[]{("↓","down","Move source down"),("↑","up","Move source up"),(locked?"Unlock":"Lock","lock",locked?"Unlock source":"Lock source"),(layer.Visible?"Hide":"Show","eye",layer.Visible?"Hide source":"Show source")}){
-            var b=new Button{Content=action.Item1,ToolTip=action.Item3,FontSize=11,Padding=new Thickness(3),Margin=new Thickness(1),MinWidth=22,MinHeight=24,Style=(Style)FindResource("StudioCompactButton")};
-            System.Windows.Automation.AutomationProperties.SetName(b,action.Item3);
-            DockPanel.SetDock(b,Dock.Right);b.Click+=(_,e)=>{StudioChangeLayer(layer,action.Item2);e.Handled=true;};row.Children.Add(b);
+        void Add(string action,string command,Geometry icon,bool enabled=true)
+        {
+            string title=action+" "+layer.Name;
+            var button=new Button{Style=(Style)FindResource("StudioGlyph"),ToolTip=title,IsEnabled=enabled};
+            StudioIcon.SetData(button,icon);
+            System.Windows.Automation.AutomationProperties.SetName(button,title);
+            button.Click+=(_,e)=>{StudioSelectLayer(layer);StudioChangeLayer(layer,command);e.Handled=true;};
+            DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);
         }
-        label.MaxWidth=double.PositiveInfinity;label.FontSize=11;row.Children.Add(label);return row;
+        Add(locked?"Unlock":"Lock","lock",locked?StudioIcon.Locked:StudioIcon.Unlocked);
+        Add(layer.Visible?"Hide":"Show","eye",layer.Visible?StudioIcon.Eye:StudioIcon.EyeOff,!locked);
+        label.VerticalAlignment=VerticalAlignment.Center;
+        label.Opacity=layer.Visible?1:.65;
+        row.Children.Add(label);
+        return row;
     }
+    private void ClearStudioSelection(object sender,RoutedEventArgs e)=>StudioSelectLayer(null);
     private void LoadStudioInspector(LayoutLayer? layer)
     {
         if(StudioEditX==null)return;
         studioInspected=layer;
-        var fields=new[]{StudioEditX,StudioEditY,StudioEditWidth,StudioEditHeight,StudioEditRadius};
-        int[] data=layer==null?new int[5]:new[]{layer.X,layer.Y,layer.Width,layer.Height,layer.CameraRoundness};
-        for(int i=0;i<fields.Length;i++){fields[i].Text=layer==null?"":data[i].ToString(CultureInfo.InvariantCulture);fields[i].IsEnabled=layer!=null&&!StudioLayerLocked(layer)&&(i!=4||layer.Source==LayoutSource.Camera);}
-        var cropFields=new[]{StudioCropLeft,StudioCropTop,StudioCropRight,StudioCropBottom};
-        int[] crop=layer==null?new int[4]:new[]{layer.Crop.Left,layer.Crop.Top,layer.Crop.Right,layer.Crop.Bottom};
-        for(int i=0;i<cropFields.Length;i++){cropFields[i].Text=layer==null?"":crop[i].ToString(CultureInfo.InvariantCulture);cropFields[i].IsEnabled=layer!=null&&!StudioLayerLocked(layer);}
-        StudioEditStatus.Text=layer!=null&&StudioLayerLocked(layer)?"Source locked in Studio dock.":"";
+        bool locked=layer!=null&&StudioLayerLocked(layer);
+        StudioOverview.Visibility=StudioVisible(layer==null);
+        StudioInspector.Visibility=StudioVisible(layer!=null);
+        StudioOrderTools.Visibility=StudioProperties.Visibility=StudioVisible(layer!=null&&!locked);
+        StudioUnlock.Visibility=StudioVisible(locked);
+        StudioRadiusField.Visibility=StudioVisible(layer?.Source==LayoutSource.Camera);
+        StudioEditStatus.Text=locked?"This source is locked.":"";
+        if(layer==null||locked)return;
+        var layers=studioStageLayout?.Layers.ToList();
+        int index=layers?.FindIndex(item=>ReferenceEquals(item,layer))??-1;
+        StudioMoveUp.IsEnabled=layers!=null&&index>=0&&index+1<layers.Count&&!StudioLayerLocked(layers[index+1]);
+        StudioMoveDown.IsEnabled=layers!=null&&index>0&&!StudioLayerLocked(layers[index-1]);
+        static void SetField(TextBox field,int value)=>field.Text=value.ToString(CultureInfo.InvariantCulture);
+        SetField(StudioEditX,layer.X);SetField(StudioEditY,layer.Y);
+        SetField(StudioEditWidth,layer.Width);SetField(StudioEditHeight,layer.Height);
+        SetField(StudioEditRadius,layer.CameraRoundness);
+        SetField(StudioCropLeft,layer.Crop.Left);SetField(StudioCropRight,layer.Crop.Right);
+        SetField(StudioCropTop,layer.Crop.Top);SetField(StudioCropBottom,layer.Crop.Bottom);
     }
     private void StudioInspectorSectionChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -187,13 +251,16 @@ public partial class MainWindow
         if(!SceneEditIdle||sender is not Button button)return;
         var menu=new ContextMenu();
         void Add(string title,Action action){var item=new MenuItem{Header=title};item.Click+=(_,_)=>action();menu.Items.Add(item);}
-        Add("Game / window capture setup",()=>StudioShellCommand(new Button{Tag="capture"},new RoutedEventArgs()));
-        Add("Android phone relay setup",()=>StudioShellCommand(new Button{Tag="qr"},new RoutedEventArgs()));
+        if((StudioSceneChoices.SelectedItem as StudioSceneChoice)?.Id==null){
+            Add("Display or app…",()=>StudioShellCommand(StudioDisplay,new RoutedEventArgs()));
+            Add("Camera…",()=>StudioShellCommand(StudioDevices,new RoutedEventArgs()));
+            menu.Items.Add(new Separator());
+        }
         void Media(string title,string kind)=>Add(title,()=>{studioAddKind=kind;try{StudioEditScene(button,new RoutedEventArgs());}finally{studioAddKind=null;}});
-        Media("Image / GIF","media");Media("Text overlay","text");Media("Dynamic image","dynamic");
-        if(BrowserSourceInstalled){Media("CEF browser source","browser");if(ValorantWidget!=null)Media("Tracker.gg overlay","tracker");}
+        Media("Image or GIF…","media");Media("Text…","text");Media("Dynamic image…","dynamic");
+        if(BrowserSourceInstalled){Media("Browser source…","browser");if(ValorantWidget!=null)Media("Tracker.gg overlay","tracker");}
         Media("Valorant stats layer","stats");
-        button.ContextMenu=menu;menu.PlacementTarget=button;menu.IsOpen=true;
+        menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
     }
     private void DrawStudioGuides(SceneLayout layout)
     {

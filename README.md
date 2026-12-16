@@ -13,7 +13,7 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 1. Extract the Windows release ZIP. Install the .NET 8 Desktop Runtime and a compatible FFmpeg build if needed. Install the matching Android release only if using Phone relay. See [installation and pairing](docs/GETTING_STARTED.md).
 2. Open **Settings → Accounts & login** and connect the desired channels. YouTube supports preparing or including existing broadcasts; Twitch and Kick support account imports or advanced manual RTMPS destinations.
 3. In **Settings → Video & audio**, choose Automatic or a supported hardware H.264 encoder, enable preferred GPU capture/scaling, and set bitrate and FPS. Test the capture engine.
-4. Return to **Setup** and select a connection mode:
+4. Return to **Studio** and choose **Connection**.
 
    | Mode | Use when |
    | --- | --- |
@@ -23,8 +23,8 @@ Experimental native Windows and Android streaming toolkit for competitive gamers
 
 5. In **Display & apps**, choose 720p or 1080p and the display or approved apps. In **Audio & camera**, select a separate microphone and game audio; confirm mute/PTT state. Camera is optional.
 6. In **Destinations**, enable only intended channels and orientations. In **Scenes**, configure layouts, break/ending images and an optional prepared YouTube broadcast thumbnail.
-7. In **Go live**, review the summary and bandwidth estimate. First test a local MKV recording (all publishing destinations disabled), then a private/unlisted or authorized test broadcast.
-8. Start streaming. Confirm provider ingest, actual audio/video and game performance. Use **Monitoring & Controls** for health, microphone, scenes, comments and bitrate. **Share stream link** copies viewer URLs for identified active destinations. The YouTube control room includes an **Enable vertical stream in YouTube Studio** browser shortcut for manual [Vertical Canvas configuration](docs/YOUTUBE_DUAL_FORMAT.md). Stop the session and confirm the platform has ended the broadcast.
+7. Select **Review stream** to check the summary and bandwidth estimate. First test a local MKV recording (all publishing destinations disabled), then a private/unlisted or authorized test broadcast.
+8. Start streaming. Confirm provider ingest, actual audio/video and game performance. Use **Stream health** for diagnostics, **More controls** for bitrate and **Chat** for comments. **Share stream link** copies viewer URLs for identified active destinations. The YouTube control room includes an **Enable vertical stream in YouTube Studio** browser shortcut for manual [Vertical Canvas configuration](docs/YOUTUBE_DUAL_FORMAT.md). Stop the session and confirm the platform has ended the broadcast.
 
 ## Recommended starting quality
 
@@ -43,7 +43,7 @@ These are starting targets, not measured performance guarantees. Each destinatio
 
 ## Appearance
 
-Studio violet is the default purple/navy theme on Windows and Android. The Windows workspace uses a compact sidebar and live overview; Studio crimson is an additional optional theme. Windows also offers the original Studio teal, Daylight, Midnight blue and Warm graphite under Settings → Appearance & themes. See [Studio appearance](docs/STUDIO_APPEARANCE.md).
+Studio violet is the default purple/navy theme on Windows and Android. The [Windows workspace](docs/HIERARCHICAL_WORKFLOW.md) opens on the canvas with a toolbar that changes during live sessions. Studio crimson is an additional optional theme. Windows also offers the original Studio teal, Daylight, Midnight blue and Warm graphite under Settings → Appearance & themes. See [Studio appearance](docs/STUDIO_APPEARANCE.md).
 
 ## Documentation
 

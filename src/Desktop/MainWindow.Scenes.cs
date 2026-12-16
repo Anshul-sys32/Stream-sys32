@@ -229,6 +229,11 @@ public partial class MainWindow
         CustomSceneToggle.IsEnabled=session?.CanSwitchCustomScene==true&&!sceneBusy&&!endingActive&&!bitrateRestarting;
         CameraToggle.IsEnabled=cameraAvailable&&!sceneBusy&&!breakActive&&!endingActive&&!bitrateRestarting;
         EndingToggle.IsEnabled=session?.CanSwitchEnding==true&&!sceneBusy&&!bitrateRestarting;
+        SceneToggle.Visibility=StudioVisible(session?.HasBreakScene==true);
+        EndingToggle.Visibility=StudioVisible(session?.HasEndingScene==true);
+        CustomSceneToggle.Visibility=StudioVisible(session?.CustomScenes.Count>0);
+        CameraToggle.Visibility=StudioVisible(session is {HasCameraScene:true,NativeFull:false});
+        LiveDataToggle.Visibility=StudioVisible(session?.LiveValues?.AllowedKeys.Length>0);
         EndingToggle.Content=endingActive?"Resume previous scene":"Show ending screen";
         SceneToggle.Content=breakActive?"Resume previous scene":"Show break screen";
         CameraToggle.Content=cameraActive?"Return to stream layout":"Full-screen camera";

@@ -46,11 +46,6 @@ public partial class MainWindow
     {
         if(mixerState.Installed&&(MixerIdle||monitoring))NavigateExtensionPage(AudioMixerExtensionPage);
     }
-    private void OpenLiveAudioMixerShortcut(object sender,RoutedEventArgs e)
-    {
-        if(mixerState.Installed&&mixerState.ShowInLiveControls&&monitoring&&ReferenceEquals(WorkflowMonitor.SelectedItem,MoreControlsPage))
-            NavigateExtensionPage(AudioMixerExtensionPage);
-    }
     private async void InstallAudioMixer(object sender,RoutedEventArgs e)
     {
         if(!MixerIdle||mixerState.Installed)return;

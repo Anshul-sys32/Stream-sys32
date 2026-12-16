@@ -355,11 +355,11 @@ public partial class MainWindow
     private void ShowFirstStreamGuide(object sender,RoutedEventArgs e)
     {
         MessageBox.Show(this,
-            "1. Network: choose a streaming route. For Phone relay, start the Android relay, select Wi-Fi and gaming Ethernet, then pair and test the connection.\n\n"+
-            "2. Capture: choose your H.264 encoder, bitrate, FPS and audio device. Test the FFmpeg capture engine. Close private windows: the desktop is captured.\n\n"+
-            "3. Destinations: create an unlisted stream in your platform dashboard, enter its server and key, and choose horizontal or vertical layout. Configure thumbnails in the platform dashboard.\n\n"+
-            "4. Go Live / Record: confirm the configuration and start capture. Check Session activity and the platform's ingest preview, then publish the broadcast if required.\n\n"+
-            "For a private local test, disable all destinations and select Recording. No other streaming application is required. Native break scenes and platform metadata editing are not implemented yet.",
-            "Your first standalone stream",MessageBoxButton.OK,MessageBoxImage.Information);
+            "1. Open Connection and choose your route. For Phone relay, start the Android relay, pair the phone and test the connection.\n\n"+
+            "2. In Display & apps, choose what viewers can see. In Audio & camera, select the devices to share.\n\n"+
+            "3. In Destinations, connect the channels you want to use. For a private local test, disable every destination and enable recording under File.\n\n"+
+            "4. Return to Studio to arrange sources on the canvas. Use Scene for the layout editor, saved scenes and break screens.\n\n"+
+            "5. Select Review stream. Check the route, capture, microphone and outputs before starting. Check Stream health and confirm playback on each platform.",
+            "Your first stream",MessageBoxButton.OK,MessageBoxImage.Information);
     }
 }
