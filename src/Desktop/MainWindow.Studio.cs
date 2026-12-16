@@ -45,19 +45,29 @@ public partial class MainWindow
     private void StudioVertical(object sender,RoutedEventArgs e){studioVertical=true;RenderStudioLayout();}
     private void StudioSourceSelected(object sender,RoutedPropertyChangedEventArgs<object> e)
     {
-        if(studioUpdating||StudioLayerName==null)return;
+        if(studioRendering||studioUpdating||StudioLayerName==null)return;
         if(e.NewValue is TreeViewItem {Tag:LayoutLayer layer}){
+            studioSelected=(layer.Source,layer.Name);
             StudioLayerName.Text=layer.Name;
             StudioLayerDetails.Text=$"{layer.Source} · {(layer.Visible?"Visible":"Hidden")} · Crop {layer.Crop.Left}/{layer.Crop.Top}/{layer.Crop.Right}/{layer.Crop.Bottom}%";
             LoadStudioInspector(layer);
-        }else{StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";LoadStudioInspector(null);}
+        }else{studioSelected=null;StudioLayerName.Text="Select a source";StudioLayerDetails.Text="";LoadStudioInspector(null);}
+        StudioHighlightSelection();
     }
+    // The tree is rebuilt on every render; selection is ignored while that happens and then restored by name.
     private void RenderStudioLayout()
+    {
+        studioRendering=true;
+        try{RenderStudioLayoutCore();}finally{studioRendering=false;}
+        StudioRestoreSelection();
+    }
+    private void RenderStudioLayoutCore()
     {
         if(StudioSourceTree==null||StudioLayoutCanvas==null||StudioSceneChoices==null)return;
         var choice=StudioSceneChoices.SelectedItem as StudioSceneChoice;
         var saved=FindCustom(choice?.Id);
         var layout=(saved?.Layouts??(UseCustomLayout.IsChecked==true?layouts:studioDefaultLayouts)).For(studioVertical);
+        studioStageLayout=layout;
         StudioCanvasTitle.Text=$"LAYOUT · {layout.Width} × {layout.Height}";
         StudioLayoutCanvas.Width=layout.Width;StudioLayoutCanvas.Height=layout.Height;
         StudioLayoutCanvas.Children.Clear();StudioSourceTree.Items.Clear();
@@ -74,9 +84,9 @@ public partial class MainWindow
             group!.Items.Add(new TreeViewItem{Header=StudioSourceRow(label,layer),Tag=layer,Style=(Style)FindResource("StudioSourceTreeItem")});
         }
         foreach(var layer in layout.Layers.Where(l=>l.Visible)){
-            var edge=new SolidColorBrush(layer.Source switch{LayoutSource.Camera=>Color.FromRgb(16,185,129),LayoutSource.Browser=>Color.FromRgb(56,189,248),_=>Color.FromRgb(100,116,139)});
-            var shape=new Border{Width=layer.Width,Height=layer.Height,BorderBrush=edge,BorderThickness=new Thickness(4),Background=new SolidColorBrush(layer.Source==LayoutSource.Screen?Color.FromRgb(22,34,49):Color.FromArgb(230,25,34,47)),ClipToBounds=true};
-            shape.Child=new TextBlock{Text=layer.Name,FontSize=Math.Clamp(layer.Width/15d,18,42),Foreground=Brushes.White,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis};
+            var edge=new SolidColorBrush(StudioEdgeColor(layer.Source));
+            var shape=new Border{Width=layer.Width,Height=layer.Height,BorderBrush=edge,BorderThickness=new Thickness(4),Background=new SolidColorBrush(layer.Source==LayoutSource.Screen?Color.FromRgb(22,34,49):Color.FromArgb(230,25,34,47)),ClipToBounds=true,Tag=layer,Cursor=System.Windows.Input.Cursors.SizeAll};
+            shape.Child=new TextBlock{Text=layer.Name,FontSize=Math.Clamp(layer.Width/15d,18,42),Foreground=Brushes.White,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,IsHitTestVisible=false};
             Canvas.SetLeft(shape,layer.X);Canvas.SetTop(shape,layer.Y);StudioLayoutCanvas.Children.Add(shape);
         }
         DrawStudioGuides(layout);
